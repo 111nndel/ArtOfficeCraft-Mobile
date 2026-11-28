@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:artofficecraft_mobile/native/pdf_page_renderer.dart';
+import 'package:artofficecraft_mobile/ui/document_colors.dart';
 import 'package:artofficecraft_mobile/ui/page_reading.dart';
 import 'package:artofficecraft_mobile/ui/pdf_viewport.dart';
 import 'package:flutter/material.dart';
@@ -44,6 +45,55 @@ Widget detailPage(
 );
 
 void main() {
+  testWidgets('dark PDF filters page pixels below the search marker', (
+    tester,
+  ) async {
+    final preview = Future.value(pixel);
+    Widget app(Brightness brightness) => MaterialApp(
+      theme: ThemeData(brightness: brightness),
+      home: Center(
+        child: SizedBox(
+          width: 300,
+          height: 400,
+          child: PdfPageImage(
+            image: preview,
+            highlight: const Rect.fromLTWH(0, 0, 1, 1),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(app(Brightness.dark));
+    await tester.pumpAndSettle();
+    final page = find.byType(PdfPageImage);
+    final filter = find.descendant(
+      of: page,
+      matching: find.byType(ColorFiltered),
+    );
+    final marker = find.byKey(const Key('pdf-search-highlight'));
+    final surface = tester.widget<ColoredBox>(
+      find.descendant(of: page, matching: find.byType(ColoredBox)).first,
+    );
+    expect(surface.color.computeLuminance(), lessThan(.1));
+    expect(find.descendant(of: marker, matching: filter), findsOneWidget);
+    expect(
+      find.descendant(of: filter, matching: find.byType(Image)),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(app(Brightness.light));
+    await tester.pumpAndSettle();
+    expect(filter, findsNothing);
+    expect(marker, findsOneWidget);
+    expect(
+      tester
+          .widget<ColoredBox>(
+            find.descendant(of: page, matching: find.byType(ColoredBox)).first,
+          )
+          .color,
+      DocumentColors.light.paper,
+    );
+  });
+
   testWidgets(
     'single-page zoom requests physical-resolution crops and keeps the viewport',
     (tester) async {

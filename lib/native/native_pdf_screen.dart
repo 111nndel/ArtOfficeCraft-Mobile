@@ -4,6 +4,7 @@ import '../platform/document_files.dart';
 import '../workspace/document_picker.dart';
 import '../workspace/editor_kind.dart';
 import '../l10n/app_strings.dart';
+import '../ui/document_colors.dart';
 import '../ui/pdf_viewport.dart';
 import '../ui/page_reading.dart';
 import 'pdf_ocr_panel.dart';
@@ -803,6 +804,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
   }
 
   Widget pageThumb(int i) {
+    final colors = DocumentColors.of(context);
     final p = pages[i];
     return GestureDetector(
       onTap: () => selectPage(i),
@@ -821,20 +823,22 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           children: [
             Expanded(
               child: Container(
-                color: Colors.white,
+                color: colors.paper,
                 alignment: Alignment.center,
                 child: FutureBuilder<Uint8List>(
                   future: thumbnailFor(i),
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.done &&
                         snapshot.hasData) {
-                      return Image.memory(snapshot.data!, fit: BoxFit.contain);
+                      return colors.pdfRaster(
+                        Image.memory(snapshot.data!, fit: BoxFit.contain),
+                      );
                     }
                     if (snapshot.hasError) {
                       return UiText(
                         (i + 1).toString(),
-                        style: const TextStyle(
-                          color: Colors.black54,
+                        style: TextStyle(
+                          color: colors.dark ? colors.ink : Colors.black54,
                           fontSize: 24,
                         ),
                       );

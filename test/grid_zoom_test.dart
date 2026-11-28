@@ -12,6 +12,70 @@ import 'package:flutter_test/flutter_test.dart';
 import 'mobile_viewports_test.dart' show pinch;
 
 void main() {
+  testWidgets('panning reuses cells and a new sheet rebuilds their content', (
+    tester,
+  ) async {
+    final viewport = GlobalKey<SheetViewportState>();
+    final layout = GridLayout(GridAxis(1000, 20), GridAxis(100, 40), []);
+    final built = <(int, int)>[];
+    Widget app(String sheet) => MaterialApp(
+      home: Center(
+        child: SizedBox(
+          width: 320,
+          height: 220,
+          child: SheetViewport.cells(
+            key: viewport,
+            rowCount: 1000,
+            columnCount: 100,
+            rowHeaderExtent: 46,
+            columnHeaderExtent: 28,
+            layout: layout,
+            corner: const SizedBox.shrink(),
+            rowHeaderBuilder: (_, row) => Text('${row + 1}'),
+            columnHeaderBuilder: (_, col) => Text(gridColumnName(col)),
+            cellBuilder: (_, row, col) {
+              built.add((row, col));
+              return Text('$sheet:$row,$col');
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(app('first'));
+    final initial = built.toSet();
+    expect(initial.length, greaterThan(20));
+    built.clear();
+
+    for (var dy = 1.0; dy <= 6; dy++) {
+      viewport.currentState!.transform.value = Matrix4.translationValues(
+        0,
+        -dy,
+        0,
+      );
+      await tester.pump();
+    }
+    expect(built, isEmpty);
+
+    viewport.currentState!.transform.value = Matrix4.translationValues(
+      0,
+      -26,
+      0,
+    );
+    await tester.pump();
+    expect(built, isNotEmpty);
+    expect(built.length, lessThan(initial.length));
+    expect(built.toSet().intersection(initial), isEmpty);
+    debugPrint(
+      'GRID_PAN_BUILDS initial=${initial.length} smallPan=0 '
+      'newRow=${built.length}',
+    );
+
+    await tester.pumpWidget(app('second'));
+    expect(find.text('second:2,0'), findsOneWidget);
+    expect(find.text('first:2,0'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Merged cell paint preserves anchor fill instead of covering it with empty cells',
     (tester) async {

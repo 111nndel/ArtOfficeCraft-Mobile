@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import 'document_colors.dart';
+
 import '../l10n/app_strings.dart';
 import '../native/pdf_page_renderer.dart';
 import 'page_reading.dart';
@@ -109,7 +111,7 @@ class PdfViewportState extends State<PdfViewport> {
         child: GestureDetector(
           onDoubleTap: fitWidth,
           child: ColoredBox(
-            color: const Color(0xffdce1e8),
+            color: DocumentColors.of(context).surround,
             child: InteractiveViewer(
               key: const Key('pdf-viewport'),
               transformationController: transform,
@@ -177,7 +179,7 @@ class PdfPageImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ColoredBox(
-    color: Colors.white,
+    color: DocumentColors.of(context).paper,
     child: FutureBuilder<Uint8List>(
       future: image,
       builder: (context, snapshot) {
@@ -210,6 +212,7 @@ class PdfPageImage extends StatelessWidget {
             fit: fit,
           );
         }
+        page = DocumentColors.of(context).pdfRaster(page);
         if (highlight case final Rect bounds when png.length >= 24) {
           final header = ByteData.sublistView(png, 16, 24);
           final imageSize = Size(

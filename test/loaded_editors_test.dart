@@ -8,6 +8,8 @@ import 'package:artofficecraft_mobile/native/native_word_screen.dart';
 import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
 import 'package:artofficecraft_mobile/native/native_deck_screen.dart';
 import 'package:artofficecraft_mobile/ui/office_theme.dart';
+import 'package:artofficecraft_mobile/ui/grid_cells_painter.dart';
+import 'package:artofficecraft_mobile/ui/sheet_viewport.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -116,6 +118,56 @@ Future<void> setup(
 }
 
 void main() {
+  testWidgets('dark Excel uses the same paper in cells and compact paint', (
+    tester,
+  ) async {
+    final backend = FakeDocumentBackend(NativeDocumentKind.grid)
+      ..cells['B1'] = {
+        'input': 'Styled',
+        'display': 'Styled',
+        'style': {'fill': '#F2D6A3', 'color': '#0A192A'},
+      };
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: OfficeTheme.build(Brightness.dark),
+        home: NativeGridScreen(
+          backend: backend,
+          launch: const EditorLaunch(create: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Color? fill(String address) =>
+        (tester
+                    .widget<Container>(
+                      find
+                          .descendant(
+                            of: find.byKey(ValueKey('grid-cell-$address')),
+                            matching: find.byType(Container),
+                          )
+                          .first,
+                    )
+                    .decoration!
+                as BoxDecoration)
+            .color;
+    expect(fill('B1'), const Color(0xfff2d6a3));
+    final paper = fill('B2')!;
+    expect(paper.computeLuminance(), lessThan(.1));
+
+    final viewport = tester.state<SheetViewportState>(
+      find.byType(SheetViewport),
+    );
+    viewport.setZoom(.4);
+    await tester.pump();
+    final paint =
+        tester
+                .widget<CustomPaint>(find.byKey(const Key('grid-cells-canvas')))
+                .painter!
+            as GridCellsPainter;
+    expect(paint.colors.paper, paper);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final size in [const Size(393, 873), const Size(800, 360)]) {
     testWidgets('Inline Word with keyboard and 160 percent text at $size', (
       tester,

@@ -8,6 +8,7 @@ import '../workspace/draft_store.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
+import '../ui/document_colors.dart';
 import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import '../ui/page_reading.dart';
@@ -570,6 +571,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     setState(() => textEdit = null);
   });
   Widget slideCanvas({int? slideIndex, bool allowEdit = false}) {
+    final colors = DocumentColors.of(context);
     final slideNumber = slideIndex ?? index;
     final current = slides[slideNumber];
     final raw = current['shapes'];
@@ -582,7 +584,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
         builder: (ctx, size) {
           final w = size.maxWidth, h = size.maxHeight;
           Widget surface(Rect? preview) => Container(
-            color: Colors.white,
+            color: colors.paper,
             child: Stack(
               clipBehavior: Clip.hardEdge,
               children: [
@@ -596,6 +598,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                       shape,
                       w,
                       h,
+                      colors,
                       slide: slideNumber,
                       interactive: interactive,
                       editing: editing,
@@ -677,19 +680,11 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     return future;
   }
 
-  /// Only explicitly resolved RGB colors are rendered. Theme-inherited,
-  /// gradient, image, SmartArt and complex geometries are not guessed.
-  Color? _rgb(Object? color) {
-    if (color is! String || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(color)) {
-      return null;
-    }
-    return Color(0xff000000 | int.parse(color.substring(1), radix: 16));
-  }
-
   Widget _paintShape(
     Map shape,
     double width,
-    double height, {
+    double height,
+    DocumentColors colors, {
     required int slide,
     required bool interactive,
     required bool editing,
@@ -708,8 +703,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
         h <= 0) {
       return const SizedBox.shrink();
     }
-    final fill = _rgb(shape['fillRgb']);
-    final stroke = _rgb(shape['strokeRgb']);
+    final fill = DocumentColors.explicitRgb(shape['fillRgb']);
+    final stroke = DocumentColors.explicitRgb(shape['strokeRgb']);
     final text = (shape['text'] ?? '').toString();
     final editable = shape['editableText'] == true;
     final id = shape['id'];
@@ -722,9 +717,14 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
         : geometry.contains('round')
         ? BorderRadius.circular(12)
         : null;
-    final ink = fill != null && fill.computeLuminance() < 0.23
-        ? Colors.white
-        : const Color(0xff273341);
+    final ink = fill == null
+        ? (colors.dark ? colors.ink : const Color(0xff273341))
+        : colors.readableInk(
+            fill.computeLuminance() < 0.23
+                ? Colors.white
+                : const Color(0xff273341),
+            fill,
+          );
     return Positioned(
       left: x,
       top: y,
@@ -756,7 +756,9 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
             border: Border.all(
               color:
                   (picked ? Theme.of(context).colorScheme.primary : stroke) ??
-                  (editable ? const Color(0xffd4dce5) : Colors.transparent),
+                  (editable
+                      ? (colors.dark ? colors.rule : const Color(0xffd4dce5))
+                      : Colors.transparent),
               width: picked ? 2 : (stroke == null ? 0.7 : 1.5),
             ),
           ),
@@ -1179,8 +1181,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                                   children: [
                                     Expanded(
                                       child: Container(
-                                        decoration: const BoxDecoration(
-                                          color: Colors.white,
+                                        decoration: BoxDecoration(
+                                          color: DocumentColors.of(c).paper,
                                         ),
                                         alignment: Alignment.center,
                                         clipBehavior: Clip.hardEdge,

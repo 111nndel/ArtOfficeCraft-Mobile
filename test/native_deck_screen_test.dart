@@ -50,6 +50,45 @@ class PictureDeck implements DocumentBackend, DocumentImages {
 }
 
 void main() {
+  testWidgets('a dark slide keeps the original picture rendering', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 873);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final backend = PictureDeck();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: NativeDeckScreen(
+          backend: backend,
+          launch: EditorLaunch(bytes: await backend.create()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final pictures = find.byType(Image);
+    expect(pictures, findsWidgets);
+    expect(
+      find.ancestor(of: pictures, matching: find.byType(ColorFiltered)),
+      findsNothing,
+    );
+    final viewer = find.byKey(const Key('deck-viewport'));
+    expect(
+      tester
+          .widgetList<Container>(
+            find.descendant(of: viewer, matching: find.byType(Container)),
+          )
+          .any(
+            (container) =>
+                container.color != null &&
+                container.color!.computeLuminance() < .1,
+          ),
+      isTrue,
+    );
+  });
+
   testWidgets(
     'PPTX displays more than twelve embedded pictures and reuses mounted futures',
     (tester) async {
