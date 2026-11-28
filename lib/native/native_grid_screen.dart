@@ -634,8 +634,9 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
   }
 
   void scheduleView() {
-    if (!mounted || busy || _loadingView.value || viewFailed || book == null)
+    if (!mounted || busy || _loadingView.value || viewFailed || book == null) {
       return;
+    }
     final visible = visibleRegion;
     if (visible != null && visible.sheet == sheetIndex) {
       final cached = viewCache.coveringWindow(visible);
