@@ -1181,7 +1181,9 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                                   children: [
                                     Expanded(
                                       child: Container(
-                                        color: DocumentColors.of(c).paper,
+                                        decoration: BoxDecoration(
+                                          color: DocumentColors.of(c).paper,
+                                        ),
                                         alignment: Alignment.center,
                                         clipBehavior: Clip.hardEdge,
                                         child: IgnorePointer(

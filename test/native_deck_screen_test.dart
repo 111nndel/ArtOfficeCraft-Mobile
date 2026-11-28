@@ -53,6 +53,10 @@ void main() {
   testWidgets('a dark slide keeps the original picture rendering', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(393, 873);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final backend = PictureDeck();
     await tester.pumpWidget(
       MaterialApp(
