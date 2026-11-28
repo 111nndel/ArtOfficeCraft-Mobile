@@ -3,6 +3,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+
+import 'document_colors.dart';
+
 import 'package:flutter/services.dart';
 
 import '../l10n/app_strings.dart';
@@ -503,7 +506,7 @@ class ContinuousPagesState extends State<ContinuousPages> {
       if (_tops.isEmpty) return const SizedBox.shrink();
       final height = _documentHeight;
       return ColoredBox(
-        color: const Color(0xffdce1e8),
+        color: DocumentColors.of(context).surround,
         child: IgnorePointer(
           ignoring: !widget.enabled,
           child: InteractiveViewer.builder(

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'document_colors.dart';
+
 import '../native/grid_layout.dart';
 import '../native/grid_window.dart';
 
@@ -12,23 +14,18 @@ class GridCellsPainter extends CustomPainter {
     this.selected, {
     required this.viewport,
     required this.scale,
+    this.colors = DocumentColors.light,
     GridAxis? rows,
     GridAxis? columns,
   }) : rows = rows ?? layout.rows,
        columns = columns ?? layout.columns;
   final Rect viewport;
   final double scale;
+  final DocumentColors colors;
   final GridLayout layout;
   final GridAxis rows, columns;
   final Map<String, dynamic> cells;
   final String selected;
-
-  static Color? rgb(dynamic value) {
-    if (value is! String || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(value)) {
-      return null;
-    }
-    return Color(0xff000000 | int.parse(value.substring(1), radix: 16));
-  }
 
   Rect cellRect(int row, int column) =>
       _cellRect(row, column, layout.mergeAt(row, column));
@@ -49,10 +46,10 @@ class GridCellsPainter extends CustomPainter {
     canvas.save();
     canvas.translate(-viewport.left, -viewport.top);
     canvas.clipRect(viewport);
-    canvas.drawRect(viewport, Paint()..color = Colors.white);
+    canvas.drawRect(viewport, Paint()..color = colors.paper);
     if (layout.showGridlines) {
       final grid = Paint()
-        ..color = const Color(0xffe5e9ef)
+        ..color = colors.rule
         ..strokeWidth = .7 / scale;
       for (final row in rows.visible(
         viewport.top,
@@ -91,12 +88,12 @@ class GridCellsPainter extends CustomPainter {
     for (final merge in visibleMerges) {
       final rect = _cellRect(merge.row, merge.column, merge);
       if (!rect.overlaps(viewport)) continue;
-      canvas.drawRect(rect, Paint()..color = Colors.white);
+      canvas.drawRect(rect, Paint()..color = colors.paper);
       if (layout.showGridlines) {
         canvas.drawRect(
           rect,
           Paint()
-            ..color = const Color(0xffe5e9ef)
+            ..color = colors.rule
             ..style = PaintingStyle.stroke
             ..strokeWidth = .7 / scale,
         );
@@ -115,7 +112,7 @@ class GridCellsPainter extends CustomPainter {
         final rect = _cellRect(at.row, at.column, merge);
         if (rect.isEmpty || !rect.overlaps(viewport)) continue;
         final style = item['style'] as Map? ?? const {};
-        fill.color = rgb(style['fill']) ?? Colors.white;
+        fill.color = DocumentColors.explicitRgb(style['fill']) ?? colors.paper;
         canvas.drawRect(rect, fill);
         final borders = style['borders'] as Map? ?? const {};
         for (final edge in ['left', 'right', 'top', 'bottom']) {
@@ -123,8 +120,9 @@ class GridCellsPainter extends CustomPainter {
           final width = (border['width'] as num?)?.toDouble() ?? 0;
           if (width <= 0 && !layout.showGridlines) continue;
           line.color = width > 0
-              ? rgb(border['color']) ?? Colors.black
-              : const Color(0xffe5e9ef);
+              ? DocumentColors.explicitRgb(border['color']) ??
+                    (colors.dark ? colors.ink : Colors.black)
+              : colors.rule;
           line.strokeWidth = width > 0 ? width.clamp(.3, 6).toDouble() : .7;
           final (a, b) = switch (edge) {
             'left' => (rect.topLeft, rect.bottomLeft),
@@ -150,7 +148,10 @@ class GridCellsPainter extends CustomPainter {
           style: TextStyle(
             fontSize: ((style['fontSize'] as num?)?.toDouble() ?? 12) * 4 / 3,
             height: 1.1,
-            color: rgb(style['color']) ?? const Color(0xff172634),
+            color: colors.gridInk(
+              DocumentColors.explicitRgb(style['color']),
+              fill.color,
+            ),
             fontFamily: style['fontName'] as String?,
             fontWeight: style['bold'] == true
                 ? FontWeight.bold
@@ -220,6 +221,7 @@ class GridCellsPainter extends CustomPainter {
       !identical(columns, old.columns) ||
       !identical(cells, old.cells) ||
       selected != old.selected ||
+      colors != old.colors ||
       viewport != old.viewport ||
       scale != old.scale;
 }

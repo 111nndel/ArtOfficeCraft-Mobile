@@ -4,6 +4,7 @@ import 'grid_layout.dart';
 import '../workspace/document_picker.dart';
 import '../workspace/editor_kind.dart';
 import '../l10n/app_strings.dart';
+import '../ui/document_colors.dart';
 import '../ui/sheet_viewport.dart';
 import '../ui/grid_cells_painter.dart';
 import '../workspace/draft_store.dart';
@@ -373,7 +374,8 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
   GridWindow? wantedWindow, visibleRegion;
   final viewCache = GridViewCache();
   Timer? viewTimer;
-  bool loadingView = false, viewFailed = false;
+  final _loadingView = ValueNotifier(false);
+  bool viewFailed = false;
   bool get inputDirty => input.text != currentInput;
   Map<String, dynamic> get cellStyle =>
       Map<String, dynamic>.from(selectedCell['style'] as Map? ?? {});
@@ -387,6 +389,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     renameSheetName.dispose();
     rangeInput.dispose();
     viewTimer?.cancel();
+    _loadingView.dispose();
     addressInput.dispose();
     input.dispose();
     _findText.dispose();
@@ -394,13 +397,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     super.dispose();
   }
 
-  Map<String, dynamic> _sheetCells = {};
-  Map<String, dynamic> get cells => _sheetCells;
-  void refreshCells() {
-    _sheetCells = sheets.isEmpty
-        ? {}
-        : Map<String, dynamic>.from(sheets[sheetIndex]['cells'] as Map);
-  }
+  Map<String, dynamic> get cells => viewCache.cells;
 
   String get currentInput {
     return selectedCell['input']?.toString() ?? '';
@@ -582,18 +579,17 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
         : GridLayout.fromJson(parsed['layout'] as Map?);
     sheets = parsedSheets(parsed);
     structureProtected = parsed['structureProtected'] == true;
-    refreshCells();
+
     final selectedRecord = Map<String, dynamic>.from(
       parsed['selection'] as Map? ?? {},
     );
     viewCache.bind(book!, window.sheet);
     viewCache.put(
       window,
-      cells,
+      (sheets[window.sheet]['cells'] as Map).cast<String, dynamic>(),
       selectedRecord,
       emptyStyle: (parsed['defaultCellStyle'] as Map?)?.cast<String, dynamic>(),
     );
-    _sheetCells = viewCache.cells;
     if (selection) {
       selectedCell = selectedRecord;
       selected = selectedCell['address'] as String? ?? selected;
@@ -633,12 +629,13 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       return;
     }
     wantedWindow = prefetchGridWindow(visible, layout);
-    viewFailed = false;
+    if (viewFailed) setState(() => viewFailed = false);
     scheduleView();
   }
 
   void scheduleView() {
-    if (!mounted || busy || loadingView || viewFailed || book == null) return;
+    if (!mounted || busy || _loadingView.value || viewFailed || book == null)
+      return;
     final visible = visibleRegion;
     if (visible != null && visible.sheet == sheetIndex) {
       final cached = viewCache.coveringWindow(visible);
@@ -662,13 +659,13 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     final address = selected;
     if (!mounted ||
         busy ||
-        loadingView ||
+        _loadingView.value ||
         bytes == null ||
         window == null ||
         viewCache.coveringWindow(visibleRegion ?? window) != null) {
       return;
     }
-    setState(() => loadingView = true);
+    _loadingView.value = true;
     try {
       final parsed = await bridge!.inspectGrid(bytes, window, address);
       if (mounted &&
@@ -689,7 +686,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       }
     } finally {
       if (mounted) {
-        setState(() => loadingView = false);
+        _loadingView.value = false;
         scheduleView();
       }
     }
@@ -1728,9 +1725,9 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     alignment: Alignment.center,
     decoration: BoxDecoration(
       color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      border: const Border(
-        right: BorderSide(color: Color(0xffe5e9ef)),
-        bottom: BorderSide(color: Color(0xffe5e9ef)),
+      border: Border(
+        right: BorderSide(color: DocumentColors.of(context).rule),
+        bottom: BorderSide(color: DocumentColors.of(context).rule),
       ),
     ),
     child: Text(
@@ -1747,6 +1744,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     ),
   );
   Widget cell(String address) {
+    final colors = DocumentColors.of(context);
     final item = address == selected ? selectedCell : cells[address];
     final position = gridAddress(address)!;
     final known =
@@ -1756,11 +1754,9 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
         : item is Map
         ? item['display']?.toString() ?? ''
         : '';
-    final style = Map<String, dynamic>.from(
-      item is Map ? item['style'] as Map? ?? {} : {},
-    );
+    final style = item is Map ? item['style'] as Map? ?? const {} : const {};
     final numeric = item is Map && item['numeric'] == true;
-    final fill = rgb(style['fill']) ?? Colors.white;
+    final fill = DocumentColors.explicitRgb(style['fill']) ?? colors.paper;
     final text = Text(
       value,
       softWrap: style['wrap'] == true,
@@ -1772,7 +1768,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       textScaler: TextScaler.noScaling,
       style: TextStyle(
         height: 1.1,
-        color: rgb(style['color']) ?? const Color(0xff172634),
+        color: colors.gridInk(DocumentColors.explicitRgb(style['color']), fill),
         fontSize: ((style['fontSize'] as num?)?.toDouble() ?? 12) * 4 / 3,
         fontFamily: style['fontName'] as String?,
         fontWeight: style['bold'] == true ? FontWeight.bold : FontWeight.normal,
@@ -1816,10 +1812,10 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
           border: address == selected
               ? Border.all(color: const Color(0xff188458), width: 2)
               : Border(
-                  left: cellBorder(style, 'left'),
-                  right: cellBorder(style, 'right'),
-                  top: cellBorder(style, 'top'),
-                  bottom: cellBorder(style, 'bottom'),
+                  left: cellBorder(style, 'left', colors),
+                  right: cellBorder(style, 'right', colors),
+                  top: cellBorder(style, 'top', colors),
+                  bottom: cellBorder(style, 'bottom', colors),
                 ),
         ),
         child: ClipRect(
@@ -1839,21 +1835,15 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     );
   }
 
-  static Color? rgb(dynamic value) {
-    if (value is! String || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(value)) {
-      return null;
-    }
-    return Color(0xff000000 | int.parse(value.substring(1), radix: 16));
-  }
-
-  BorderSide cellBorder(Map<String, dynamic> style, String side) {
+  BorderSide cellBorder(Map style, String side, DocumentColors colors) {
     final border = (style['borders'] as Map?)?[side] as Map?;
     final width = (border?['width'] as num?)?.toDouble() ?? 0;
     return BorderSide(
       color: width > 0
-          ? rgb(border?['color']) ?? Colors.black
+          ? DocumentColors.explicitRgb(border?['color']) ??
+                (colors.dark ? colors.ink : Colors.black)
           : layout.showGridlines
-          ? const Color(0xffe5e9ef)
+          ? colors.rule
           : Colors.transparent,
       width: width > 0 ? width.clamp(.3, 6).toDouble() : .7,
     );
@@ -1896,6 +1886,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
               selected,
               viewport: rect,
               scale: gridViewport.currentState?.zoom ?? 1,
+              colors: DocumentColors.of(context),
               rows: rows,
               columns: columns,
             ),
@@ -1912,12 +1903,17 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
             cell('${gridColumnName(col)}${row + 1}'),
         onWindowChanged: visibleWindow,
       ),
-      if ((loadingView || busy) && (ModalRoute.of(context)?.isCurrent ?? true))
-        const Positioned(
+      if (ModalRoute.of(context)?.isCurrent ?? true)
+        Positioned(
           top: 0,
           left: 0,
           right: 0,
-          child: LinearProgressIndicator(),
+          child: ValueListenableBuilder(
+            valueListenable: _loadingView,
+            builder: (_, loading, _) => loading || busy
+                ? const LinearProgressIndicator()
+                : const SizedBox.shrink(),
+          ),
         ),
       if (viewFailed)
         Positioned(

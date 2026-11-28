@@ -6,6 +6,7 @@ import '../workspace/draft_store.dart';
 
 import 'dart:async';
 
+import '../ui/document_colors.dart';
 import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import 'word_inline_controller.dart';
@@ -845,24 +846,27 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     });
   }
 
-  Widget documentViewport() => ColoredBox(
-    color: const Color(0xffdce1e8),
-    child: CustomScrollView(
-      key: ValueKey(('word-document', _scrollRevision)),
-      center: _documentCenter,
-      slivers: [
-        if (_anchorBlock > 0) paragraphSliver(before: true),
-        paragraphSliver(before: false),
-        const SliverPadding(
-          padding: EdgeInsets.fromLTRB(14, 0, 14, 14),
-          sliver: SliverFillRemaining(
-            hasScrollBody: false,
-            child: ColoredBox(color: Colors.white),
+  Widget documentViewport() {
+    final colors = DocumentColors.of(context);
+    return ColoredBox(
+      color: colors.surround,
+      child: CustomScrollView(
+        key: ValueKey(('word-document', _scrollRevision)),
+        center: _documentCenter,
+        slivers: [
+          if (_anchorBlock > 0) paragraphSliver(before: true),
+          paragraphSliver(before: false),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            sliver: SliverFillRemaining(
+              hasScrollBody: false,
+              child: ColoredBox(color: colors.paper),
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 
   Widget paragraphSliver({required bool before}) => SliverPadding(
     key: before ? null : _documentCenter,
@@ -873,7 +877,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
       0,
     ),
     sliver: DecoratedSliver(
-      decoration: const BoxDecoration(color: Colors.white),
+      decoration: BoxDecoration(color: DocumentColors.of(context).paper),
       sliver: SliverPadding(
         padding: EdgeInsets.fromLTRB(
           26,
@@ -892,6 +896,8 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
   );
 
   Widget paragraph(Map<String, dynamic> block) {
+    final colors = DocumentColors.of(context);
+    final highlighted = navigationTarget == block['block'];
     final alignment = switch (block['align']) {
       'left' => TextAlign.left,
       'center' => TextAlign.center,
@@ -900,7 +906,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     };
     final style = TextStyle(
       fontFamily: 'serif',
-      color: const Color(0xff27313d),
+      color: colors.ink,
       fontSize: 17,
       height: ((block['lineSpacing'] as num?)?.toDouble() ?? 1.5)
           .clamp(.5, 8.0)
@@ -921,9 +927,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         bottom: (block['spaceAfter'] as num?)?.toDouble() ?? 12,
       ),
       child: Material(
-        color: navigationTarget == block['block']
-            ? const Color(0xffedf2ff)
-            : Colors.transparent,
+        color: highlighted ? colors.highlight : Colors.transparent,
         child: InkWell(
           onTap: busy || block['editable'] != true
               ? null
@@ -960,7 +964,10 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                         for (final run in runs)
                           TextSpan(
                             text: run['text']?.toString() ?? '',
-                            style: WordInlineController.runStyle(run as Map),
+                            style: colors.readableStyle(
+                              WordInlineController.runStyle(run as Map),
+                              background: highlighted ? colors.highlight : null,
+                            ),
                           ),
                       ],
                     ),

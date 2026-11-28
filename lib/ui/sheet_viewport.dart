@@ -1,9 +1,12 @@
 import 'dart:math' as math;
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' as gestures;
 import 'package:flutter/physics.dart' as physics;
+
+import 'document_colors.dart';
 
 import '../l10n/app_strings.dart';
 import '../native/grid_layout.dart';
@@ -219,14 +222,46 @@ class SheetViewportState extends State<SheetViewport>
   int _resizeIndex = 0;
   double _resizeStart = 0, _resizeExtent = 0, _resizeSize = 0;
   bool _committingSize = false;
-  GridAxis get rows =>
-      _previewRows ??
-      widget.layout?.rows ??
-      GridAxis(widget.rowCount, widget.rowExtent);
+  GridAxis get rows => _previewRows ?? widget.layout?.rows ?? _defaultRows;
   GridAxis get columns =>
-      _previewColumns ??
-      widget.layout?.columns ??
-      GridAxis(widget.columnCount ?? 1, widget.columnExtent);
+      _previewColumns ?? widget.layout?.columns ?? _defaultColumns;
+  late GridAxis _defaultRows = GridAxis(widget.rowCount, widget.rowExtent);
+  late GridAxis _defaultColumns = GridAxis(
+    widget.columnCount ?? 1,
+    widget.columnExtent,
+  );
+  GridAxis? _mountedRows, _mountedColumns;
+  List<int>? _mountedRowIndices, _mountedColumnIndices;
+  Widget? _cellLayer;
+  Map<(int, int), Positioned> _mountedCells = const {};
+
+  void _clearCellLayer() {
+    _cellLayer = null;
+    _mountedCells = const {};
+    _mountedRows = _mountedColumns = null;
+    _mountedRowIndices = _mountedColumnIndices = null;
+  }
+
+  @override
+  void didUpdateWidget(SheetViewport oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.rowCount != oldWidget.rowCount ||
+        widget.rowExtent != oldWidget.rowExtent) {
+      _defaultRows = GridAxis(widget.rowCount, widget.rowExtent);
+    }
+    if (widget.columnCount != oldWidget.columnCount ||
+        widget.columnExtent != oldWidget.columnExtent) {
+      _defaultColumns = GridAxis(widget.columnCount ?? 1, widget.columnExtent);
+    }
+    _clearCellLayer();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _clearCellLayer();
+  }
+
   double get zoom => transform.value.getMaxScaleOnAxis();
   double get _heading => widget.columnHeaderExtent;
   double get _width =>
@@ -351,7 +386,7 @@ class SheetViewportState extends State<SheetViewport>
   }
 
   Widget _viewer() => ColoredBox(
-    color: Colors.white,
+    color: DocumentColors.of(context).paper,
     child: InteractiveViewer.builder(
       key: const Key('sheet-viewport'),
       transformationController: transform,
@@ -424,6 +459,7 @@ class SheetViewportState extends State<SheetViewport>
     }
 
     if (zoom < .5 && widget.compactCellsBuilder != null) {
+      if (_cellLayer != null) _clearCellLayer();
       final visible = Rect.fromLTRB(
         left,
         top,
@@ -452,9 +488,21 @@ class SheetViewportState extends State<SheetViewport>
       );
     }
 
-    // Query the shared layout index once for this frame's visible candidates.
+    if (!identical(rowAxis, _mountedRows) ||
+        !identical(colAxis, _mountedColumns)) {
+      _clearCellLayer();
+    }
+    // Pure translation often leaves the visible indices unchanged. Keep the
+    // mounted widgets and reuse overlapping cells when an edge crosses a row.
+    final layer = _cellLayer;
+    if (layer != null &&
+        listEquals(rowList, _mountedRowIndices) &&
+        listEquals(colList, _mountedColumnIndices)) {
+      return layer;
+    }
+
     final candidates = rowList.isEmpty || colList.isEmpty
-        ? <GridMerge>[]
+        ? const <GridMerge>[]
         : widget.layout?.mergesIn(
                 GridBounds(
                   rowList.first,
@@ -463,8 +511,34 @@ class SheetViewportState extends State<SheetViewport>
                   colList.last,
                 ),
               ) ??
-              <GridMerge>[];
-    final merges = <GridMerge>{}, children = <Widget>[];
+              const <GridMerge>[];
+    final merges = <GridMerge>{};
+    final nextCells = <(int, int), Positioned>{};
+
+    void addCell(int row, int col, [GridMerge? merge]) {
+      final position = (row, col);
+      final mounted = _mountedCells[position];
+      if (mounted != null) {
+        nextCells[position] = mounted;
+        return;
+      }
+      final left = colAxis.offset(col), top = rowAxis.offset(row);
+      nextCells[position] = Positioned(
+        key: merge == null
+            ? ValueKey('cell-position-$row-$col')
+            : ValueKey('merge-position-${merge.address}'),
+        left: left,
+        top: top,
+        width: merge == null
+            ? colAxis.extent(col)
+            : colAxis.offset(merge.endColumn + 1) - left,
+        height: merge == null
+            ? rowAxis.extent(row)
+            : rowAxis.offset(merge.endRow + 1) - top,
+        child: widget.cellBuilder!(context, row, col),
+      );
+    }
+
     for (final row in rowList) {
       for (final col in colList) {
         GridMerge? merge;
@@ -474,40 +548,28 @@ class SheetViewportState extends State<SheetViewport>
             break;
           }
         }
-        if (merge != null) {
+        if (merge == null) {
+          addCell(row, col);
+        } else {
           merges.add(merge);
-          continue;
         }
-        children.add(
-          Positioned(
-            key: ValueKey('cell-position-$row-$col'),
-            top: rowAxis.offset(row),
-            left: colAxis.offset(col),
-            width: colAxis.extent(col),
-            height: rowAxis.extent(row),
-            child: widget.cellBuilder!(context, row, col),
-          ),
-        );
       }
     }
     for (final merge in merges) {
-      children.add(
-        Positioned(
-          key: ValueKey('merge-position-${merge.address}'),
-          top: rowAxis.offset(merge.row),
-          left: colAxis.offset(merge.column),
-          width:
-              colAxis.offset(merge.endColumn + 1) -
-              colAxis.offset(merge.column),
-          height: rowAxis.offset(merge.endRow + 1) - rowAxis.offset(merge.row),
-          child: widget.cellBuilder!(context, merge.row, merge.column),
-        ),
-      );
+      addCell(merge.row, merge.column, merge);
     }
-    return SizedBox(
+    _mountedRows = rowAxis;
+    _mountedColumns = colAxis;
+    _mountedRowIndices = rowList;
+    _mountedColumnIndices = colList;
+    _mountedCells = nextCells;
+    return _cellLayer = SizedBox(
       width: _width,
       height: _height,
-      child: Stack(key: const Key('grid-rows'), children: children),
+      child: Stack(
+        key: const Key('grid-rows'),
+        children: nextCells.values.toList(growable: false),
+      ),
     );
   }
 
@@ -668,7 +730,10 @@ class SheetViewportState extends State<SheetViewport>
                 decoration: BoxDecoration(
                   color: const Color(0xff188458),
                   shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 2),
+                  border: Border.all(
+                    color: DocumentColors.of(context).paper,
+                    width: 2,
+                  ),
                 ),
               ),
             ),
@@ -766,7 +831,7 @@ class SheetViewportState extends State<SheetViewport>
                 ),
               ),
               if (selection.isNotEmpty) selection.first,
-              _headings(),
+              _headings(matrix),
               ...selection.skip(1),
             ],
           );
@@ -777,73 +842,71 @@ class SheetViewportState extends State<SheetViewport>
 
   /// Headings live outside the document transform: text and touch width stay
   /// constant while cell geometry follows the same matrix as the canvas.
-  Widget _headings() => ValueListenableBuilder<Matrix4>(
-    valueListenable: transform,
-    builder: (context, matrix, _) {
-      final scale = zoom, rowAxis = rows, colAxis = columns;
-      final top = documentPoint(Offset.zero),
-          bottom = documentPoint(Offset(_size.width, _size.height));
-      final rowList = rowAxis.visible(top.dy, bottom.dy),
-          colList = colAxis.visible(top.dx, bottom.dx);
-      final edgeX = widget.freezeHeadings ? 0.0 : matrix.storage[12];
-      final edgeY = widget.freezeHeadings ? 0.0 : matrix.storage[13];
-      return Stack(
-        children: [
+  Widget _headings(Matrix4 matrix) {
+    final scale = zoom, rowAxis = rows, colAxis = columns;
+    final top = documentPoint(Offset.zero),
+        bottom = documentPoint(Offset(_size.width, _size.height));
+    final rowList = rowAxis.visible(top.dy, bottom.dy),
+        colList = colAxis.visible(top.dx, bottom.dx);
+    final edgeX = widget.freezeHeadings ? 0.0 : matrix.storage[12];
+    final edgeY = widget.freezeHeadings ? 0.0 : matrix.storage[13];
+    return Stack(
+      children: [
+        Positioned(
+          left: edgeX,
+          top: edgeY + _heading,
+          bottom: 0,
+          width: widget.rowHeaderExtent,
+          child: widget.corner!,
+        ),
+        for (final row in rowList)
           Positioned(
-            left: edgeX,
-            top: edgeY + _heading,
-            bottom: 0,
-            width: widget.rowHeaderExtent,
-            child: widget.corner!,
-          ),
-          for (final row in rowList)
-            Positioned(
-              key: ValueKey('row-position-$row'),
-              top: _heading + rowAxis.offset(row) * scale + matrix.storage[13],
-              left: edgeX,
-              width: widget.rowHeaderExtent,
-              height: rowAxis.extent(row) * scale,
-              child: _resizeHeader(
-                true,
-                row,
-                widget.rowHeaderBuilder!(context, row),
-              ),
-            ),
-          Positioned(
-            left: edgeX,
-            top: edgeY,
-            right: 0,
-            height: _heading,
-            child: widget.corner!,
-          ),
-          for (final col in colList)
-            Positioned(
-              key: ValueKey('column-position-$col'),
-              top: edgeY,
-              left:
-                  widget.rowHeaderExtent +
-                  colAxis.offset(col) * scale +
-                  matrix.storage[12],
-              width: colAxis.extent(col) * scale,
-              height: _heading,
-              child: _resizeHeader(
-                false,
-                col,
-                widget.columnHeaderBuilder!(context, col),
-              ),
-            ),
-          Positioned(
-            key: const ValueKey('grid-corner'),
-            top: edgeY,
+            key: ValueKey('row-position-$row'),
+            top: _heading + rowAxis.offset(row) * scale + matrix.storage[13],
             left: edgeX,
             width: widget.rowHeaderExtent,
-            height: _heading,
-            child: widget.corner!,
+            height: rowAxis.extent(row) * scale,
+            child: _resizeHeader(
+              true,
+              row,
+              widget.rowHeaderBuilder!(context, row),
+            ),
           ),
-        ],
-      );
-    },
-  );
+        Positioned(
+          left: edgeX,
+          top: edgeY,
+          right: 0,
+          height: _heading,
+          child: widget.corner!,
+        ),
+        for (final col in colList)
+          Positioned(
+            key: ValueKey('column-position-$col'),
+            top: edgeY,
+            left:
+                widget.rowHeaderExtent +
+                colAxis.offset(col) * scale +
+                matrix.storage[12],
+            width: colAxis.extent(col) * scale,
+            height: _heading,
+            child: _resizeHeader(
+              false,
+              col,
+              widget.columnHeaderBuilder!(context, col),
+            ),
+          ),
+        Positioned(
+          key: const ValueKey('grid-corner'),
+          top: edgeY,
+          left: edgeX,
+          width: widget.rowHeaderExtent,
+          height: _heading,
+          child: widget.corner!,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
@@ -851,7 +914,7 @@ class SheetViewportState extends State<SheetViewport>
       _size = box.biggest;
       return ClipRect(
         child: ColoredBox(
-          color: Colors.white,
+          color: DocumentColors.of(context).paper,
           child: Stack(
             fit: StackFit.expand,
             children: [

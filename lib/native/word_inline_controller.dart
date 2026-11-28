@@ -1,17 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../ui/document_colors.dart';
+
 /// A bounded paragraph draft. Typing changes spans locally; Rust runs on commit.
 class WordInlineController extends TextEditingController {
   List<TextStyle> _styles = [];
   TextStyle _emptyStyle = const TextStyle();
   String _previous = '';
 
-  static Color? textColor(dynamic value) {
-    if (value is! String || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(value)) {
-      return null;
-    }
-    return Color(0xff000000 | int.parse(value.substring(1), radix: 16));
-  }
+  static Color? textColor(Object? value) => DocumentColors.explicitRgb(value);
 
   static TextStyle runStyle(Map run) => TextStyle(
     color: textColor(run['color']),
@@ -111,6 +108,7 @@ class WordInlineController extends TextEditingController {
     required bool withComposing,
   }) {
     _syncStyles();
+    final colors = DocumentColors.of(context);
     final children = <TextSpan>[];
     var start = 0;
     while (start < text.length) {
@@ -129,18 +127,21 @@ class WordInlineController extends TextEditingController {
                   end < value.composing.end)) {
         end++;
       }
+      final display = colors.readableStyle(_styles[start]);
       children.add(
         TextSpan(
           text: text.substring(start, end),
           style: composing
-              ? _styles[start].copyWith(decoration: TextDecoration.underline)
-              : _styles[start],
+              ? display.copyWith(decoration: TextDecoration.underline)
+              : display,
         ),
       );
       start = end;
     }
     return TextSpan(
-      style: text.isEmpty ? (style?.merge(_emptyStyle) ?? _emptyStyle) : style,
+      style: text.isEmpty
+          ? colors.readableStyle(style?.merge(_emptyStyle) ?? _emptyStyle)
+          : style,
       children: children,
     );
   }

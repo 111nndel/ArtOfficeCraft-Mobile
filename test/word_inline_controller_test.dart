@@ -6,6 +6,48 @@ import 'dart:convert';
 
 void main() {
   testWidgets(
+    'Word adapts dark ink for display and preserves the authored run',
+    (tester) async {
+      final controller = WordInlineController()
+        ..load({
+          'text': 'Some text',
+          'runs': [
+            {'text': 'Some text', 'color': '#14243D', 'bold': true},
+          ],
+        });
+      addTearDown(controller.dispose);
+      final marker = GlobalKey();
+      Future<Color?> ink(Brightness brightness) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            home: SizedBox(key: marker),
+          ),
+        );
+        await tester.pumpAndSettle();
+        return (controller
+                    .buildTextSpan(
+                      context: marker.currentContext!,
+                      withComposing: false,
+                    )
+                    .children!
+                    .single
+                as TextSpan)
+            .style!
+            .color;
+      }
+
+      expect(
+        (await ink(Brightness.dark))!.computeLuminance(),
+        greaterThan(.45),
+      );
+      expect(await ink(Brightness.light), const Color(0xff14243d));
+      expect(controller.text, 'Some text');
+      expect(controller.propertyAtSelection('bold'), isTrue);
+    },
+  );
+
+  testWidgets(
     'An empty paragraph inherits mark formatting before its first character',
     (tester) async {
       final controller = WordInlineController();
