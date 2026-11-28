@@ -21,11 +21,13 @@ void main() {
       final initial = DocumentColorSettings(directory: dir);
       addTearDown(theme.dispose);
       addTearDown(initial.dispose);
+      // Existing installations may already have the dark app theme.
+      bool? saved;
       await waitDraftIO(tester, () async {
-        // Existing installations may already have the dark app theme.
-        expect(await theme.select(ThemeMode.dark), isTrue);
+        saved = await theme.select(ThemeMode.dark);
         await initial.load();
       });
+      expect(saved, isTrue);
       const paper = Key('document-paper');
       const option = Key('editor-dark-documents');
 
