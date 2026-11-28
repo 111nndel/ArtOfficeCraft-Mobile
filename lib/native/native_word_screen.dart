@@ -849,7 +849,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
   Widget documentViewport() {
     final colors = DocumentColors.of(context);
     return ColoredBox(
-      color: colors.surround,
+      color: DocumentColors.surroundOf(context),
       child: CustomScrollView(
         key: ValueKey(('word-document', _scrollRevision)),
         center: _documentCenter,

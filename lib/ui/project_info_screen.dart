@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 
 import '../native/native_build_info.dart';
 import '../updates/app_updates.dart';
+import 'document_color_settings.dart';
 import 'update_panel.dart';
 
 void registerRustLicenses() {
@@ -89,6 +90,17 @@ class _ProjectInfoScreenState extends State<ProjectInfoScreen> {
                 );
               }
             },
+          ),
+        if (DocumentColorScope.maybeOf(context) case final colors?)
+          SwitchListTile(
+            key: const Key('dark-documents'),
+            contentPadding: EdgeInsets.zero,
+            title: const UiText('Тёмные документы'),
+            subtitle: const UiText(
+              'Меняет цвета при просмотре Word, Excel, PowerPoint и PDF.',
+            ),
+            value: colors.value,
+            onChanged: (value) => selectDarkDocuments(context, colors, value),
           ),
         const UiText(
           'Независимый офисный редактор на Flutter и Rust: DOCX, XLSX, PPTX и PDF. '

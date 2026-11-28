@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'document_color_settings.dart';
+
 /// Colors for the displayed document, independent of its saved formatting.
 final class DocumentColors {
   const DocumentColors._({
@@ -29,7 +31,12 @@ final class DocumentColors {
   );
 
   static DocumentColors of(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? _dark : light;
+      DocumentColorScope.maybeOf(context)?.value == true ? _dark : light;
+
+  static Color surroundOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? _dark.surround
+      : light.surround;
 
   final bool dark;
   final Color paper, surround, ink, rule, highlight;

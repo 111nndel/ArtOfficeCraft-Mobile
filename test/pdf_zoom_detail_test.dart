@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:artofficecraft_mobile/native/pdf_page_renderer.dart';
+import 'package:artofficecraft_mobile/ui/document_color_settings.dart';
 import 'package:artofficecraft_mobile/ui/document_colors.dart';
 import 'package:artofficecraft_mobile/ui/page_reading.dart';
 import 'package:artofficecraft_mobile/ui/pdf_viewport.dart';
@@ -49,21 +50,39 @@ void main() {
     tester,
   ) async {
     final preview = Future.value(pixel);
-    Widget app(Brightness brightness) => MaterialApp(
-      theme: ThemeData(brightness: brightness),
+    final original = DocumentColorSettings();
+    final dark = DocumentColorSettings(initial: true);
+    addTearDown(original.dispose);
+    addTearDown(dark.dispose);
+    var calls = 0;
+    Future<Uint8List> render(PdfPageTile _) async {
+      calls++;
+      return pixel;
+    }
+
+    Widget app(DocumentColorSettings settings) => MaterialApp(
+      theme: ThemeData.dark(),
+      builder: (_, child) =>
+          DocumentColorScope(settings: settings, child: child!),
       home: Center(
         child: SizedBox(
           width: 300,
           height: 400,
           child: PdfPageImage(
             image: preview,
+            pageSize: const Size(600, 800),
+            view: (
+              viewport: const Rect.fromLTWH(0, 0, 300, 400),
+              pixelRatio: 3,
+            ),
+            renderTile: render,
             highlight: const Rect.fromLTWH(0, 0, 1, 1),
           ),
         ),
       ),
     );
-    await tester.pumpWidget(app(Brightness.dark));
-    await tester.pumpAndSettle();
+    await tester.pumpWidget(app(dark));
+    await settleDetail(tester);
     final page = find.byType(PdfPageImage);
     final filter = find.descendant(
       of: page,
@@ -77,11 +96,14 @@ void main() {
     expect(find.descendant(of: marker, matching: filter), findsOneWidget);
     expect(
       find.descendant(of: filter, matching: find.byType(Image)),
-      findsOneWidget,
+      findsNWidgets(2),
     );
 
-    await tester.pumpWidget(app(Brightness.light));
-    await tester.pumpAndSettle();
+    expect(calls, 1);
+    await tester.pumpWidget(app(original));
+    await settleDetail(tester);
+    expect(calls, 1, reason: 'Changing colors keeps the rendered PDF detail');
+    expect(find.byKey(const Key('pdf-page-detail')), findsOneWidget);
     expect(filter, findsNothing);
     expect(marker, findsOneWidget);
     expect(

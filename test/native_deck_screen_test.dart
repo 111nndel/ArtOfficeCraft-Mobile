@@ -6,6 +6,7 @@ import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:artofficecraft_mobile/native/native_deck_screen.dart';
+import 'package:artofficecraft_mobile/ui/document_color_settings.dart';
 import 'package:artofficecraft_mobile/ui/editor_tools.dart';
 
 class PictureDeck implements DocumentBackend, DocumentImages {
@@ -58,9 +59,12 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final backend = PictureDeck();
+    final colors = DocumentColorSettings(initial: true);
+    addTearDown(colors.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        theme: ThemeData.dark(),
+        builder: (_, child) =>
+            DocumentColorScope(settings: colors, child: child!),
         home: NativeDeckScreen(
           backend: backend,
           launch: EditorLaunch(bytes: await backend.create()),

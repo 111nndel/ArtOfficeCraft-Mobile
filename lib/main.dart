@@ -11,6 +11,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'l10n/app_strings.dart';
 import 'l10n/language_settings.dart';
 
+import 'ui/document_color_settings.dart';
 import 'ui/home_screen.dart';
 import 'ui/office_theme.dart';
 import 'ui/project_info_screen.dart';
@@ -25,8 +26,14 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   registerRustLicenses();
   final appearance = ThemeSettings();
-  await appearance.load();
-  runApp(ArtOfficeCraftApp(themeSettings: appearance));
+  final documentColors = DocumentColorSettings();
+  await Future.wait([appearance.load(), documentColors.load()]);
+  runApp(
+    ArtOfficeCraftApp(
+      themeSettings: appearance,
+      documentColorSettings: documentColors,
+    ),
+  );
 }
 
 class ArtOfficeCraftApp extends StatefulWidget {
@@ -34,6 +41,7 @@ class ArtOfficeCraftApp extends StatefulWidget {
     super.key,
     this.initialLanguage,
     this.themeSettings,
+    this.documentColorSettings,
     this.storage = const AndroidApplicationStorage(),
     this.files = const MobileDocumentFiles(),
     this.pdfRenderer,
@@ -49,6 +57,7 @@ class ArtOfficeCraftApp extends StatefulWidget {
 
   /// Owned by the app; main supplies an already loaded preference before paint.
   final ThemeSettings? themeSettings;
+  final DocumentColorSettings? documentColorSettings;
   @override
   State<ArtOfficeCraftApp> createState() => _ArtOfficeCraftAppState();
 }
@@ -57,6 +66,9 @@ class _ArtOfficeCraftAppState extends State<ArtOfficeCraftApp>
     with WidgetsBindingObserver {
   late final appearance =
       widget.themeSettings ?? ThemeSettings(storage: widget.storage);
+  late final documentColors =
+      widget.documentColorSettings ??
+      DocumentColorSettings(storage: widget.storage);
   final messenger = GlobalKey<ScaffoldMessengerState>();
   final navigator = GlobalKey<NavigatorState>();
   late final updates = widget.updates ?? AppUpdates(storage: widget.storage);
@@ -72,6 +84,7 @@ class _ArtOfficeCraftAppState extends State<ArtOfficeCraftApp>
     updates.addListener(_updateReady);
     if (widget.updates == null) unawaited(updates.load());
     if (widget.themeSettings == null) unawaited(appearance.load());
+    if (widget.documentColorSettings == null) unawaited(documentColors.load());
     if (widget.initialLanguage == null) unawaited(settings.load());
   }
 
@@ -82,6 +95,7 @@ class _ArtOfficeCraftAppState extends State<ArtOfficeCraftApp>
     if (widget.updates == null) updates.dispose();
     settings.dispose();
     appearance.dispose();
+    documentColors.dispose();
     super.dispose();
   }
 
@@ -129,6 +143,8 @@ class _ArtOfficeCraftAppState extends State<ArtOfficeCraftApp>
     builder: (context, _) => LanguageScope(
       settings: settings,
       child: MaterialApp(
+        builder: (_, child) =>
+            DocumentColorScope(settings: documentColors, child: child!),
         scaffoldMessengerKey: messenger,
         navigatorKey: navigator,
         locale: settings.locale,
