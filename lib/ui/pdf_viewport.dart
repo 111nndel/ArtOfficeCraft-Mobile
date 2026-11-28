@@ -111,7 +111,7 @@ class PdfViewportState extends State<PdfViewport> {
         child: GestureDetector(
           onDoubleTap: fitWidth,
           child: ColoredBox(
-            color: DocumentColors.of(context).surround,
+            color: DocumentColors.surroundOf(context),
             child: InteractiveViewer(
               key: const Key('pdf-viewport'),
               transformationController: transform,
@@ -201,7 +201,7 @@ class PdfPageImage extends StatelessWidget {
           return const Center(child: CircularProgressIndicator());
         }
         final png = snapshot.data!;
-        Widget page = Image.memory(png, fit: fit, gaplessPlayback: false);
+        Widget page;
         if (renderTile != null && view != null && pageSize != null) {
           page = _PdfPageDetail(
             key: ValueKey(pageIdentity ?? image),
@@ -211,8 +211,10 @@ class PdfPageImage extends StatelessWidget {
             render: renderTile!,
             fit: fit,
           );
+        } else {
+          page = DocumentColors.of(context)
+              .pdfRaster(Image.memory(png, fit: fit, gaplessPlayback: false));
         }
-        page = DocumentColors.of(context).pdfRaster(page);
         if (highlight case final Rect bounds when png.length >= 24) {
           final header = ByteData.sublistView(png, 16, 24);
           final imageSize = Size(
@@ -424,23 +426,25 @@ class _PdfPageDetailState extends State<_PdfPageDetail> {
       _demand(wanted);
       final detail = _detail;
       final unit = detail == null ? 0.0 : page.width / detail.tile.pageWidth;
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          Image.memory(widget.preview, fit: widget.fit),
-          if (detail != null)
-            Positioned(
-              left: page.left + detail.tile.x * unit,
-              top: page.top + detail.tile.y * unit,
-              width: detail.tile.width * unit,
-              height: detail.tile.height * unit,
-              child: Image.memory(
-                detail.png,
-                key: const Key('pdf-page-detail'),
-                fit: BoxFit.fill,
+      return DocumentColors.of(context).pdfRaster(
+        Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.memory(widget.preview, fit: widget.fit),
+            if (detail != null)
+              Positioned(
+                left: page.left + detail.tile.x * unit,
+                top: page.top + detail.tile.y * unit,
+                width: detail.tile.width * unit,
+                height: detail.tile.height * unit,
+                child: Image.memory(
+                  detail.png,
+                  key: const Key('pdf-page-detail'),
+                  fit: BoxFit.fill,
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       );
     },
   );

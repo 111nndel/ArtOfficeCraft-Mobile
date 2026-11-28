@@ -7,6 +7,7 @@ import 'package:artofficecraft_mobile/native/document_backend.dart';
 import 'package:artofficecraft_mobile/native/native_word_screen.dart';
 import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
 import 'package:artofficecraft_mobile/native/native_deck_screen.dart';
+import 'package:artofficecraft_mobile/ui/document_color_settings.dart';
 import 'package:artofficecraft_mobile/ui/office_theme.dart';
 import 'package:artofficecraft_mobile/ui/grid_cells_painter.dart';
 import 'package:artofficecraft_mobile/ui/sheet_viewport.dart';
@@ -127,9 +128,13 @@ void main() {
         'display': 'Styled',
         'style': {'fill': '#F2D6A3', 'color': '#0A192A'},
       };
+    final colors = DocumentColorSettings(initial: true);
+    addTearDown(colors.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        theme: OfficeTheme.build(Brightness.dark),
+        theme: OfficeTheme.build(Brightness.light),
+        builder: (_, child) =>
+            DocumentColorScope(settings: colors, child: child!),
         home: NativeGridScreen(
           backend: backend,
           launch: const EditorLaunch(create: true),

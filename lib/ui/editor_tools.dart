@@ -2,6 +2,8 @@ import '../l10n/app_strings.dart';
 
 import 'package:flutter/material.dart';
 
+import 'document_color_settings.dart';
+
 class EditorCommand {
   const EditorCommand(this.label, this.icon, this.onPressed);
   final String label;
@@ -385,26 +387,45 @@ class EditorFileMenu extends StatelessWidget {
   const EditorFileMenu({super.key, required this.commands});
   final List<EditorCommand> commands;
   @override
-  Widget build(BuildContext context) => PopupMenuButton<int>(
-    tooltip: tr(context, 'Меню файла'),
-    icon: const Icon(Icons.more_horiz),
-    onSelected: (i) => commands[i].onPressed?.call(),
-    itemBuilder: (_) => [
-      for (var i = 0; i < commands.length; i++)
-        PopupMenuItem(
-          value: i,
-          enabled: commands[i].onPressed != null,
-          height: 56,
-          child: Row(
-            children: [
-              Icon(commands[i].icon),
-              const SizedBox(width: 12),
-              Expanded(child: UiText(commands[i].label)),
-            ],
+  Widget build(BuildContext context) {
+    final colors = DocumentColorScope.maybeOf(context);
+    return PopupMenuButton<int>(
+      tooltip: tr(context, 'Меню файла'),
+      icon: const Icon(Icons.more_horiz),
+      onSelected: (i) async {
+        if (i < commands.length) {
+          commands[i].onPressed?.call();
+        } else if (colors != null) {
+          await selectDarkDocuments(context, colors, !colors.value);
+        }
+      },
+      itemBuilder: (_) => [
+        for (var i = 0; i < commands.length; i++)
+          PopupMenuItem(
+            value: i,
+            enabled: commands[i].onPressed != null,
+            height: 56,
+            child: Row(
+              children: [
+                Icon(commands[i].icon),
+                const SizedBox(width: 12),
+                Expanded(child: UiText(commands[i].label)),
+              ],
+            ),
           ),
-        ),
-    ],
-  );
+        if (colors != null) ...[
+          const PopupMenuDivider(),
+          CheckedPopupMenuItem<int>(
+            key: const Key('editor-dark-documents'),
+            value: commands.length,
+            checked: colors.value,
+            height: 56,
+            child: const UiText('Тёмные документы'),
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 class EditorWelcome extends StatelessWidget {

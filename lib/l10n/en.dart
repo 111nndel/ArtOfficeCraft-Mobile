@@ -447,6 +447,11 @@ const english = <String, String>{
   "Таблицы и медиа": "Tables and media",
   "Дизайн": "Design",
   "Тема": "Theme",
+  "Тёмные документы": "Dark documents",
+  "Меняет цвета при просмотре Word, Excel, PowerPoint и PDF.":
+      "Changes the display colors of Word, Excel, PowerPoint and PDF.",
+  "Не удалось сохранить цвета документов. Повторите выбор.":
+      "Could not save document colors. Select them again.",
   "Формат объекта": "Object format",
   "Образцы и размер": "Masters and size",
   "Переходы": "Transitions",

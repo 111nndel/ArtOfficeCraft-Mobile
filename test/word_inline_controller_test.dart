@@ -1,4 +1,5 @@
 import 'package:artofficecraft_mobile/native/word_inline_controller.dart';
+import 'package:artofficecraft_mobile/ui/document_color_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -17,11 +18,16 @@ void main() {
         });
       addTearDown(controller.dispose);
       final marker = GlobalKey();
-      Future<Color?> ink(Brightness brightness) async {
+      Future<Color?> ink(bool darkDocuments) async {
+        final colors = DocumentColorSettings(initial: darkDocuments);
+        addTearDown(colors.dispose);
         await tester.pumpWidget(
           MaterialApp(
-            theme: ThemeData(brightness: brightness),
-            home: SizedBox(key: marker),
+            theme: ThemeData.dark(),
+            home: DocumentColorScope(
+              settings: colors,
+              child: SizedBox(key: marker),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -37,11 +43,8 @@ void main() {
             .color;
       }
 
-      expect(
-        (await ink(Brightness.dark))!.computeLuminance(),
-        greaterThan(.45),
-      );
-      expect(await ink(Brightness.light), const Color(0xff14243d));
+      expect((await ink(true))!.computeLuminance(), greaterThan(.45));
+      expect(await ink(false), const Color(0xff14243d));
       expect(controller.text, 'Some text');
       expect(controller.propertyAtSelection('bold'), isTrue);
     },
