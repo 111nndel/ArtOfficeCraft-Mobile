@@ -499,7 +499,27 @@ void main() {
       ]);
       await tool(tester, 'Вставка', 'Новый абзац');
       await capture(tester, 'word-paragraph-insert-051');
-      await collapse(tester);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'Word applies list numbering and restores it after export and undo',
+    (tester) async {
+      final backend = NativeDocumentBackend(NativeDocumentKind.word);
+      addTearDown(backend.close);
+      var bytes = await backend.create('First');
+      for (final text in ['Middle', 'Last']) {
+        bytes = await backend.edit(bytes, {'action': 'append', 'text': text});
+      }
+      await present(
+        tester,
+        NativeWordScreen(
+          backend: backend,
+          launch: EditorLaunch(bytes: bytes, name: 'Numbering.docx'),
+        ),
+      );
       await tester.tap(find.text('First'));
       await tester.pumpAndSettle();
       await tool(tester, 'Главная', 'Список');
@@ -519,6 +539,7 @@ void main() {
         () => find.text('2.').evaluate().isNotEmpty,
         'adjacent numbering continued',
       );
+      await capture(tester, 'word-numbered-list');
       final list = await backend.inspect(
         await save(tester, 'Сохранить как DOCX'),
       );
