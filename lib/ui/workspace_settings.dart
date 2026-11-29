@@ -10,7 +10,9 @@ import '../l10n/language_settings.dart';
 import '../native/native_build_info.dart';
 import '../updates/app_updates.dart';
 import 'document_color_settings.dart';
+import 'office_theme.dart';
 import 'theme_settings.dart';
+import 'transient_notice.dart';
 import 'update_panel.dart';
 
 void registerRustLicenses() {
@@ -63,12 +65,25 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
     }
   }
 
+  Future<void> copyBuildInfo(String details) async {
+    var message = 'Сведения о сборке скопированы';
+    try {
+      await Clipboard.setData(ClipboardData(text: details));
+    } on PlatformException {
+      message = 'Не удалось скопировать сведения о сборке';
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(transientNotice(message));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final appearance = widget.appearance;
     final language = LanguageScope.maybeOf(context);
     final colors = DocumentColorScope.maybeOf(context);
     final theme = Theme.of(context);
+    final iconSize = OfficeTheme.toolbarIconSize(context);
     return ListView(
       key: const PageStorageKey('settings-scroll'),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
@@ -172,7 +187,7 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ListTile(
-                leading: const Icon(Icons.description_outlined),
+                leading: Icon(Icons.description_outlined, size: iconSize),
                 title: const UiText('Лицензии и авторские права'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => showLicensePage(
@@ -183,7 +198,8 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
               ),
               const Divider(height: 1),
               ExpansionTile(
-                leading: const Icon(Icons.code),
+                key: const PageStorageKey('settings-engine-details'),
+                leading: Icon(Icons.code, size: iconSize),
                 title: const UiText('Исходники и движки'),
                 shape: const Border(),
                 childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -198,41 +214,62 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                     'Исходники не перезаписываются; для переноса используйте «Сохранить копию».',
                   ),
                   const SizedBox(height: 12),
-                  FutureBuilder<Map<String, dynamic>?>(
-                    future: info,
-                    builder: (context, snapshot) {
-                      if (snapshot.hasError) {
-                        return const UiText(
-                          'Не удалось прочитать версии нативных движков этой сборки.',
+                  Builder(
+                    builder: (context) => FutureBuilder<Map<String, dynamic>?>(
+                      future: info,
+                      builder: (context, snapshot) {
+                        if (snapshot.hasError) {
+                          return const UiText(
+                            'Не удалось прочитать версии нативных движков этой сборки.',
+                          );
+                        }
+                        if (snapshot.connectionState != ConnectionState.done) {
+                          return const LinearProgressIndicator();
+                        }
+                        final data = snapshot.data;
+                        if (data == null) {
+                          return const UiText(
+                            'Движки доступны в Android-сборке.',
+                          );
+                        }
+                        final engines = data['engines'];
+                        final core = tr(
+                          context,
+                          'Нативное ядро ${data['coreVersion']} · ABI ${data['abi']}',
                         );
-                      }
-                      if (snapshot.connectionState != ConnectionState.done) {
-                        return const LinearProgressIndicator();
-                      }
-                      final data = snapshot.data;
-                      if (data == null) {
-                        return const UiText(
-                          'Движки доступны в Android-сборке.',
-                        );
-                      }
-                      final engines = data['engines'] as Map? ?? {};
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          UiText(
-                            'Нативное ядро ${data['coreVersion']} · ABI ${data['abi']}',
-                            style: theme.textTheme.titleSmall,
-                          ),
-                          for (final entry in engines.entries)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 12),
-                              child: UiSelectableText(
-                                '${entry.key} ${entry.value['tag']}\n${entry.value['commit']}\n${entry.value['repo']}',
+                        final sources = [
+                          if (engines is Map)
+                            for (final entry in engines.entries)
+                              if (entry.value case final Map engine)
+                                '${entry.key} ${engine['tag']}\n${engine['commit']}\n${engine['repo']}',
+                        ];
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(core, style: theme.textTheme.titleSmall),
+                            for (final source in sources)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 12),
+                                child: SelectableText(source),
+                              ),
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.copy_outlined),
+                              label: const UiText(
+                                'Скопировать сведения о сборке',
+                              ),
+                              onPressed: () => copyBuildInfo(
+                                [
+                                  'ArtOfficeCraft Mobile ${appBuildName ?? 'dev'}',
+                                  core,
+                                  ...sources,
+                                ].join('\n\n'),
                               ),
                             ),
-                        ],
-                      );
-                    },
+                          ],
+                        );
+                      },
+                    ),
                   ),
                   const SizedBox(height: 12),
                   const UiText(

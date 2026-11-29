@@ -3,6 +3,7 @@ import '../l10n/app_strings.dart';
 import 'package:flutter/material.dart';
 
 import 'document_color_settings.dart';
+import 'office_theme.dart';
 
 class EditorCommand {
   const EditorCommand(this.label, this.icon, this.onPressed);
@@ -122,14 +123,14 @@ class EditorToolPanelState extends State<EditorToolPanel> {
 
   Widget _button(String label, IconData icon, VoidCallback? action) =>
       SizedBox.square(
-        dimension: 52,
+        dimension: OfficeTheme.touch,
         child: IconButton(
           tooltip: tr(context, label),
           onPressed: action,
-          icon: Icon(icon, size: 26),
+          icon: Icon(icon, size: OfficeTheme.toolbarIconSize(context)),
           style: IconButton.styleFrom(
-            minimumSize: const Size(52, 52),
-            padding: const EdgeInsets.all(12),
+            minimumSize: const Size.square(OfficeTheme.touch),
+            padding: EdgeInsets.zero,
           ),
         ),
       );

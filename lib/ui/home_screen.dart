@@ -727,7 +727,10 @@ class _HomeScreenState extends State<HomeScreen> {
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            leading: Icon(destination.icon),
+                            leading: Icon(
+                              destination.icon,
+                              size: OfficeTheme.toolbarIconSize(context),
+                            ),
                             title: UiText(destination.label),
                             onTap: () => selectSection(destination),
                           ),
@@ -1094,7 +1097,20 @@ class _HomeScreenState extends State<HomeScreen> {
   );
 
   Widget bottomNav(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final iconSize = OfficeTheme.toolbarIconSize(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final textDirection = Directionality.of(context);
+    final locale = Localizations.maybeLocaleOf(context);
+    final labelStyle = theme.textTheme.labelSmall!.copyWith(
+      fontSize: 12,
+      fontWeight: MediaQuery.boldTextOf(context)
+          ? FontWeight.w700
+          : FontWeight.w600,
+      letterSpacing: 0,
+      height: 1.15,
+    );
     return Material(
       color: colors.surface,
       child: DecoratedBox(
@@ -1103,24 +1119,25 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         child: SafeArea(
           top: false,
-          minimum: const EdgeInsets.fromLTRB(4, 6, 4, 6),
+          minimum: const EdgeInsets.fromLTRB(4, 6, 4, 8),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              const createWidth = 52.0;
-              final labelWidth = (constraints.maxWidth - createWidth) / 4 - 4;
-              const labelStyle = TextStyle(
-                fontSize: 11,
-                height: 1.15,
-                fontWeight: FontWeight.w600,
-              );
+              const createWidth = OfficeTheme.touch + 4;
+              const labelPadding = 4.0;
+              final labelWidth =
+                  (constraints.maxWidth - createWidth) /
+                      _WorkspaceSection.values.length -
+                  2 * labelPadding;
+              final labels = {
+                for (final item in _WorkspaceSection.values)
+                  item: tr(context, item.label),
+              };
               final showLabels = _WorkspaceSection.values.every((item) {
                 final painter = TextPainter(
-                  text: TextSpan(
-                    text: tr(context, item.label),
-                    style: labelStyle,
-                  ),
-                  textDirection: Directionality.of(context),
-                  textScaler: MediaQuery.textScalerOf(context),
+                  text: TextSpan(text: labels[item], style: labelStyle),
+                  textDirection: textDirection,
+                  textScaler: textScaler,
+                  locale: locale,
                   maxLines: 1,
                 )..layout();
                 final fits = painter.width <= labelWidth;
@@ -1129,12 +1146,13 @@ class _HomeScreenState extends State<HomeScreen> {
               });
               Widget destination(_WorkspaceSection item) {
                 final selected = item == section;
+                final label = labels[item]!;
                 return Expanded(
                   child: Tooltip(
-                    message: tr(context, item.label),
+                    message: label,
                     excludeFromSemantics: true,
                     child: Semantics(
-                      label: tr(context, item.label),
+                      label: label,
                       selected: selected,
                       button: true,
                       onTap: () => selectSection(item),
@@ -1142,45 +1160,53 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: InkWell(
                         borderRadius: BorderRadius.circular(14),
                         onTap: () => selectSection(item),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 56),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                alignment: Alignment.center,
-                                width: 44,
-                                height: 28,
-                                decoration: BoxDecoration(
-                                  color: selected
-                                      ? colors.primaryContainer
-                                      : null,
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: Icon(
-                                  item.icon,
-                                  size: 22,
-                                  color: selected
-                                      ? colors.onPrimaryContainer
-                                      : colors.onSurfaceVariant,
-                                ),
-                              ),
-                              if (showLabels) ...[
-                                const SizedBox(height: 3),
-                                UiText(
-                                  item.label,
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  style: labelStyle.copyWith(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              height: OfficeTheme.touch,
+                              child: Center(
+                                child: Container(
+                                  width: iconSize + 18,
+                                  height: iconSize + 8,
+                                  decoration: BoxDecoration(
                                     color: selected
-                                        ? colors.onSurface
+                                        ? colors.primaryContainer
+                                        : null,
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
+                                  child: Icon(
+                                    item.icon,
+                                    size: iconSize,
+                                    color: selected
+                                        ? colors.onPrimaryContainer
                                         : colors.onSurfaceVariant,
                                   ),
                                 ),
-                              ],
-                            ],
-                          ),
+                              ),
+                            ),
+                            if (showLabels)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: labelPadding,
+                                ),
+                                child: RichText(
+                                  textAlign: TextAlign.center,
+                                  textScaler: textScaler,
+                                  locale: locale,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  text: TextSpan(
+                                    text: label,
+                                    style: labelStyle.copyWith(
+                                      color: selected
+                                          ? colors.onSurface
+                                          : colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ),
@@ -1189,26 +1215,31 @@ class _HomeScreenState extends State<HomeScreen> {
               }
 
               return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   destination(_WorkspaceSection.home),
                   destination(_WorkspaceSection.files),
                   SizedBox(
                     width: createWidth,
-                    child: IconButton.filled(
-                      tooltip: tr(context, 'Создать'),
-                      onPressed: opening
-                          ? null
-                          : () => chooseKind(create: true),
-                      style: IconButton.styleFrom(
-                        backgroundColor: OfficeTheme.primary,
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(48, 48),
-                        padding: EdgeInsets.zero,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                    height: OfficeTheme.touch,
+                    child: Center(
+                      child: IconButton.filled(
+                        tooltip: tr(context, 'Создать'),
+                        onPressed: opening
+                            ? null
+                            : () => chooseKind(create: true),
+                        style: IconButton.styleFrom(
+                          backgroundColor: OfficeTheme.primary,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size.square(OfficeTheme.touch),
+                          padding: EdgeInsets.zero,
+                          iconSize: iconSize,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                         ),
+                        icon: const Icon(Icons.add),
                       ),
-                      icon: const Icon(Icons.add, size: 24),
                     ),
                   ),
                   destination(_WorkspaceSection.favorites),

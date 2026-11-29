@@ -744,6 +744,10 @@ const english = <String, String>{
   "Обновление готово к установке": "An update is ready to install",
   "Открыть": "Open",
   "Движки обновляются вместе с подписанной APK после проверки исходных репозиториев и точных коммитов. Отдельные нативные библиотеки из сети не подгружаются.": "Engines are updated with the signed APK after reviewing upstream repositories and exact commits. Separate native libraries are not loaded from the network.",
+  "Скопировать сведения о сборке": "Copy build information",
+  "Сведения о сборке скопированы": "Build information copied",
+  "Не удалось скопировать сведения о сборке":
+      "Could not copy build information",
   "Действия с недавними": "Recent file actions",
   "Выбрать документы": "Select documents",
   "Очистить все недавние": "Clear all recents",

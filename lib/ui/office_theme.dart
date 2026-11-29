@@ -3,6 +3,13 @@ import 'package:flutter/material.dart';
 abstract final class OfficeTheme {
   static const primary = Color(0xff345be8);
   static const touch = 52.0;
+  static const toolbarIcon = 28.0;
+
+  static double toolbarIconSize(BuildContext context) =>
+      MediaQuery.textScalerOf(context)
+          .scale(toolbarIcon)
+          .clamp(toolbarIcon, 38.0);
+
   static ThemeData build(Brightness brightness) {
     final dark = brightness == Brightness.dark;
     final scheme = ColorScheme.fromSeed(
