@@ -1,5 +1,8 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "Маркированный список": "Bulleted list",
+  "Нумерованный список": "Numbered list",
+  "Убрать список": "Remove list formatting",
   "Прокрутка по страницам": "Browse pages",
   "Прокрутка по слайдам": "Browse slides",
   "Сортировка файлов": "Sort files",

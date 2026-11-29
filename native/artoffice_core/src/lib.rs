@@ -61,7 +61,7 @@ pub extern "C" fn ac_engine_info()->AcResult {
     protect(||{
         let sources:serde_json::Value=serde_json::from_str(include_str!("../../../upstream/engines.lock.json")).map_err(|e|e.to_string())?;
         serde_json::to_vec(&json!({"abi":1,"coreVersion":env!("CARGO_PKG_VERSION"),"engines":sources["engines"],
-            "capabilities":["docx.paragraph.edit","docx.paragraph.insert","docx.outline.navigation","docx.character.format","docx.paragraph.format","xlsx.cell.formula","xlsx.cell.style","xlsx.clipboard","xlsx.find","xlsx.window.view","xlsx.reader.session","xlsx.layout.geometry","xlsx.line.resize","xlsx.line.structure","xlsx.range.fill","pptx.slide.text","pptx.slide.duplicate","pptx.image.reader","pdf.page.organize","pdf.page.rotate_range","pdf.page.text","pdf.page.text.insert","pdf.page.ocr.layer","pdf.document.find","pdf.page.render","image.ocr"]})).map_err(|e|e.to_string())
+            "capabilities":["docx.paragraph.edit","docx.paragraph.insert","docx.paragraph.list","docx.outline.navigation","docx.character.format","docx.paragraph.format","xlsx.cell.formula","xlsx.cell.style","xlsx.clipboard","xlsx.find","xlsx.window.view","xlsx.reader.session","xlsx.layout.geometry","xlsx.line.resize","xlsx.line.structure","xlsx.range.fill","pptx.slide.text","pptx.slide.duplicate","pptx.image.reader","pdf.page.organize","pdf.page.rotate_range","pdf.page.text","pdf.page.text.insert","pdf.page.ocr.layer","pdf.document.find","pdf.page.render","image.ocr"]})).map_err(|e|e.to_string())
     })
 }
 
@@ -71,19 +71,16 @@ pub extern "C" fn ac_docx_inspect(data:*const u8,len:usize)->AcResult {
     protect(||{
         let bytes=decode(data,len,MAX_INPUT_BYTES)?;
         let doc=wordcraft_docx::read(bytes).map_err(|e|format!("DOCX read failed: {e}"))?;
-        let mut paragraphs=Vec::<String>::new();
-        let mut table_count=0;
-        for b in &doc.body {
-            match b.as_ref() {
-                Block::Para(p)=> paragraphs.push(p.plain_text()),
-                Block::Table(_)=>table_count+=1,
-            }
-        }
-        serde_json::to_vec(&json!({
+        let blocks = word_edit::preview(&doc);
+        let paragraphs = blocks.iter().map(|block| block["text"].clone()).collect();
+        let mut summary = json!({
             "type":"docx","engine":"wordcraft","mode":"text_preview",
-            "paragraphs":paragraphs,"blocks":word_edit::preview(&doc),"tables":table_count,
+            "tables":doc.body.len()-blocks.len(),
             "warnings":["Text preview omits document layout, images, and table contents. Saving via append preserves the parsed WordCraft document model, but round-trip fidelity is not yet validated for all DOCX features."]
-        })).map_err(|e|e.to_string())
+        });
+        summary["paragraphs"] = serde_json::Value::Array(paragraphs);
+        summary["blocks"] = serde_json::Value::Array(blocks);
+        serde_json::to_vec(&summary).map_err(|e|e.to_string())
     })
 }
 

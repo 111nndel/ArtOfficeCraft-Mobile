@@ -274,6 +274,11 @@ class _PdfPageDetailState extends State<_PdfPageDetail> {
   PdfPageTile? _wanted, _active, _failed;
   ({PdfPageTile tile, Uint8List png})? _detail;
   int _generation = 0;
+  late int _previewWidth = _readPreviewWidth();
+
+  int _readPreviewWidth() => widget.preview.length >= 24
+      ? ByteData.sublistView(widget.preview).getUint32(16)
+      : 1000;
 
   void _evict(Uint8List? png) {
     if (png != null) unawaited(MemoryImage(png).evict());
@@ -284,6 +289,9 @@ class _PdfPageDetailState extends State<_PdfPageDetail> {
     super.didUpdateWidget(oldWidget);
     if (!identical(widget.preview, oldWidget.preview) ||
         widget.pageSize != oldWidget.pageSize) {
+      if (!identical(widget.preview, oldWidget.preview)) {
+        _previewWidth = _readPreviewWidth();
+      }
       _generation++;
       _debounce?.cancel();
       _debounce = null;
@@ -353,11 +361,8 @@ class _PdfPageDetailState extends State<_PdfPageDetail> {
       return null;
     }
     var full = ((pixels / 128).ceil() * 128).clamp(96, maxPdfTilePageWidth);
-    final previewWidth = widget.preview.length >= 24
-        ? ByteData.sublistView(widget.preview).getUint32(16)
-        : 1000;
     for (var attempt = 0; attempt < 5; attempt++) {
-      if (full <= previewWidth) return null;
+      if (full <= _previewWidth) return null;
       final fullHeight = (full * aspect).floor().clamp(1, 0x7fffffff);
       const pad = 96;
       final left = math.max(0, ((visible.left * full - pad) / 64).floor() * 64);

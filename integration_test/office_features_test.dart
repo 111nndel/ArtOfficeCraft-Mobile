@@ -505,6 +505,65 @@ void main() {
   );
 
   testWidgets(
+    'Word applies list numbering and restores it after export and undo',
+    (tester) async {
+      final backend = NativeDocumentBackend(NativeDocumentKind.word);
+      addTearDown(backend.close);
+      var bytes = await backend.create('First');
+      for (final text in ['Middle', 'Last']) {
+        bytes = await backend.edit(bytes, {'action': 'append', 'text': text});
+      }
+      await present(
+        tester,
+        NativeWordScreen(
+          backend: backend,
+          launch: EditorLaunch(bytes: bytes, name: 'Numbering.docx'),
+        ),
+      );
+      await tester.tap(find.text('First'));
+      await tester.pumpAndSettle();
+      await tool(tester, 'Главная', 'Список');
+      await press(tester, 'Нумерованный список');
+      await until(
+        tester,
+        () => find.text('1.').evaluate().isNotEmpty,
+        'numbered list visible',
+      );
+      await collapse(tester);
+      await tester.tap(find.text('Middle'));
+      await tester.pumpAndSettle();
+      await tool(tester, 'Главная', 'Список');
+      await press(tester, 'Нумерованный список');
+      await until(
+        tester,
+        () => find.text('2.').evaluate().isNotEmpty,
+        'adjacent numbering continued',
+      );
+      await capture(tester, 'word-numbered-list');
+      final list = await backend.inspect(
+        await save(tester, 'Сохранить как DOCX'),
+      );
+      expect(list['paragraphs'], ['First', 'Middle', 'Last']);
+      expect((list['blocks'] as List).map((b) => b['listMarker']), [
+        '1.',
+        '2.',
+        null,
+      ]);
+      await history(tester, true);
+      final undoneList = await backend.inspect(
+        await save(tester, 'Сохранить как DOCX'),
+      );
+      expect((undoneList['blocks'] as List).map((b) => b['listMarker']), [
+        '1.',
+        null,
+        null,
+      ]);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
     'Android legacy reading preferences survive and new Dart files take precedence',
     (tester) async {
       // tools/ci/run_android_checks.py seeds these old-format XML preferences.

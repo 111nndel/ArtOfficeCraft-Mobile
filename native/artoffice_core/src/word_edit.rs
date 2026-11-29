@@ -1,8 +1,10 @@
 //! Bounded paragraph editing through the pinned WordCraft document model.
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 use serde_json::{json, Value as J};
-use wordcraft_doc::{Block, CharProps, Paragraph};
-use wordcraft_doc::props::{Align, LineSpacing, TextColor, Underline};
+use wordcraft_doc::{Block, CharProps, Document, ListKind, Paragraph};
+use wordcraft_doc::numbering::Counters;
+use wordcraft_doc::props::{Align, LineSpacing, NumRef, TextColor, Underline};
+use wordcraft_doc::section::NumFormat;
 use super::{AcResult, decode, protect, MAX_INPUT_BYTES, MAX_TEXT_BYTES};
 
 fn offset(text: &str, units: u64) -> Result<usize,String> {
@@ -68,6 +70,44 @@ fn patch(p:&mut Paragraph,j:&J)->Result<(),String>{
 fn editable(p:&Paragraph)->bool {
     p.objects.is_empty() && !p.runs.iter().any(|r|r.props.ins.is_some()||r.props.del.is_some()||r.props.fmt_change.is_some())
 }
+
+fn numbering(doc: &Document, paragraph: &Paragraph) -> Option<NumRef> {
+    paragraph.props.numbering.or_else(|| {
+        let style = paragraph.props.style.as_deref().unwrap_or("Normal");
+        doc.styles.para_style_props(style).0.numbering
+    }).filter(|number| number.num != 0)
+}
+
+fn list_reference(doc: &mut Document, at: usize, kind: &J) -> Result<NumRef, String> {
+    let (kind, format, label) = match kind.as_str() {
+        Some("none") => return Ok(NumRef { num: 0, level: 0 }),
+        Some("bullet") => (ListKind::Bullet, NumFormat::Bullet, "•"),
+        Some("numbered") => (ListKind::Numbered, NumFormat::Decimal, "%1."),
+        _ => return Err("Unsupported list style".into()),
+    };
+    // Prefer this paragraph's list, then the previous or next adjacent list.
+    // A section break separates lists created by the mobile editor.
+    for index in [Some(at), at.checked_sub(1), at.checked_add(1)].into_iter().flatten() {
+        let Some(paragraph) = doc.body.get(index).and_then(|block| block.as_para()) else {
+            continue;
+        };
+        let boundary = doc.body[at.min(index)].as_para().is_some_and(|p| p.section.is_some());
+        if index != at && boundary {
+            continue;
+        }
+        if let Some(reference) = numbering(doc, paragraph)
+            && reference.level == 0
+            && doc.numbering.level(reference.num, 0).is_some_and(|level| {
+                level.format == format && level.text == label
+            })
+        {
+            return Ok(reference);
+        }
+    }
+    let num = Arc::make_mut(&mut doc.numbering)
+        .try_add_list(kind).map_err(|error| error.to_string())?;
+    Ok(NumRef { num, level: 0 })
+}
 fn replace_matches(doc:&mut wordcraft_doc::Document,j:&J,all:bool)->Result<(),String> {
     let find=j.get("find").and_then(J::as_str).filter(|s|!s.is_empty() && s.len()<=1024).ok_or("Find text must contain 1..1024 bytes")?;
     let replacement=j.get("replacement").and_then(J::as_str).filter(|s|s.len()<=65536 && !s.contains('\0') && !s.contains(wordcraft_doc::para::OBJ)).ok_or("Invalid replacement text")?;
@@ -127,37 +167,81 @@ pub extern "C" fn ac_docx_edit(data:*const u8,len:usize,req:*const u8,req_len:us
         }
         if action!="paragraph" {return Err("Unsupported Word action".into())}
         let index=j.get("block").and_then(J::as_u64).and_then(|n|usize::try_from(n).ok()).ok_or("Invalid block index")?;
-        let block=doc.body.get_mut(index).ok_or("Paragraph not found")?;
-        let Block::Para(p)=Arc::make_mut(block) else {return Err("Selected block is not a paragraph".into())};
-        if !p.objects.is_empty() || p.runs.iter().any(|r|r.props.ins.is_some()||r.props.del.is_some()||r.props.fmt_change.is_some()) {
+        let p = doc.body.get(index).and_then(|block| block.as_para())
+            .ok_or("Selected block is not a paragraph")?;
+        if !editable(p) {
             return Err("Paragraph has inline objects or tracked revisions; editing is unavailable".into())
+        }
+        let list = j.get("list").map(|kind| list_reference(&mut doc, index, kind)).transpose()?;
+        let Block::Para(p) = Arc::make_mut(&mut doc.body[index]) else {
+            return Err("Selected block is not a paragraph".into());
+        };
+        if let Some(list) = list {
+            p.props.numbering = Some(list);
         }
         patch(p,&j)?;
         wordcraft_docx::write(&doc).map_err(|e|e.to_string())
     })
 }
 
-pub fn preview(doc:&wordcraft_doc::Document)->Vec<J>{
-    let mut outlines=std::collections::HashMap::new();
+fn count_table_lists(doc: &Document, table: &wordcraft_doc::Table, counters: &mut Counters, depth: u8) {
+    if depth >= 32 {
+        return;
+    }
+    for block in table.rows.iter().flat_map(|row| &row.cells).flat_map(|cell| &cell.blocks) {
+        match block.as_ref() {
+            Block::Para(p) => {
+                if let Some(reference) = numbering(doc, p) {
+                    counters.next_label(&doc.numbering, reference.num, reference.level);
+                }
+            }
+            Block::Table(child) => count_table_lists(doc, child, counters, depth + 1),
+        }
+    }
+}
+
+pub fn preview(doc:&Document)->Vec<J>{
+    let mut styles = HashMap::new();
+    let mut counters = Counters::default();
     doc.body.iter().enumerate().filter_map(|(index,b)|{
-        let Block::Para(p)=b.as_ref() else {return None};
+        let p = match b.as_ref() {
+            Block::Para(p) => p,
+            Block::Table(table) => {
+                if !doc.numbering.nums.is_empty() {
+                    count_table_lists(doc, table, &mut counters, 0);
+                }
+                return None;
+            }
+        };
         let mut off=0usize;
         let runs:Vec<J>=p.runs.iter().map(|r|{let start=off;off=off.saturating_add(r.len).min(p.text.len());
             json!({"text":p.text.get(start..off).unwrap_or(""),"bold":r.props.bold,"italic":r.props.italic,
                 "underline":r.props.underline.is_some_and(|v|v!=Underline::None),"size":r.props.size,
                 "color":match r.props.color {Some(TextColor::Rgb(rgb))=>Some(format!("#{}",rgb.hex())),_=>None}})}).collect();
-        let editable=p.objects.is_empty() && !doc.settings.track_changes && doc.settings.protection.is_none() && !doc.settings.protect_formatting
-            && !p.runs.iter().any(|r|r.props.ins.is_some()||r.props.del.is_some()||r.props.fmt_change.is_some());
+        let editable=editable(p) && !doc.settings.track_changes && doc.settings.protection.is_none() && !doc.settings.protect_formatting;
         // Direct outline level 9 suppresses an inherited heading. Resolve each
         // style chain once, including localized/custom styles and defaults.
-        let outline=p.props.outline_level.or_else(|| {
+        let (inherited_outline, inherited_number) = if p.props.outline_level.is_none() || p.props.numbering.is_none() {
             let style=p.props.style.as_deref().unwrap_or("Normal");
-            *outlines.entry(style).or_insert_with(||doc.styles.para_style_props(style).0.outline_level)
-        }).filter(|level|*level<9);
+            *styles.entry(style).or_insert_with(|| {
+                let props = doc.styles.para_style_props(style).0;
+                (props.outline_level, props.numbering)
+            })
+        } else {
+            (None, None)
+        };
+        let outline = p.props.outline_level.or(inherited_outline).filter(|level| *level < 9);
+        let marker = p.props.numbering.or(inherited_number)
+            .filter(|reference| reference.num != 0)
+            .and_then(|reference| counters.next_label(&doc.numbering, reference.num, reference.level))
+            .map(|(label, _)| label);
         let mut block=json!({"block":index,"outlineLevel":outline,"text":p.plain_text(),"editable":editable,"runs":runs,
             "align":p.props.align.unwrap_or(Align::Left),"indentLeft":p.props.indent_left.unwrap_or(0.0),
             "indentFirst":p.props.indent_first.unwrap_or(0.0),"spaceAfter":p.props.space_after.unwrap_or(12.0),
             "lineSpacing":match p.props.line_spacing {Some(LineSpacing::Multiple(v))=>Some(v),_=>None}});
+        if let Some(marker) = marker.filter(|label| !label.is_empty()) {
+            block["listMarker"] = json!(marker);
+        }
         if p.text.is_empty() {
             block["emptyStyle"]=json!({"bold":p.mark.bold,"italic":p.mark.italic,
                 "underline":p.mark.underline.is_some_and(|v|v!=Underline::None),"size":p.mark.size,
@@ -172,6 +256,30 @@ mod tests{
  use super::*;
  fn bytes(r:AcResult)->Result<Vec<u8>,String>{let status=r.status;let v=if r.len==0{vec![]}else{unsafe{std::slice::from_raw_parts(r.ptr,r.len).to_vec()}};super::super::ac_result_free(r);if status==0{Ok(v)}else{Err(String::from_utf8_lossy(&v).into())}}
  fn edit(input:&[u8],request:J)->Result<Vec<u8>,String>{let request=request.to_string();bytes(ac_docx_edit(input.as_ptr(),input.len(),request.as_ptr(),request.len()))}
+ #[test]
+ fn list_markers_survive_reopening_and_do_not_change_paragraph_text() {
+     let mut doc = Document::new();
+     doc.body = ["Первый 😀", "Второй", "Отдельно"]
+         .into_iter().map(|text| Arc::new(Block::Para(Paragraph::with_text(text, CharProps::default()))))
+         .collect();
+     let mut saved = wordcraft_docx::write(&doc).unwrap();
+     for (block, list) in [(0, "numbered"), (1, "numbered"), (2, "bullet")] {
+         saved = edit(&saved, json!({"action":"paragraph","block":block,"list":list})).unwrap();
+     }
+     let doc = wordcraft_docx::read(&saved).unwrap();
+     let blocks = preview(&doc);
+     assert_eq!(blocks[0]["text"], "Первый 😀");
+     assert_eq!(blocks[0]["listMarker"], "1.");
+     assert_eq!(blocks[1]["listMarker"], "2.");
+     assert_eq!(blocks[2]["listMarker"], "•");
+     assert_eq!(doc.numbering.nums.len(), 2);
+     let without = edit(&saved, json!({"action":"paragraph","block":0,"list":"none"})).unwrap();
+     let doc = wordcraft_docx::read(&without).unwrap();
+     let blocks = preview(&doc);
+     assert!(blocks[0].get("listMarker").is_none());
+     assert_eq!(blocks[1]["listMarker"], "1.");
+     assert!(edit(&saved, json!({"action":"paragraph","block":0,"list":"other"})).is_err());
+ }
  #[test]fn inserts_blank_paragraphs_without_copying_sections_or_changing_neighbors(){
   let mut doc=wordcraft_doc::Document::new();
   let mut anchor=Paragraph::with_text("Styled 😀 anchor",CharProps{bold:Some(true),size:Some(18.0),..Default::default()});

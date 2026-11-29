@@ -358,9 +358,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     setState(() {
       document = bytes;
       textIndex = WordDocumentIndex(
-        (summary['blocks'] as List? ?? []).map(
-          (b) => Map<String, dynamic>.from(b as Map),
-        ),
+        (summary['blocks'] as List? ?? const []).cast<Map>(),
       );
       blocks = textIndex.blocks;
       if (newDocument) navigationTarget = null;
@@ -726,6 +724,24 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
           ],
         },
         overrides: {
+          'Список': EditorTool(
+            'Список',
+            Icons.format_list_bulleted,
+            children: [
+              for (final (label, icon, kind) in const [
+                ('Маркированный список', Icons.format_list_bulleted, 'bullet'),
+                ('Нумерованный список', Icons.format_list_numbered, 'numbered'),
+                ('Убрать список', Icons.format_clear, 'none'),
+              ])
+                EditorTool(
+                  label,
+                  icon,
+                  onPressed: editing
+                      ? () => commitInline(patch: {'list': kind})
+                      : null,
+                ),
+            ],
+          ),
           'Цвет текста': EditorTool(
             'Цвет текста',
             Icons.format_color_text,
@@ -914,6 +930,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     );
     final runs = block['runs'] as List? ?? const [];
     final text = block['text']?.toString() ?? '';
+    final marker = block['listMarker'] as String?;
     return Padding(
       key: ValueKey(('word-paragraph', block['block'] as int)),
       padding: EdgeInsets.only(
@@ -934,49 +951,78 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
               : () => editParagraph(block),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 7),
-            child: activeBlock == block['block']
-                ? TextField(
-                    key: const Key('word-inline-input'),
-                    controller: inline,
-                    focusNode: inlineFocus,
-                    readOnly: busy,
-                    minLines: 1,
-                    maxLines: null,
-                    keyboardType: TextInputType.multiline,
-                    textCapitalization: TextCapitalization.sentences,
-                    onChanged: (_) => setState(
-                      () => inlineDirty = inline.text != block['text'],
-                    ),
-                    textAlign: alignment,
-                    style: style,
-                    decoration: InputDecoration.collapsed(
-                      hintText: tr(context, 'Начните писать'),
-                    ),
-                  )
-                : Text.rich(
-                    TextSpan(
-                      text: runs.isEmpty
-                          ? (text.isNotEmpty
-                                ? text
-                                : tr(context, 'Коснитесь, чтобы начать писать'))
-                          : null,
-                      children: [
-                        for (final run in runs)
-                          TextSpan(
-                            text: run['text']?.toString() ?? '',
-                            style: colors.readableStyle(
-                              WordInlineController.runStyle(run as Map),
-                              background: highlighted ? colors.highlight : null,
+            child: _withListMarker(
+              marker,
+              style,
+              activeBlock == block['block']
+                  ? TextField(
+                      key: const Key('word-inline-input'),
+                      controller: inline,
+                      focusNode: inlineFocus,
+                      readOnly: busy,
+                      minLines: 1,
+                      maxLines: null,
+                      keyboardType: TextInputType.multiline,
+                      textCapitalization: TextCapitalization.sentences,
+                      onChanged: (_) => setState(
+                        () => inlineDirty = inline.text != block['text'],
+                      ),
+                      textAlign: alignment,
+                      style: style,
+                      decoration: InputDecoration.collapsed(
+                        hintText: tr(context, 'Начните писать'),
+                      ),
+                    )
+                  : Text.rich(
+                      TextSpan(
+                        text: runs.isEmpty
+                            ? (text.isNotEmpty
+                                  ? text
+                                  : tr(
+                                      context,
+                                      'Коснитесь, чтобы начать писать',
+                                    ))
+                            : null,
+                        children: [
+                          for (final run in runs)
+                            TextSpan(
+                              text: run['text']?.toString() ?? '',
+                              style: colors.readableStyle(
+                                WordInlineController.runStyle(run as Map),
+                                background: highlighted
+                                    ? colors.highlight
+                                    : null,
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
+                      textAlign: alignment,
+                      style: style,
                     ),
-                    textAlign: alignment,
-                    style: style,
-                  ),
+            ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _withListMarker(String? marker, TextStyle style, Widget paragraph) {
+    if (marker == null) return paragraph;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 60),
+          child: Text(
+            marker,
+            style: style,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: paragraph),
+      ],
     );
   }
 
