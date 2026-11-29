@@ -21,9 +21,6 @@ fn save(doc:&Document)->Result<Vec<u8>,String>{
     if pages(&reread).is_empty(){return Err("Saved PDF has no readable pages".into());}
     Ok(out)
 }
-fn index_page(doc:&Document,index:usize)->Result<Page,String>{
-    pages(doc).get(index).cloned().ok_or("PDF page not found".into())
-}
 /// Replace a possibly nested page tree with a flat tree, preserving effective
 /// inherited attributes on every page. No attempt to fix complex form/bookmark
 /// semantics; do not assume full fidelity for such files.
@@ -412,12 +409,25 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                 add_annotation(&mut doc, &note, &Meta::default()).map_err(|err| err.to_string())?;
             },
             "rotate_cw"|"rotate_ccw"=>{
-                let p=index_page(&doc,index)?;
-                let old=p.rotation(&doc);
-                let offset=if action=="rotate_cw"{90}else{-90};
-                let rotate=(old+offset).rem_euclid(360);
-                doc.update_dict(p.obj,|d|d.set(b"Rotate".to_vec(),Object::Int(rotate)))
-                    .map_err(|e|format!("Page rotation failed: {e}"))?;
+                if doc.permissions().is_some_and(|p| !p.modify() && !p.assemble()) {
+                    return Err("This PDF restricts page organization".into());
+                }
+                let last = match j.get("through") {
+                    None => index,
+                    Some(value) => value.as_u64()
+                        .and_then(|n| usize::try_from(n).ok())
+                        .ok_or("Invalid last page")?,
+                };
+                let selected = all.get(index..=last)
+                    .filter(|range| !range.is_empty())
+                    .ok_or("PDF page range out of bounds")?;
+                let offset = if action == "rotate_cw" { 90 } else { -90 };
+                for page in selected {
+                    let rotation = (page.rotation(&doc).rem_euclid(360) + offset).rem_euclid(360);
+                    doc.update_dict(page.obj, |dict| {
+                        dict.set(b"Rotate".to_vec(), Object::Int(rotation))
+                    }).map_err(|e| format!("Page rotation failed: {e}"))?;
+                }
             },
             "insert_blank"=>{
                 if all.len()>=10000{return Err("Page limit reached".into());}
@@ -541,6 +551,25 @@ mod tests{
         let one=result(ac_pdf_create(std::ptr::null(),0)).unwrap();
         let s=json!({"action":"delete","page":0}).to_string();
         assert!(result(ac_pdf_edit(one.as_ptr(),one.len(),s.as_ptr(),s.len())).is_err());
+    }
+
+    #[test]
+    fn rotate_range_preserves_each_page_rotation_and_checks_all_bounds() {
+        let one = result(ac_pdf_create(std::ptr::null(), 0)).unwrap();
+        let two = edit(&one, "insert_blank", 0);
+        let three = edit(&two, "insert_blank", 1);
+        let source = edit(&three, "rotate_cw", 1);
+        let rotate = |first: usize, through: J| {
+            let request = json!({"action":"rotate_ccw","page":first,"through":through}).to_string();
+            result(ac_pdf_edit(source.as_ptr(), source.len(), request.as_ptr(), request.len()))
+        };
+        let rotated = rotate(0, json!(1)).unwrap();
+        let doc = parse(&rotated).unwrap();
+        let angles: Vec<_> = pages(&doc).iter().map(|page| page.rotation(&doc)).collect();
+        assert_eq!(angles, [270, 0, 0]);
+        assert!(rotate(1, json!(0)).is_err());
+        assert!(rotate(0, json!(3)).is_err());
+        assert!(rotate(0, json!("2")).is_err());
     }
 
     #[test]

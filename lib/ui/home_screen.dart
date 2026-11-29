@@ -1159,6 +1159,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       excludeSemantics: true,
                       child: InkWell(
                         borderRadius: BorderRadius.circular(14),
+                        splashFactory: NoSplash.splashFactory,
+                        overlayColor: OfficeTheme.toolbarFeedback(
+                          colors.onSurface,
+                        ),
                         onTap: () => selectSection(item),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -1166,8 +1170,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             SizedBox(
                               height: OfficeTheme.touch,
                               child: Center(
-                                child: Container(
-                                  alignment: Alignment.center,
+                                child: Ink(
                                   width: iconSize + 18,
                                   height: iconSize + 8,
                                   decoration: BoxDecoration(
@@ -1176,12 +1179,14 @@ class _HomeScreenState extends State<HomeScreen> {
                                         : null,
                                     borderRadius: BorderRadius.circular(24),
                                   ),
-                                  child: Icon(
-                                    item.icon,
-                                    size: iconSize,
-                                    color: selected
-                                        ? colors.onPrimaryContainer
-                                        : colors.onSurfaceVariant,
+                                  child: Center(
+                                    child: Icon(
+                                      item.icon,
+                                      size: iconSize,
+                                      color: selected
+                                          ? colors.onPrimaryContainer
+                                          : colors.onSurfaceVariant,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1229,16 +1234,22 @@ class _HomeScreenState extends State<HomeScreen> {
                         onPressed: opening
                             ? null
                             : () => chooseKind(create: true),
-                        style: IconButton.styleFrom(
-                          backgroundColor: OfficeTheme.primary,
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size.square(OfficeTheme.touch),
-                          padding: EdgeInsets.zero,
-                          iconSize: iconSize,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
+                        style:
+                            IconButton.styleFrom(
+                              backgroundColor: OfficeTheme.primary,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size.square(OfficeTheme.touch),
+                              padding: EdgeInsets.zero,
+                              iconSize: iconSize,
+                              splashFactory: NoSplash.splashFactory,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ).copyWith(
+                              overlayColor: OfficeTheme.toolbarFeedback(
+                                Colors.white,
+                              ),
+                            ),
                         icon: const Icon(Icons.add),
                       ),
                     ),

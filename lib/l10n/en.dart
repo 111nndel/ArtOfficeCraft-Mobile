@@ -482,6 +482,7 @@ const english = <String, String>{
   "Текст на слайде": "Slide text",
   "Текстовые объекты": "Text objects",
   "Удалить слайд": "Delete slide",
+  "Дублировать слайд": "Duplicate slide",
   "Удалить слайд?": "Delete slide?",
   "Чтение": "Read",
   "Поиск": "Search",
@@ -546,6 +547,13 @@ const english = <String, String>{
   "Страницы": "Pages",
   "Повернуть": "Rotate",
   "Повернуть влево": "Rotate left",
+  "Повернуть диапазон": "Rotate a page range",
+  "Первая страница диапазона": "First page",
+  "Последняя страница диапазона": "Last page",
+  "Последняя страница должна быть не раньше первой":
+      "The last page must be at or after the first page.",
+  "В этом PDF запрещено менять страницы.":
+      "This PDF restricts page organization.",
   "Повернуть вправо": "Rotate right",
   "Порядок страниц": "Page order",
   "Объединить / разделить": "Merge / split",

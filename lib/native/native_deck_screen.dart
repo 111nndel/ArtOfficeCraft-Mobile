@@ -469,6 +469,23 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     });
   }
 
+  Future<void> duplicateSlide() => action(() async {
+    await applyPendingText();
+    if (!mounted) return;
+    final previous = data!, source = index;
+    final update = await engine!.editAndInspect(previous, {
+      'action': 'duplicate_slide',
+      'slide': source,
+    });
+    await load(
+      update.bytes,
+      preview: update.preview,
+      selected: source + 1,
+      changed: true,
+    );
+    if (mounted) history.push(previous, position: source);
+  });
+
   Future<void> removeSlide() => action(() async {
     await applyPendingText();
     if (!mounted) return;
@@ -968,6 +985,11 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       },
       exclude: {'Текст'},
       overrides: {
+        'Дублировать': EditorTool(
+          'Дублировать слайд',
+          Icons.copy_outlined,
+          onPressed: !busy && slides.length < 256 ? duplicateSlide : null,
+        ),
         'Заметки': EditorTool(
           'Заметки',
           Icons.speaker_notes_outlined,

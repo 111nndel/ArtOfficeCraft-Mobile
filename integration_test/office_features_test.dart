@@ -886,48 +886,92 @@ void main() {
     },
   );
 
-  testWidgets('PowerPoint speaker notes edit, undo and export with embedded media', (
-    tester,
-  ) async {
-    final backend = NativeDocumentBackend(NativeDocumentKind.deck);
-    addTearDown(backend.close);
-    final original = await backend.edit(workerMediaDeck, {
-      'action': 'edit_notes',
-      'slide': 0,
-      'text': 'Первая заметка.\nSecond line.',
-    });
-    await present(
-      tester,
-      NativeDeckScreen(
-        backend: backend,
-        launch: EditorLaunch(bytes: original, name: 'Notes.pptx'),
-      ),
-    );
-    final tools = tester.state<EditorToolPanelState>(find.byType(EditorToolPanel));
-    final show = panel(tester).sections.indexWhere((s) => s.label == 'Показ');
-    tools.openTool(show, []);
-    await tester.pumpAndSettle();
-    await press(tester, 'Заметки');
-    await tester.pumpAndSettle();
-    final input = find.byKey(const Key('deck-text-input'));
-    expect(tester.widget<TextField>(input).controller!.text, 'Первая заметка.\nSecond line.');
-    await tester.enterText(input, 'Первая заметка.\nНовая строка.');
-    await press(tester, 'Применить');
-    await until(tester, () => panel(tester).undo != null, 'speaker notes edited');
+  testWidgets(
+    'PowerPoint edits notes and duplicates a slide with its embedded media',
+    (tester) async {
+      final backend = NativeDocumentBackend(NativeDocumentKind.deck);
+      addTearDown(backend.close);
+      final original = await backend.edit(workerMediaDeck, {
+        'action': 'edit_notes',
+        'slide': 1,
+        'text': 'Первая заметка.\nSecond line.',
+      });
+      await present(
+        tester,
+        NativeDeckScreen(
+          backend: backend,
+          launch: EditorLaunch(bytes: original, name: 'Notes.pptx'),
+        ),
+      );
+      await tool(tester, 'Вид', 'Перейти к слайду');
+      await tester.enterText(find.byKey(const Key('reader-jump-number')), '2');
+      await press(tester, 'Перейти к слайду');
+      await tester.pumpAndSettle();
+      final tools = tester.state<EditorToolPanelState>(
+        find.byType(EditorToolPanel),
+      );
+      final show = panel(tester).sections.indexWhere((s) => s.label == 'Показ');
+      tools.openTool(show, []);
+      await tester.pumpAndSettle();
+      await press(tester, 'Заметки');
+      await tester.pumpAndSettle();
+      final input = find.byKey(const Key('deck-text-input'));
+      expect(
+        tester.widget<TextField>(input).controller!.text,
+        'Первая заметка.\nSecond line.',
+      );
+      await tester.enterText(input, 'Первая заметка.\nНовая строка.');
+      await press(tester, 'Применить');
+      await until(
+        tester,
+        () => panel(tester).undo != null,
+        'speaker notes edited',
+      );
 
-    final saved = await save(tester, 'Сохранить копию PPTX');
-    final report = await backend.inspect(saved);
-    expect(report['slides'][0]['notes'], 'Первая заметка.\nНовая строка.');
-    final picture = (report['slides'][1]['shapes'] as List).firstWhere(
-      (s) => s['imageId'] != null,
-    );
-    expect(await backend.image(saved, 1, picture['imageId'] as int), workerMediaPng);
-    await history(tester, true);
-    final undone = await backend.inspect(await save(tester, 'Сохранить копию PPTX'));
-    expect(undone['slides'][0]['notes'], 'Первая заметка.\nSecond line.');
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      final saved = await save(tester, 'Сохранить копию PPTX');
+      final report = await backend.inspect(saved);
+      expect(report['slides'][1]['notes'], 'Первая заметка.\nНовая строка.');
+      final picture = (report['slides'][1]['shapes'] as List).firstWhere(
+        (s) => s['imageId'] != null,
+      );
+      expect(
+        await backend.image(saved, 1, picture['imageId'] as int),
+        workerMediaPng,
+      );
+      await history(tester, true);
+      final undone = await backend.inspect(
+        await save(tester, 'Сохранить копию PPTX'),
+      );
+      expect(undone['slides'][1]['notes'], 'Первая заметка.\nSecond line.');
+
+      final count = (undone['slides'] as List).length;
+      final home = panel(tester).sections
+          .indexWhere((s) => s.label == 'Главная');
+      tools.openTool(home, []);
+      await tester.pumpAndSettle();
+      await press(tester, 'Дублировать слайд');
+      await until(
+        tester,
+        () => find.text('Слайд 3 из ${count + 1}').evaluate().isNotEmpty,
+        'duplicated slide selected',
+      );
+      final copyBytes = await save(tester, 'Сохранить копию PPTX');
+      final copied = (await backend.inspect(copyBytes))['slides'] as List;
+      expect(copied, hasLength(count + 1));
+      expect(copied[2]['notes'], copied[1]['notes']);
+      final copiedImage = (copied[2]['shapes'] as List).firstWhere(
+        (shape) => shape['imageId'] != null,
+      );
+      expect(
+        await backend.image(copyBytes, 2, copiedImage['imageId'] as int),
+        workerMediaPng,
+      );
+      await history(tester, true);
+      expect(find.text('Слайд 2 из $count'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('PDF text notes persist with Unicode and are restored by redo', (
     tester,
@@ -1347,6 +1391,24 @@ void main() {
       expect(viewport.pageWidth, greaterThan(viewport.pageHeight));
       await history(tester, false);
       await capture(tester, 'pdf-page-order-022');
+      await tool(tester, 'Страницы', 'Повернуть', child: 2);
+      await tester.enterText(find.byKey(const Key('pdf-rotation-first')), '1');
+      await tester.enterText(find.byKey(const Key('pdf-rotation-last')), '2');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Повернуть влево'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Повернуть влево').hitTestable());
+      await tester.pumpAndSettle();
+      final rotated =
+          (await backend.inspect(await save(tester, 'Сохранить PDF')))['pages']
+              as List;
+      expect(rotated.map((page) => page['rotation']), [270, 270, 90]);
+      await history(tester, true);
+      final restored =
+          (await backend.inspect(await save(tester, 'Сохранить PDF')))['pages']
+              as List;
+      expect(restored.map((page) => page['rotation']), [0, 0, 90]);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

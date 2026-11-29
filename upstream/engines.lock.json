@@ -9,13 +9,13 @@
     },
     "gridcraft": {
       "repo": "https://github.com/storytold/gridcraft.git",
-      "tag": "v0.19.1",
-      "commit": "476448d7d9f3a5f8e93fcf7d98b47fd52293fe7f"
+      "tag": "v0.20.0",
+      "commit": "fc9fd456b70041e7beced6d295085b83349c3ea3"
     },
     "deckcraft": {
       "repo": "https://github.com/storytold/deckcraft.git",
-      "tag": "v0.19.1",
-      "commit": "4a980c33ddf37eb64157777fcaeab6d19baa5878"
+      "tag": "v0.20.0",
+      "commit": "99f845c691382f9d6e38d224cd19b617ac49096d"
     },
     "pdfcraft": {
       "repo": "https://github.com/storytold/pdfcraft.git",
