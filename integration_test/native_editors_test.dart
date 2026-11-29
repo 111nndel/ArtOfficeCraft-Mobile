@@ -72,6 +72,7 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.tap(copyBuildInfo);
+      await tester.pumpAndSettle();
       final copied = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
       expect(copied, startsWith('ArtOfficeCraft Mobile '));
       expect(copied, contains('ABI ${engineInfo['abi']}'));

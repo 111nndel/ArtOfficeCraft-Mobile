@@ -101,6 +101,17 @@ void main() {
     expect(engines, findsOneWidget);
     expect(find.byType(ErrorWidget), findsNothing);
     expect(tester.takeException(), isNull);
+
+    await tester.tap(engines);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.text('https://github.com/111nndel/ArtOfficeCraft-Mobile'),
+      findsOneWidget,
+    );
+    expect(scroll, findsOneWidget);
+    expect(find.byType(ErrorWidget), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Compact home labels are truthful on a 320 dp phone', (

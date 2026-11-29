@@ -205,8 +205,10 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                 childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                 expandedCrossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const UiSelectableText(
-                    'https://github.com/111nndel/ArtOfficeCraft-Mobile',
+                  const SelectionArea(
+                    child: Text(
+                      'https://github.com/111nndel/ArtOfficeCraft-Mobile',
+                    ),
                   ),
                   const SizedBox(height: 12),
                   const UiText(
@@ -247,11 +249,18 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(core, style: theme.textTheme.titleSmall),
-                            for (final source in sources)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 12),
-                                child: SelectableText(source),
+                            SelectionArea(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (final source in sources)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 12),
+                                      child: Text(source),
+                                    ),
+                                ],
                               ),
+                            ),
                             const SizedBox(height: 12),
                             OutlinedButton.icon(
                               icon: const Icon(Icons.copy_outlined),
