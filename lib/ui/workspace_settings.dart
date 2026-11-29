@@ -102,8 +102,9 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                             ),
                         ],
                         onChanged: (mode) {
-                          if (mode != null)
+                          if (mode != null) {
                             unawaited(saveTheme(appearance, mode));
+                          }
                         },
                       ),
                     ),

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show appBuildName;
 
 import '../l10n/app_strings.dart';
-import '../native/native_build_info.dart';
 import '../updates/app_updates.dart';
 
 class UpdatePanel extends StatelessWidget {
