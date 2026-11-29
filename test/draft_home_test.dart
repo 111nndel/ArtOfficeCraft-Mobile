@@ -46,12 +46,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: OfficeTheme.build(Brightness.light),
-          home: HomeScreen(
-            toggleTheme: () {},
-            theme: ThemeMode.light,
-            workspace: workspace,
-            drafts: drafts,
-          ),
+          home: HomeScreen(workspace: workspace, drafts: drafts),
         ),
       );
       await tester.pumpAndSettle();

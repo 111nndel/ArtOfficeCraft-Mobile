@@ -20,7 +20,7 @@ void main() {
             size: Size(320, 640),
             textScaler: TextScaler.linear(1.6),
           ),
-          child: HomeScreen(toggleTheme: () {}, theme: ThemeMode.system),
+          child: const HomeScreen(),
         ),
       ),
     );
@@ -50,7 +50,7 @@ void main() {
             size: Size(320, 640),
             textScaler: TextScaler.linear(2),
           ),
-          child: HomeScreen(toggleTheme: () {}, theme: ThemeMode.system),
+          child: const HomeScreen(),
         ),
       ),
     );

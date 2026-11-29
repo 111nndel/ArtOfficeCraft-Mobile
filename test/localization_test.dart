@@ -28,7 +28,7 @@ void main() {
       await tester.pumpWidget(const ArtOfficeCraftApp(initialLanguage: 'en'));
       await tester.pumpAndSettle();
       expect(find.text('Spreadsheet'), findsOneWidget);
-      expect(find.byTooltip('About and licenses'), findsOneWidget);
+      expect(find.byTooltip('Settings'), findsOneWidget);
       final untranslated = tester
           .widgetList<Text>(find.byType(Text))
           .map((t) => t.data ?? '')

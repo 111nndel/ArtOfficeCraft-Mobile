@@ -32,26 +32,26 @@ function tap(n) {
 }
 function screenshot(name) {fs.writeFileSync(path.join(proof,name+'.png'),command(['exec-out','screencap','-p'],true));}
 function restart() {command(['shell','am','force-stop',pkg]);command(['shell','am','start','-n',pkg+'/.MainActivity']);}
-async function about() {
-  tap(await waitFor(n=>['About and licenses','О проекте и лицензиях'].includes(n.text),'About'));
+async function settings() {
+  tap(await waitFor(n=>['Settings','Настройки'].includes(n.text),'Settings'));
   return waitFor(n=>n.clickable==='true' && (n.text.includes('Language / Язык') || n.text.includes('Язык / Language')),'Language selector');
 }
 (async()=>{
   if(Number(command(['shell','getprop','ro.build.version.sdk']).trim())<36)throw new Error('Use Android 16 or newer.');
   command(['install','-r',path.resolve(apk)]);restart();
-  tap(await about());
+  tap(await settings());
   tap(await waitFor(n=>n.text==='Русский','Russian option'));
-  await waitFor(n=>n.text==='Лицензии и авторские права','Russian About');
+  await waitFor(n=>n.text==='Внешний вид и язык','Russian Settings');
   restart();
   await waitFor(n=>n.text.startsWith('Документ\n'),'Persisted Russian Home');
   screenshot('russian-home');
-  tap(await about());
+  tap(await settings());
   tap(await waitFor(n=>n.text==='English','English option'));
-  await waitFor(n=>n.text==='Licenses and copyright','English About');
+  await waitFor(n=>n.text==='Appearance and language','English Settings');
   restart();
   await waitFor(n=>n.text.startsWith('Spreadsheet\n'),'Persisted English Home');
   screenshot('english-home');
-  const selected=await about();
+  const selected=await settings();
   if(!selected.text.includes('English'))throw new Error('Language reverted to system instead of the saved English override.');
   command(['shell','input','keyevent','4']);
   tap(await waitFor(n=>n.text.startsWith('PDF\n'),'Create PDF'));
@@ -61,6 +61,6 @@ async function about() {
   command(['shell','input','keyevent','4']);
   tap(await waitFor(n=>n.text==='Leave without saving','Discard test PDF'));
   await waitFor(n=>n.text.startsWith('Spreadsheet\n'),'Return to English Home');
-  const result={passed:true,device,api:36,apkSha256:crypto.createHash('sha256').update(fs.readFileSync(apk)).digest('hex'),checks:['ordinary offline profile app','Russian override survives force-stop','English override survives force-stop','saved override remains selected in About','English PDF opens with thumbnails hidden','explicit discard returns Home']};
+  const result={passed:true,device,api:36,apkSha256:crypto.createHash('sha256').update(fs.readFileSync(apk)).digest('hex'),checks:['ordinary offline profile app','Russian override survives force-stop','English override survives force-stop','saved override remains selected in Settings','English PDF opens with thumbnails hidden','explicit discard returns Home']};
   fs.writeFileSync(path.join(proof,'result.json'),JSON.stringify(result,null,2)+'\n');process.stdout.write(JSON.stringify(result)+'\n');
 })().catch(e=>{process.stderr.write(e.stack+'\n');process.exitCode=1;});

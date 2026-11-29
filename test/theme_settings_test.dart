@@ -83,7 +83,18 @@ void main() {
         ThemeMode.dark,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Изменить тему'));
+      await tester.tap(find.byTooltip('Настройки'));
+      await tester.pumpAndSettle();
+      final theme = find.byType(DropdownButtonFormField<ThemeMode>);
+      expect(
+        tester.widget<DropdownButtonFormField<ThemeMode>>(theme).initialValue,
+        ThemeMode.dark,
+      );
+      expect(find.byKey(const Key('dark-documents')), findsOneWidget);
+      expect(find.byKey(const Key('app-language')), findsOneWidget);
+      await tester.tap(theme);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Светлая').last);
       await waitDraftIO(tester, first.flush);
       await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox.shrink());

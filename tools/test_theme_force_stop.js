@@ -16,13 +16,20 @@ function nodes() {
   fs.writeFileSync(path.join(proof,'latest.xml'),xml);
   return [...xml.matchAll(/<node\s+[^>]*>/g)].map(([s])=>Object.fromEntries([...s.matchAll(/([\w-]+)="([^"]*)"/g)].map(([,k,v])=>[k,v])));
 }
-async function ready() {
+const label=n=>n.text || n['content-desc'] || '';
+async function ready(matches, message) {
   for(let n=0;n<12;n++) {
-    const button=nodes().find(n=>['Change theme','Изменить тему'].includes(n['content-desc'] || n.text));
-    if(button) return button;
+    const item=nodes().find(row=>matches(label(row)));
+    if(item) return item;
     await new Promise(r=>setTimeout(r,250));
   }
-  throw new Error('Home theme button not found');
+  throw new Error(message);
+}
+const settingsButton=()=>ready(text=>/^(Settings|Настройки)$/.test(text),'Settings tab not found');
+function tap(n) {
+  const m=/\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(n.bounds);
+  if(!m) throw new Error('No touch bounds for '+label(n));
+  command(['shell','input','tap',String(Math.floor((+m[1]+ +m[3])/2)),String(Math.floor((+m[2]+ +m[4])/2))]);
 }
 // Decode Android's 8-bit RGB/RGBA PNG to inspect actual scaffold pixels,
 // independently of the app's own preference file and widget state.
@@ -71,28 +78,38 @@ function capture(name, expected) {
   if(expected && mode!==expected) throw new Error(`${name}: expected ${expected}, saw ${mode}`);
   return mode;
 }
-async function toggle() {
-  const n=await ready(), m=/\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(n.bounds);
-  command(['shell','input','tap',String(Math.floor((+m[1]+ +m[3])/2)),String(Math.floor((+m[2]+ +m[4])/2))]);
-  await new Promise(r=>setTimeout(r,700));
+async function selectTheme(mode) {
+  tap(await settingsButton());
+  tap(await ready(
+    text=>text.split('\n').some(line=>['App theme','Тема приложения'].includes(line)),
+    'Theme selector not found',
+  ));
+  tap(await ready(
+    text=>(mode==='dark'?['Dark','Тёмная']:['Light','Светлая']).includes(text),
+    'Theme choice not found',
+  ));
+  await new Promise(r=>setTimeout(r,500));
+  command(['shell','input','keyevent','4']);
+  await settingsButton();
+  await new Promise(r=>setTimeout(r,250));
 }
 async function restart() {
   command(['shell','am','force-stop',pkg]);
   command(['shell','am','start','-n',pkg+'/.MainActivity']);
-  await ready();
+  await settingsButton();
 }
 (async()=>{
   if(Number(command(['shell','getprop','ro.build.version.sdk']).trim())<36) throw new Error('Android 16 QA device required');
   command(['install','-r',path.resolve(apk)]);
   await restart();
-  if(capture('initial')==='dark') await toggle();
+  if(capture('initial')==='dark') await selectTheme('light');
   capture('light-selected','light');
-  await toggle(); capture('dark-selected','dark');
+  await selectTheme('dark'); capture('dark-selected','dark');
   for(let n=1;n<=3;n++) {await restart(); capture('dark-cold-'+n,'dark');}
   command(['shell','input','keyevent','4']);
   command(['shell','am','start','-n',pkg+'/.MainActivity']);
-  await ready(); capture('dark-after-back-exit','dark');
-  await toggle(); capture('light-again','light');
+  await settingsButton(); capture('dark-after-back-exit','dark');
+  await selectTheme('light'); capture('light-again','light');
   await restart(); capture('light-cold','light');
   const result={passed:true,device,checks:['dark survives three actual force-stops','dark survives Back exit','light persists too','actual rendered pixels verified']};
   fs.writeFileSync(path.join(proof,'result.json'),JSON.stringify(result,null,2)+'\n');
