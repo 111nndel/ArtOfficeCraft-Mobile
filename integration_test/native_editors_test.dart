@@ -59,6 +59,25 @@ void main() {
       expect(find.byKey(const Key('app-language')), findsOneWidget);
       expect(find.text('Найти файл'), findsNothing);
       await capture(tester, 'workspace-settings');
+      final engineInfo = (await readNativeBuildInfo())!;
+      final engineDetails = find.text('Исходники и движки');
+      await tester.scrollUntilVisible(engineDetails, 180);
+      await tester.pumpAndSettle();
+      await tester.tap(engineDetails);
+      await tester.pumpAndSettle();
+      final copyBuildInfo = find.text('Скопировать сведения о сборке');
+      await tester.ensureVisible(copyBuildInfo);
+      await tester.pumpAndSettle();
+      expect(copyBuildInfo.hitTestable(), findsOneWidget);
+      await tester.tap(copyBuildInfo.hitTestable());
+      await tester.pumpAndSettle();
+      final copied = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+      expect(copied, startsWith('ArtOfficeCraft Mobile '));
+      expect(copied, contains('ABI ${engineInfo['abi']}'));
+      for (final entry in (engineInfo['engines'] as Map).values) {
+        expect(copied, contains(entry['commit']));
+      }
+      await capture(tester, 'workspace-engine-details');
       await tester.tap(find.byTooltip('Главная'));
       await tester.pumpAndSettle();
       final word = NativeDocumentBackend.tryOpen(NativeDocumentKind.word)!;
@@ -342,8 +361,8 @@ void main() {
       await capture(tester, 'pdf-pages');
       expect(tester.takeException(), isNull);
 
-      final info = await readNativeBuildInfo();
-      expect(info!['abi'], 1);
+      final info = engineInfo;
+      expect(info['abi'], 1);
       final notices = jsonDecode(
         await rootBundle.loadString('assets/legal/rust-licenses.json'),
       ) as List;

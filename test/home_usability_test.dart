@@ -4,12 +4,116 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:artofficecraft_mobile/main.dart';
+import 'package:artofficecraft_mobile/ui/office_theme.dart';
 import 'package:artofficecraft_mobile/workspace/draft_store.dart';
 import 'package:artofficecraft_mobile/workspace/workspace_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Navigation icons grow together and labels keep their space', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(560, 760);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: OfficeTheme.build(Brightness.dark),
+        home: const HomeScreen(),
+      ),
+    );
+    const destinations = {
+      'Главная': Icons.home_outlined,
+      'Файлы': Icons.folder_outlined,
+      'Избранное': Icons.star_border,
+      'Настройки': Icons.settings_outlined,
+      'Создать': Icons.add,
+    };
+    void checkIcons(double size) {
+      double? center;
+      for (final MapEntry(:key, :value) in destinations.entries) {
+        final icon = find.descendant(
+          of: find.byTooltip(key),
+          matching: find.byIcon(value),
+        );
+        expect(tester.getSize(icon).width, size);
+        center ??= tester.getCenter(icon).dy;
+        expect(tester.getCenter(icon).dy, center);
+        expect(
+          tester.getSize(find.byTooltip(key)).height,
+          greaterThanOrEqualTo(52),
+        );
+      }
+    }
+
+    checkIcons(28);
+    final favorites = find.text('Избранное', findRichText: true);
+    expect(favorites, findsOneWidget);
+    final settingsLabel = find.text('Настройки', findRichText: true);
+    expect(
+      tester.getRect(settingsLabel).left - tester.getRect(favorites).right,
+      greaterThanOrEqualTo(8),
+    );
+
+    tester.view.physicalSize = const Size(320, 640);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    await tester.pumpAndSettle();
+    checkIcons(38);
+    expect(favorites, findsNothing);
+    await tester.tap(find.byTooltip('Настройки'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Settings scroll position stays separate from engine expansion', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 500);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+    await tester.pumpWidget(MaterialApp(home: const HomeScreen()));
+    await tester.tap(find.byTooltip('Настройки'));
+    await tester.pumpAndSettle();
+    final engines = find.text('Исходники и движки');
+    final scroll = find.byType(Scrollable);
+    await tester.scrollUntilVisible(engines, 150, scrollable: scroll);
+    await tester.pumpAndSettle();
+    final offset = tester.state<ScrollableState>(scroll).position.pixels;
+    expect(offset, greaterThan(0));
+    await tester.tap(find.byTooltip('Главная'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Настройки'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.state<ScrollableState>(scroll).position.pixels,
+      closeTo(offset, 1),
+    );
+    expect(engines, findsOneWidget);
+    expect(find.byType(ErrorWidget), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(engines);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.text('https://github.com/111nndel/ArtOfficeCraft-Mobile'),
+      findsOneWidget,
+    );
+    expect(scroll, findsOneWidget);
+    expect(find.byType(ErrorWidget), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Compact home labels are truthful on a 320 dp phone', (
     tester,
   ) async {
