@@ -183,8 +183,6 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: HomeScreen(
-          toggleTheme: () {},
-          theme: ThemeMode.light,
           incoming: incoming,
           workspace: workspace,
           drafts: drafts,

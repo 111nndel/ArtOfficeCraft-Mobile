@@ -110,12 +110,7 @@ void main() {
           ),
           child: child!,
         ),
-        home: HomeScreen(
-          toggleTheme: () {},
-          theme: ThemeMode.dark,
-          workspace: values.$1,
-          drafts: values.$2,
-        ),
+        home: HomeScreen(workspace: values.$1, drafts: values.$2),
       ),
     );
     await tester.pumpAndSettle();
@@ -288,7 +283,7 @@ void main() {
       await tester.pumpAndSettle();
       await historyAction(tester, 'Очистить все недавние');
       await historyTap(tester, store, find.text('Очистить'));
-      await tester.tap(find.byTooltip('О проекте и лицензиях'));
+      await tester.tap(find.byTooltip('Настройки'));
       await tester.pumpAndSettle();
       expect(find.text('Убрано из недавних'), findsNothing);
       expect(find.text('Previous message'), findsNothing);
@@ -299,7 +294,7 @@ void main() {
         const SnackBar(content: Text('Application feedback')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('О проекте и лицензиях'));
+      await tester.tap(find.byTooltip('Настройки'));
       await tester.pumpAndSettle();
       expect(find.text('Application feedback'), findsOneWidget);
       expect(tester.takeException(), isNull);

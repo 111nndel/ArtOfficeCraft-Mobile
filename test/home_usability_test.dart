@@ -1,4 +1,5 @@
 import 'package:artofficecraft_mobile/platform/application_storage.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -18,12 +19,25 @@ void main() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
     });
-    await tester.pumpWidget(
-      MaterialApp(
-        home: HomeScreen(toggleTheme: () {}, theme: ThemeMode.system),
-      ),
-    );
+    await tester.pumpWidget(MaterialApp(home: const HomeScreen()));
     expect(find.text('Создать файл'), findsOneWidget);
+    expect(find.byTooltip('Шаблоны'), findsNothing);
+    await tester.tap(find.byTooltip('Настройки'));
+    await tester.pumpAndSettle();
+    expect(find.text('Обновления приложения'), findsOneWidget);
+    expect(find.text('Создать файл'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.byTooltip('Главная'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('План проекта'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Шаблоны'), findsOneWidget);
+    await tester.tap(find.byTooltip('Файлы'));
+    await tester.pumpAndSettle();
+    expect(find.text('План проекта'), findsNothing);
     expect(find.text('Рабочие пространства'), findsNothing);
     expect(find.textContaining('Настоящие файлы Office ещё'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -69,8 +83,6 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: HomeScreen(
-          toggleTheme: () {},
-          theme: ThemeMode.light,
           storage: DirectoryApplicationStorage(directory),
           workspace: files,
           drafts: drafts,

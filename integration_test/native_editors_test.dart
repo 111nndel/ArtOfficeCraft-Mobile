@@ -23,6 +23,7 @@ import 'package:artofficecraft_mobile/native/native_deck_screen.dart';
 import 'package:artofficecraft_mobile/native/native_pdf_screen.dart';
 import 'package:artofficecraft_mobile/native/native_build_info.dart';
 import 'package:artofficecraft_mobile/ui/office_theme.dart';
+import 'package:artofficecraft_mobile/ui/theme_settings.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -42,11 +43,24 @@ void main() {
   testWidgets(
     'Actual Android Rust engines: create, edit, reopen, native views',
     (tester) async {
-      await tester.pumpWidget(const ArtOfficeCraftApp(initialLanguage: 'ru'));
+      await tester.pumpWidget(
+        ArtOfficeCraftApp(
+          initialLanguage: 'ru',
+          themeSettings: ThemeSettings(mode: ThemeMode.dark),
+        ),
+      );
       await tester.pumpAndSettle();
       await binding.convertFlutterSurfaceToImage();
       await tester.pumpAndSettle();
       await capture(tester, 'home');
+      await tester.tap(find.byTooltip('Настройки'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dark-documents')), findsOneWidget);
+      expect(find.byKey(const Key('app-language')), findsOneWidget);
+      expect(find.text('Найти файл'), findsNothing);
+      await capture(tester, 'workspace-settings');
+      await tester.tap(find.byTooltip('Главная'));
+      await tester.pumpAndSettle();
       final word = NativeDocumentBackend.tryOpen(NativeDocumentKind.word)!;
       addTearDown(() => closeDocumentBackend(word));
       var doc = await word.create('Нативный тест Android');

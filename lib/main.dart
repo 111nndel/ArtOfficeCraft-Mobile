@@ -14,7 +14,7 @@ import 'l10n/language_settings.dart';
 import 'ui/document_color_settings.dart';
 import 'ui/home_screen.dart';
 import 'ui/office_theme.dart';
-import 'ui/project_info_screen.dart';
+import 'ui/workspace_settings.dart';
 import 'ui/theme_settings.dart';
 import 'ui/transient_notice.dart';
 import 'updates/app_updates.dart';
@@ -127,7 +127,13 @@ class _ArtOfficeCraftAppState extends State<ArtOfficeCraftApp>
             onPressed: () {
               navigator.currentState?.push(
                 MaterialPageRoute<void>(
-                  builder: (_) => ProjectInfoScreen(updates: updates),
+                  builder: (_) => Scaffold(
+                    appBar: AppBar(title: const UiText('Настройки')),
+                    body: WorkspaceSettings(
+                      appearance: appearance,
+                      updates: updates,
+                    ),
+                  ),
                 ),
               );
             },
@@ -164,23 +170,7 @@ class _ArtOfficeCraftAppState extends State<ArtOfficeCraftApp>
           files: widget.files,
           pdfRenderer: widget.pdfRenderer,
           clipboard: widget.clipboard,
-          theme: appearance.mode,
-          toggleTheme: () async {
-            final saved = await appearance.select(
-              appearance.mode == ThemeMode.dark
-                  ? ThemeMode.light
-                  : ThemeMode.dark,
-            );
-            if (!saved && mounted) {
-              messenger.currentState?.showSnackBar(
-                const SnackBar(
-                  content: UiText(
-                    'Не удалось сохранить тему. Повторите выбор.',
-                  ),
-                ),
-              );
-            }
-          },
+          appearance: appearance,
         ),
       ),
     ),

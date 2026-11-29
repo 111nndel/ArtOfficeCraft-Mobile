@@ -7,7 +7,8 @@ import '../native/pdf_page_renderer.dart';
 import '../workspace/document_picker.dart';
 import '../l10n/app_strings.dart';
 import '../workspace/draft_store.dart';
-import 'project_info_screen.dart';
+import 'theme_settings.dart';
+import 'workspace_settings.dart';
 import '../updates/app_updates.dart';
 
 import 'dart:io';
@@ -30,8 +31,7 @@ import 'transient_notice.dart';
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
-    required this.toggleTheme,
-    required this.theme,
+    this.appearance,
     this.workspace,
     this.drafts,
     this.storage = const AndroidApplicationStorage(),
@@ -41,8 +41,7 @@ class HomeScreen extends StatefulWidget {
     this.incoming,
     this.updates,
   });
-  final VoidCallback toggleTheme;
-  final ThemeMode theme;
+  final ThemeSettings? appearance;
   final WorkspaceStore? workspace;
   final DraftStore? drafts;
   final ApplicationStorage storage;
@@ -53,6 +52,17 @@ class HomeScreen extends StatefulWidget {
   final AppUpdates? updates;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
+}
+
+enum _WorkspaceSection {
+  home('Главная', Icons.home_outlined),
+  files('Файлы', Icons.folder_outlined),
+  favorites('Избранное', Icons.star_border),
+  settings('Настройки', Icons.settings_outlined);
+
+  const _WorkspaceSection(this.label, this.icon);
+  final String label;
+  final IconData icon;
 }
 
 enum _FileOrder {
@@ -70,7 +80,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late final recoveryStore =
       widget.drafts ?? DraftStore(storage: widget.storage);
   final search = TextEditingController();
-  int section = 0;
+  _WorkspaceSection section = _WorkspaceSection.home;
   EditorKind? filter;
   late final _fileOrder = StoredChoice<_FileOrder>(
     initial: _FileOrder.newest,
@@ -83,16 +93,19 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _historyBusy = false;
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _historyNotice;
   final _selected = <String>{};
-  bool get _showingRecents => section == 0 && search.text.trim().isEmpty;
+  bool get _showingRecents =>
+      section == _WorkspaceSection.home && search.text.trim().isEmpty;
   List<WorkspaceFile> get _visibleFiles {
     final query = search.text.trim().toLowerCase();
     final recents = _showingRecents;
-    final ordering = section == 1 || section == 2
+    final ordering =
+        section == _WorkspaceSection.files ||
+            section == _WorkspaceSection.favorites
         ? _fileOrder.value
         : _FileOrder.newest;
     final files = store.files;
     if (ordering == _FileOrder.newest &&
-        section != 2 &&
+        section != _WorkspaceSection.favorites &&
         !recents &&
         filter == null &&
         query.isEmpty) {
@@ -102,7 +115,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final matches = ordered.where(
       (file) =>
           (filter == null || file.kind == filter) &&
-          (section != 2 || file.favorite) &&
+          (section != _WorkspaceSection.favorites || file.favorite) &&
           (!recents || file.recent) &&
           (query.isEmpty || file.name.toLowerCase().contains(query)),
     );
@@ -445,18 +458,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  String get title => switch (section) {
-    1 => 'Все файлы',
-    2 => 'Всегда под рукой',
-    3 => 'Начните с хорошей основы',
-    _ => 'Ваши идеи.\nВаше пространство.',
-  };
   void _endSelection() {
     _selecting = false;
     _selected.clear();
   }
 
-  void selectSection(int value) {
+  void selectSection(_WorkspaceSection value) {
     if (section != value) _dismissHistoryNotice();
     setState(() {
       section = value;
@@ -547,15 +554,16 @@ class _HomeScreenState extends State<HomeScreen> {
         child: UiText(
           searching
               ? 'Результаты поиска'
-              : section == 2
+              : section == _WorkspaceSection.favorites
               ? 'Избранное'
-              : section == 1
+              : section == _WorkspaceSection.files
               ? 'Рабочие копии'
               : 'Недавние файлы',
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
         ),
       ),
-      if (section == 1 || section == 2)
+      if (section == _WorkspaceSection.files ||
+          section == _WorkspaceSection.favorites)
         PopupMenuButton<_FileOrder>(
           tooltip: tr(context, 'Сортировка файлов'),
           icon: const Icon(Icons.sort),
@@ -610,14 +618,20 @@ class _HomeScreenState extends State<HomeScreen> {
     final wide = MediaQuery.sizeOf(context).width >= 900;
     final searching = search.text.trim().isNotEmpty;
     final colors = Theme.of(context).colorScheme;
+    final settings = section == _WorkspaceSection.settings;
     return PopScope(
-      canPop: !_selecting,
-      onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && _selecting) setState(_endSelection);
+      canPop: !_selecting && !settings,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_selecting) {
+          setState(_endSelection);
+        } else if (settings) {
+          selectSection(_WorkspaceSection.home);
+        }
       },
       child: Scaffold(
         appBar: AppBar(
-          titleSpacing: 20,
+          titleSpacing: 16,
           title: _selecting
               ? Semantics(
                   label: tr(context, 'Выбрано: ${_selected.length}'),
@@ -629,11 +643,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 )
+              : section != _WorkspaceSection.home
+              ? UiText(section.label)
               : Row(
                   children: [
                     Container(
-                      width: 36,
-                      height: 40,
+                      width: 32,
+                      height: 32,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: OfficeTheme.primary,
@@ -643,7 +659,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         'a',
                         style: TextStyle(
                           color: Colors.white,
-                          fontSize: 27,
+                          fontSize: 23,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -686,22 +702,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     : () => _removeRecents(_selected),
                 icon: const Icon(Icons.playlist_remove),
               ),
-            ] else ...[
-              IconButton(
-                tooltip: tr(context, 'О проекте и лицензиях'),
-                icon: const Icon(Icons.info_outline),
-                onPressed: () =>
-                    _pushPage(ProjectInfoScreen(updates: widget.updates)),
-              ),
-              IconButton(
-                tooltip: tr(context, 'Изменить тему'),
-                onPressed: widget.toggleTheme,
-                icon: Icon(
-                  Theme.of(context).brightness == Brightness.dark
-                      ? Icons.light_mode_outlined
-                      : Icons.dark_mode_outlined,
-                ),
-              ),
             ],
             const SizedBox(width: 8),
           ],
@@ -713,35 +713,32 @@ class _HomeScreenState extends State<HomeScreen> {
                 width: 224,
                 child: ColoredBox(
                   color: colors.surface,
-                  child: Column(
+                  child: ListView(
+                    padding: const EdgeInsets.all(12),
                     children: [
-                      const SizedBox(height: 24),
-                      for (final i in [0, 1, 2, 3])
+                      for (final destination in _WorkspaceSection.values)
                         Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 4,
-                          ),
+                          padding: const EdgeInsets.only(bottom: 4),
                           child: ListTile(
                             minTileHeight: 56,
-                            selected: section == i,
+                            selected: section == destination,
                             selectedTileColor: colors.primaryContainer,
+                            selectedColor: colors.onPrimaryContainer,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            leading: Icon(navIcon(i)),
-                            title: UiText(navLabel(i)),
-                            onTap: () => selectSection(i),
+                            leading: Icon(destination.icon),
+                            title: UiText(destination.label),
+                            onTap: () => selectSection(destination),
                           ),
                         ),
-                      const SizedBox(height: 24),
-                      Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: FilledButton.icon(
-                          onPressed: () => chooseKind(create: true),
-                          icon: const Icon(Icons.add),
-                          label: const UiText('Создать'),
-                        ),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: opening
+                            ? null
+                            : () => chooseKind(create: true),
+                        icon: const Icon(Icons.add),
+                        label: const UiText('Создать'),
                       ),
                     ],
                   ),
@@ -751,31 +748,34 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Align(
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1100),
-                  child: CustomScrollView(
-                    key: const PageStorageKey('workspace-scroll'),
-                    slivers: [
-                      SliverPadding(
-                        padding: EdgeInsets.all(wide ? 32 : 20),
-                        sliver: SliverMainAxisGroup(
+                  constraints: BoxConstraints(maxWidth: settings ? 720 : 1100),
+                  child: settings
+                      ? WorkspaceSettings(
+                          appearance: widget.appearance,
+                          updates: widget.updates,
+                        )
+                      : CustomScrollView(
+                          key: const PageStorageKey('workspace-scroll'),
                           slivers: [
-                            SliverList.list(
-                              children: _workspaceHeader(
-                                wide,
-                                searching,
-                                colors,
+                            SliverPadding(
+                              padding: EdgeInsets.all(wide ? 32 : 20),
+                              sliver: SliverMainAxisGroup(
+                                slivers: [
+                                  SliverList.list(
+                                    children: _workspaceHeader(searching),
+                                  ),
+                                  _fileList(colors, searching),
+                                  SliverList.list(
+                                    children: _workspaceFooter(
+                                      searching,
+                                      colors,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                            if (section != 3 || searching)
-                              _fileList(colors, searching),
-                            SliverList.list(
-                              children: _workspaceFooter(searching, colors),
                             ),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
                 ),
               ),
             ),
@@ -786,11 +786,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  List<Widget> _workspaceHeader(
-    bool wide,
-    bool searching,
-    ColorScheme colors,
-  ) => [
+  List<Widget> _workspaceHeader(bool searching) => [
     TextField(
       controller: search,
       onChanged: (_) => setState(_endSelection),
@@ -814,30 +810,9 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     ),
-    if (section == 0 && !searching) ...recoveryWidgets(),
-    if (!searching) ...[
-      const SizedBox(height: 28),
-      UiText(
-        title,
-        style: TextStyle(
-          fontSize: wide ? 32 : 29,
-          height: 1.15,
-          letterSpacing: -.8,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-      const SizedBox(height: 12),
-      UiText(
-        section == 3 ? 'Продуманные заготовки для ваших задач.' : 'Документы, расчёты и большие замыслы.\nВсё в одном пространстве.',
-        style: TextStyle(
-          fontSize: 16,
-          height: 1.5,
-          color: colors.onSurfaceVariant,
-        ),
-      ),
-      const SizedBox(height: 24),
-    ],
-    if (!searching && section != 2 && section != 3) ...[
+    if (section == _WorkspaceSection.home && !searching) ...recoveryWidgets(),
+    const SizedBox(height: 24),
+    if (!searching && section == _WorkspaceSection.home) ...[
       const UiText(
         'Создать файл',
         style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
@@ -872,56 +847,54 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       const SizedBox(height: 28),
     ],
-    if (section != 3 || searching) ...[
-      _fileHeader(searching),
-      const SizedBox(height: 10),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          onPressed: opening ? null : chooseKind,
-          icon: const Icon(Icons.folder_open_outlined),
-          label: const UiText('Открыть файл с устройства'),
-        ),
+    _fileHeader(searching),
+    const SizedBox(height: 10),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: opening ? null : chooseKind,
+        icon: const Icon(Icons.folder_open_outlined),
+        label: const UiText('Открыть файл с устройства'),
       ),
-      const SizedBox(height: 12),
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (final k in <EditorKind?>[null, ...EditorKind.values])
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 52),
-                  child: ChoiceChip(
-                    label: UiText(
-                      k?.label ?? 'Все',
-                      style: const TextStyle(fontSize: 15),
-                    ),
-                    selected: filter == k,
-                    onSelected: (_) => setState(() {
-                      filter = k;
-                      _endSelection();
-                    }),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 12,
-                    ),
+    ),
+    const SizedBox(height: 12),
+    SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final k in <EditorKind?>[null, ...EditorKind.values])
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 52),
+                child: ChoiceChip(
+                  label: UiText(
+                    k?.label ?? 'Все',
+                    style: const TextStyle(fontSize: 15),
+                  ),
+                  selected: filter == k,
+                  onSelected: (_) => setState(() {
+                    filter = k;
+                    _endSelection();
+                  }),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
                   ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
-      const SizedBox(height: 16),
-    ],
+    ),
+    const SizedBox(height: 16),
   ];
 
   List<Widget> _workspaceFooter(bool searching, ColorScheme colors) => [
-    if (section != 3 || searching) const SizedBox(height: 28),
-    if (!searching) ...[
+    if (!searching && section == _WorkspaceSection.home) ...[
+      const SizedBox(height: 24),
       const UiText(
-        'С чистого листа — или с шаблона',
+        'Шаблоны',
         style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
       ),
       const SizedBox(height: 16),
@@ -955,16 +928,6 @@ class _HomeScreenState extends State<HomeScreen> {
         },
       ),
     ],
-    const SizedBox(height: 24),
-    UiText(
-      'Локальные рабочие копии хранятся внутри приложения. '
-      'Исходники не перезаписываются; для переноса используйте «Сохранить копию».',
-      style: TextStyle(
-        fontSize: 14,
-        height: 1.5,
-        color: colors.onSurfaceVariant,
-      ),
-    ),
     if (store.error != null)
       Padding(
         padding: const EdgeInsets.only(top: 12),
@@ -1008,7 +971,9 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           children: [
             Icon(
-              section == 2 ? Icons.star_border : Icons.folder_open_outlined,
+              section == _WorkspaceSection.favorites
+                  ? Icons.star_border
+                  : Icons.folder_open_outlined,
               size: 36,
               color: colors.onSurfaceVariant,
             ),
@@ -1016,7 +981,7 @@ class _HomeScreenState extends State<HomeScreen> {
             UiText(
               searching
                   ? 'Файлы не найдены'
-                  : section == 2
+                  : section == _WorkspaceSection.favorites
                   ? 'Здесь будут избранные файлы'
                   : _showingRecents
                   ? 'Недавних файлов пока нет'
@@ -1026,7 +991,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 8),
             UiText(
-              section == 2
+              section == _WorkspaceSection.favorites
                   ? 'Нажмите звёздочку рядом с нужным файлом.'
                   : _showingRecents
                   ? 'Рабочие копии доступны во вкладке «Файлы».'
@@ -1128,100 +1093,129 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 
-  IconData navIcon(int i) => [
-    Icons.home_outlined,
-    Icons.folder_outlined,
-    Icons.star_border,
-    Icons.dashboard_outlined,
-  ][i];
-  String navLabel(int i) => ['Главная', 'Файлы', 'Избранное', 'Шаблоны'][i];
   Widget bottomNav(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final scale = MediaQuery.textScalerOf(context).scale(1);
     return Material(
       color: colors.surface,
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final i in [0, 1, -1, 2, 3])
-                Expanded(
-                  child: i == -1
-                      ? Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 4,
-                          ),
-                          child: IconButton.filled(
-                            tooltip: tr(context, 'Создать'),
-                            onPressed: opening
-                                ? null
-                                : () => chooseKind(create: true),
-                            style: IconButton.styleFrom(
-                              backgroundColor: OfficeTheme.primary,
-                              foregroundColor: Colors.white,
-                              minimumSize: const Size(52, 56),
-                              padding: const EdgeInsets.all(12),
-                            ),
-                            icon: const Icon(Icons.add, size: 28),
-                          ),
-                        )
-                      : Tooltip(
-                          message: tr(context, navLabel(i)),
-                          child: Semantics(
-                            selected: section == i,
-                            button: true,
-                            child: InkWell(
-                              onTap: () => selectSection(i),
-                              borderRadius: BorderRadius.circular(12),
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  minHeight: scale > 1.3 ? 64 : 68,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: colors.outlineVariant)),
+        ),
+        child: SafeArea(
+          top: false,
+          minimum: const EdgeInsets.fromLTRB(4, 6, 4, 6),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const createWidth = 52.0;
+              final labelWidth = (constraints.maxWidth - createWidth) / 4 - 4;
+              const labelStyle = TextStyle(
+                fontSize: 11,
+                height: 1.15,
+                fontWeight: FontWeight.w600,
+              );
+              final showLabels = _WorkspaceSection.values.every((item) {
+                final painter = TextPainter(
+                  text: TextSpan(
+                    text: tr(context, item.label),
+                    style: labelStyle,
+                  ),
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                  maxLines: 1,
+                )..layout();
+                final fits = painter.width <= labelWidth;
+                painter.dispose();
+                return fits;
+              });
+              Widget destination(_WorkspaceSection item) {
+                final selected = item == section;
+                return Expanded(
+                  child: Tooltip(
+                    message: tr(context, item.label),
+                    excludeFromSemantics: true,
+                    child: Semantics(
+                      label: tr(context, item.label),
+                      selected: selected,
+                      button: true,
+                      onTap: () => selectSection(item),
+                      excludeSemantics: true,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => selectSection(item),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 56),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                alignment: Alignment.center,
+                                width: 44,
+                                height: 28,
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? colors.primaryContainer
+                                      : null,
+                                  borderRadius: BorderRadius.circular(14),
                                 ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 10,
-                                    horizontal: 2,
-                                  ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        navIcon(i),
-                                        color: section == i
-                                            ? OfficeTheme.primary
-                                            : colors.onSurfaceVariant,
-                                        size: 26,
-                                      ),
-                                      if (scale <= 1.3) ...[
-                                        const SizedBox(height: 6),
-                                        UiText(
-                                          navLabel(i),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: section == i
-                                                ? FontWeight.w600
-                                                : null,
-                                            color: section == i
-                                                ? OfficeTheme.primary
-                                                : colors.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
+                                child: Icon(
+                                  item.icon,
+                                  size: 22,
+                                  color: selected
+                                      ? colors.onPrimaryContainer
+                                      : colors.onSurfaceVariant,
                                 ),
                               ),
-                            ),
+                              if (showLabels) ...[
+                                const SizedBox(height: 3),
+                                UiText(
+                                  item.label,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: labelStyle.copyWith(
+                                    color: selected
+                                        ? colors.onSurface
+                                        : colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                ),
-            ],
+                      ),
+                    ),
+                  ),
+                );
+              }
+
+              return Row(
+                children: [
+                  destination(_WorkspaceSection.home),
+                  destination(_WorkspaceSection.files),
+                  SizedBox(
+                    width: createWidth,
+                    child: IconButton.filled(
+                      tooltip: tr(context, 'Создать'),
+                      onPressed: opening
+                          ? null
+                          : () => chooseKind(create: true),
+                      style: IconButton.styleFrom(
+                        backgroundColor: OfficeTheme.primary,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(48, 48),
+                        padding: EdgeInsets.zero,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      icon: const Icon(Icons.add, size: 24),
+                    ),
+                  ),
+                  destination(_WorkspaceSection.favorites),
+                  destination(_WorkspaceSection.settings),
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -1235,12 +1229,12 @@ class FormatIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     width: 44,
-    height: 52,
+    height: 44,
     decoration: BoxDecoration(
       color: kind.tint,
       borderRadius: BorderRadius.circular(10),
     ),
-    child: Icon(kind.glyph, color: Colors.white, size: 28),
+    child: Icon(kind.glyph, color: Colors.white, size: 24),
   );
 }
 
@@ -1338,7 +1332,7 @@ class _TemplateCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     UiText(
-                      '${kind.format} · заготовка',
+                      kind.format,
                       style: TextStyle(
                         fontSize: 14,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,

@@ -44,12 +44,7 @@ void main() {
         addTearDown(drafts.dispose);
         await tester.pumpWidget(
           MaterialApp(
-            home: HomeScreen(
-              toggleTheme: () {},
-              theme: ThemeMode.light,
-              workspace: workspace,
-              drafts: drafts,
-            ),
+            home: HomeScreen(workspace: workspace, drafts: drafts),
           ),
         );
         await tester.pumpAndSettle();

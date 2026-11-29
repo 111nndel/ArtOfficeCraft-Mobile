@@ -19,7 +19,7 @@ function shot(name){fs.writeFileSync(path.join(proof,name+'.png'),command(['exec
 function requests(){const p=path.join(proof,'requests.jsonl');return fs.existsSync(p)?fs.readFileSync(p,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[];}
 function mode(value){fs.writeFileSync(path.join(proof,'mode.txt'),value);}
 async function launch(){command(['shell','am','force-stop',pkg]);command(['shell','am','start','-n',pkg+'/.MainActivity']);await wait(/^Files(?:\n|$)/);}
-async function about(){tap(await wait('About and licenses'));await wait(new RegExp('^'+fixture.currentVersion.replace(/\./g,'\\.')+' · Preview$'));}
+async function settings(version=fixture.currentVersion){tap(await wait('Settings'));await reveal(new RegExp('^'+version.replace(/\./g,'\\.')+' · Preview$'));}
 async function check(){tap(await reveal('Check for updates'));await wait('Version '+fixture.nextVersion+' is available');}
 async function chooseMode(label){
  for(let i=0;i<4;i++){const found=nodes().find(n=>matches(n,'Manually')||matches(n,'Automatically'));if(found){tap(found);tap(await wait(label));return;}command(['shell','input','swipe','540','750','540','1800','300']);}
@@ -28,7 +28,7 @@ async function chooseMode(label){
 (async()=>{
  mode('valid');command(['install','-r',apk]);await launch();
  if(requests().length)throw Error('Manual startup made a network request');
- await about();await reveal('Check for updates');shot('about-current-version');
+ await settings();await reveal('Check for updates');shot('about-current-version');
  await check();
  if(requests().some(r=>r.path.endsWith('.apk')))throw Error('Manual check downloaded APK automatically');
  for(const bad of ['corrupt','wrong-key','old-code']){
@@ -42,12 +42,12 @@ async function chooseMode(label){
  mode('valid');await chooseMode('Automatically');
  await wait('Version '+fixture.nextVersion+' is ready to install');shot('update-auto-ready');
  const before=requests().length;
- await launch();await about();await reveal('Check for updates');
+ await launch();await settings();await reveal('Check for updates');
  await wait('Version '+fixture.nextVersion+' is ready to install');
  if(requests().length!==before)throw Error('Auto restart repeated a check inside the daily interval');
  await chooseMode('Manually');
  await wait('The app contacts GitHub only when you check or download an update.');
- await launch();await about();await reveal('Check for updates');
+ await launch();await settings();await reveal('Check for updates');
  await wait(/^Update mode\nManually$/);
  if(requests().length!==before)throw Error('Manual restart accessed network');
  await wait('Version '+fixture.nextVersion+' is ready to install');
@@ -67,8 +67,7 @@ async function chooseMode(label){
  fs.writeFileSync(path.join(proof,'installed-package.txt'),state);
  if(!state.includes('versionCode='+fixture.nextCode))throw Error('New package version was not installed');
  await wait('Formatted.xlsx'); // The pre-update editor draft survives replacement.
- tap(await wait('About and licenses'));
- await wait(new RegExp('^'+fixture.nextVersion.replace(/\./g,'\\.')+' · Preview$'));
+ await settings(fixture.nextVersion);
  await reveal('Check for updates');await wait('Manually');shot('update-installed-version');
  const result={passed:true,manualStartupNoNetwork:true,manualCheckNoDownload:true,automaticDownload:true,
   dailyThrottle:true,modeSurvivesRestart:true,verifiedCacheSurvivesRestart:true,

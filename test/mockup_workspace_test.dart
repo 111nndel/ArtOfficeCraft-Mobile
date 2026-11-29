@@ -45,19 +45,15 @@ void main() {
                 size: Size(width, 800),
                 textScaler: TextScaler.linear(scale),
               ),
-              child: HomeScreen(
-                toggleTheme: () {},
-                theme: ThemeMode.light,
-                workspace: workspace,
-              ),
+              child: HomeScreen(workspace: workspace),
             ),
           ),
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        final themeButton = find.byTooltip('Изменить тему');
-        expect(tester.getSize(themeButton).width, greaterThanOrEqualTo(52));
-        expect(tester.getSize(themeButton).height, greaterThanOrEqualTo(52));
+        final settingsButton = find.byTooltip('Настройки');
+        expect(tester.getSize(settingsButton).width, greaterThanOrEqualTo(52));
+        expect(tester.getSize(settingsButton).height, greaterThanOrEqualTo(52));
         for (
           var n = 0;
           n < 14 &&
@@ -103,11 +99,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: OfficeTheme.build(Brightness.light),
-        home: HomeScreen(
-          toggleTheme: () {},
-          theme: ThemeMode.light,
-          workspace: store,
-        ),
+        home: HomeScreen(workspace: store),
       ),
     );
     await tester.pumpAndSettle();
