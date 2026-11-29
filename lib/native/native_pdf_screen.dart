@@ -9,6 +9,7 @@ import '../ui/pdf_viewport.dart';
 import '../ui/page_reading.dart';
 import 'pdf_ocr_panel.dart';
 import 'pdf_outline_panel.dart';
+import 'pdf_rotation_panel.dart';
 import 'pdf_text_panel.dart';
 import '../workspace/draft_store.dart';
 import '../ui/office_tool_sections.dart';
@@ -369,6 +370,8 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           message: 'This PDF page already contains searchable text',
         ) =>
           'На этой странице уже есть текстовый слой.',
+        FormatException(message: 'This PDF restricts page organization') =>
+          'В этом PDF запрещено менять страницы.',
         _ => 'PDFCraft: $e',
       });
     } finally {
@@ -530,6 +533,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
   Future<void> edit(
     String action, {
     int? to,
+    ({int first, int last})? rotation,
     String? text,
     PdfTextBlock? block,
     ({int page, Offset at, int size})? insertion,
@@ -564,11 +568,12 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     }
     {
       final previous = contents!, previousPage = selected;
-      final operationPage = insertion?.page ?? selected;
+      final operationPage = insertion?.page ?? rotation?.first ?? selected;
       final updated = await engine!.editAndInspect(previous, {
         'action': action,
         'page': operationPage,
         'to': ?to,
+        'through': ?rotation?.last,
         'text': ?text,
         if (block != null) ...{'block': block.id, 'original': block.text},
         if (insertion != null) ...{
@@ -1089,6 +1094,22 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
               Icons.rotate_right,
               onPressed: busy ? null : () => edit('rotate_cw'),
             ),
+            if (pages.length > 1)
+              EditorTool(
+                'Повернуть диапазон',
+                Icons.rotate_90_degrees_cw_outlined,
+                builder: (_) => PdfRotationPanel(
+                  key: ValueKey((pages.length, selected)),
+                  current: selected,
+                  count: pages.length,
+                  onRotate: busy
+                      ? null
+                      : (first, last, clockwise) => edit(
+                          clockwise ? 'rotate_cw' : 'rotate_ccw',
+                          rotation: (first: first, last: last),
+                        ),
+                ),
+              ),
           ],
         ),
         'Дублировать': EditorTool(

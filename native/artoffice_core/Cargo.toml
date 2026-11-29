@@ -1,6 +1,6 @@
 [package]
 name = "artoffice_core"
-version = "0.62.0"
+version = "0.63.0"
 edition = "2024"
 publish = false
 license = "MIT OR Apache-2.0"
@@ -20,14 +20,14 @@ pdfcraft-annot = { path = "../../upstream/staged/pdfcraft/v0.22.0-ac140f809d55/c
 pdfcraft-edit = { path = "../../upstream/staged/pdfcraft/v0.22.0-ac140f809d55/crates/edit" }
 pdfcraft-fonts = { path = "../../upstream/staged/pdfcraft/v0.22.0-ac140f809d55/crates/fonts" }
 pdfcraft-organize = { path = "../../upstream/staged/pdfcraft/v0.22.0-ac140f809d55/crates/organize" }
-deckcraft-model = { path = "../../upstream/staged/deckcraft/v0.19.1-4a980c33ddf3/crates/model" }
-deckcraft-pptx = { path = "../../upstream/staged/deckcraft/v0.19.1-4a980c33ddf3/crates/pptx" }
-gridcraft-core = { path = "../../upstream/staged/gridcraft/v0.19.1-476448d7d9f3/crates/core" }
-gridcraft-model = { path = "../../upstream/staged/gridcraft/v0.19.1-476448d7d9f3/crates/model" }
-gridcraft-xlsx = { path = "../../upstream/staged/gridcraft/v0.19.1-476448d7d9f3/crates/xlsx" }
-gridcraft-calc = { path = "../../upstream/staged/gridcraft/v0.19.1-476448d7d9f3/crates/calc" }
-gridcraft-numfmt = { path = "../../upstream/staged/gridcraft/v0.19.1-476448d7d9f3/crates/numfmt" }
-gridcraft-engine = { path = "../../upstream/staged/gridcraft/v0.19.1-476448d7d9f3/crates/engine" }
+deckcraft-model = { path = "../../upstream/staged/deckcraft/v0.20.0-99f845c69138/crates/model" }
+deckcraft-pptx = { path = "../../upstream/staged/deckcraft/v0.20.0-99f845c69138/crates/pptx" }
+gridcraft-core = { path = "../../upstream/staged/gridcraft/v0.20.0-fc9fd456b700/crates/core" }
+gridcraft-model = { path = "../../upstream/staged/gridcraft/v0.20.0-fc9fd456b700/crates/model" }
+gridcraft-xlsx = { path = "../../upstream/staged/gridcraft/v0.20.0-fc9fd456b700/crates/xlsx" }
+gridcraft-calc = { path = "../../upstream/staged/gridcraft/v0.20.0-fc9fd456b700/crates/calc" }
+gridcraft-numfmt = { path = "../../upstream/staged/gridcraft/v0.20.0-fc9fd456b700/crates/numfmt" }
+gridcraft-engine = { path = "../../upstream/staged/gridcraft/v0.20.0-fc9fd456b700/crates/engine" }
 
 # BEGIN ArtOfficeCraft reviewed PDF dependency patches
 [patch.crates-io]

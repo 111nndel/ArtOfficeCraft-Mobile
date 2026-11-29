@@ -2,7 +2,7 @@
 
 An independent, experimental offline Android office app using Flutter/Dart and native Rust engines.
 
-**Current preview — alpha 0.65.1.**
+**Current preview — alpha 0.66.0.**
 
 [Download Android previews](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases)
 · [Contribute or fork this app](CONTRIBUTING.md)
@@ -56,7 +56,9 @@ their shared sort order across restarts.
 Reopening a workspace copy updates Recents without rewriting the document.
 PDF and PowerPoint include a slider for jumping to a page or slide.
 PowerPoint loads embedded images as they come into view and decodes smaller thumbnails.
-See the [0.65.1 release notes and limits](docs/release-0.65.1-alpha.1.md).
+PowerPoint duplicates a slide with its notes and embedded objects. PDF rotates a
+page range in a single edit that can be undone or redone.
+See the [0.66.0 release notes and limits](docs/release-0.66.0-alpha.1.md).
 The workflow also runs the editors on an Android 16 emulator hosted by GitHub;
 future tagged publication requires that job to pass. See
 [Android CI coverage and evidence](docs/android-ci.md).
@@ -103,8 +105,8 @@ Android port, rather than a GitHub fork with a single upstream parent:
 | Engine | Original source | Pinned version |
 | --- | --- | --- |
 | WordCraft | https://github.com/storytold/wordcraft | v0.19.1 |
-| GridCraft | https://github.com/storytold/gridcraft | v0.19.1 |
-| DeckCraft | https://github.com/storytold/deckcraft | v0.19.1 |
+| GridCraft | https://github.com/storytold/gridcraft | v0.20.0 |
+| DeckCraft | https://github.com/storytold/deckcraft | v0.20.0 |
 | PDFCraft | https://github.com/storytold/pdfcraft | v0.22.0 |
 
 Exact commits are recorded in `upstream/engines.lock.json` and embedded in the

@@ -10,6 +10,18 @@ abstract final class OfficeTheme {
           .scale(toolbarIcon)
           .clamp(toolbarIcon, 38.0);
 
+  static WidgetStateProperty<Color?> toolbarFeedback(Color color) =>
+      WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.pressed) ||
+            states.contains(WidgetState.focused)) {
+          return color.withValues(alpha: 0.14);
+        }
+        if (states.contains(WidgetState.hovered)) {
+          return color.withValues(alpha: 0.08);
+        }
+        return Colors.transparent;
+      });
+
   static ThemeData build(Brightness brightness) {
     final dark = brightness == Brightness.dark;
     final scheme = ColorScheme.fromSeed(

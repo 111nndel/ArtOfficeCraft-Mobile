@@ -1,10 +1,9 @@
 //! Worksheet AutoFilter through the pinned GridCraft command engine.
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use gridcraft_core::{CellRef, RangeRef, Value, letters_to_col};
-use gridcraft_engine::display::cell_text;
-use gridcraft_model::{FilterCriterion, Sheet, Workbook};
+use gridcraft_core::{RangeRef, col_to_letters, letters_to_col};
+use gridcraft_engine::cmd::data::{FilterChoice, filter_choices_params, filter_choices_selection};
+use gridcraft_model::{AutoFilter, FilterCriterion, Sheet, Workbook};
 use serde_json::{Value as Json, json};
 
 use super::grid::{command_session, write};
@@ -34,9 +33,10 @@ fn scope<'a>(wb: &'a Workbook, index: usize, req: &Json) -> Result<(&'a Sheet, R
         if filter.criteria.len() > range.width() as usize
             || filter.criteria.iter().any(|(col, rule)| {
                 *col >= range.width()
-                    || !matches!(rule, FilterCriterion::Values { values, .. }
+                    || !matches!(rule, FilterCriterion::Values { values, identities, .. }
                         if values.len() <= MAX_VALUES
-                            && values.iter().map(String::len).sum::<usize>() <= MAX_VALUE_BYTES)
+                            && identities.len() <= MAX_VALUES
+                            && values.iter().chain(identities).map(String::len).sum::<usize>() <= MAX_VALUE_BYTES)
             })
         {
             return Err("This AutoFilter uses unsupported criteria".into());
@@ -65,105 +65,85 @@ fn column(sheet: &Sheet, range: RangeRef, req: &Json) -> Result<u32, String> {
         .ok_or_else(|| "Select a visible column inside the filter range".into())
 }
 
-// Match GridCraft's AutoFilter value semantics, including formatted numbers
-// and the unformatted equivalents that Excel can write into imported criteria.
-fn filter_cell(wb: &Workbook, sheet: &Sheet, at: CellRef) -> (Value, Option<String>) {
-    let value = sheet.value(at);
-    let blank = value.is_empty() || value.as_text().is_some_and(str::is_empty);
-    let display = (!blank).then(|| cell_text(wb, sheet, at));
-    (value, display)
-}
-
-fn selected(value: &Value, label: Option<&str>, rule: &FilterCriterion) -> bool {
-    let FilterCriterion::Values { values, blanks } = rule else {
-        return false;
-    };
-    let Some(label) = label else { return *blanks };
-    let raw = value.display();
-    values
-        .iter()
-        .any(|item| item.eq_ignore_ascii_case(label) || item.eq_ignore_ascii_case(&raw))
-}
-
-fn preserve_visibility(wb: &Workbook, sheet: &Sheet, range: RangeRef) -> Result<(), String> {
+fn preserve_visibility(
+    wb: &Workbook,
+    index: usize,
+    sheet: &Sheet,
+    range: RangeRef,
+) -> Result<(), String> {
+    const ERROR: &str = "Filter range includes manually hidden or grouped rows";
+    let mut hidden_rows = Vec::new();
     for (&row, info) in sheet.rows.range(range.start.row + 1..=range.end.row) {
         if info.outline > 0 || info.collapsed || info.size == Some(0.0) {
-            return Err("Filter range includes manually hidden or grouped rows".into());
+            return Err(ERROR.into());
         }
-        if !info.hidden {
-            continue;
+        if info.hidden {
+            hidden_rows.push(row);
         }
-        let fails_filter = sheet.autofilter.as_ref().is_some_and(|filter| {
-            filter.criteria.iter().any(|(off, rule)| {
-                let (value, label) =
-                    filter_cell(wb, sheet, CellRef::new(row, range.start.col + off));
-                !selected(&value, label.as_deref(), rule)
-            })
-        });
-        // Excel stores one hidden bit per row. Reject independently hidden
-        // rows rather than letting GridCraft overwrite their visibility.
-        if !fails_filter {
-            return Err("Filter range includes manually hidden or grouped rows".into());
-        }
+    }
+    if hidden_rows.is_empty() {
+        return Ok(());
+    }
+    if sheet.autofilter.as_ref().is_none_or(|filter| filter.criteria.is_empty()) {
+        return Err(ERROR.into());
+    }
+    // Reapply the exact predicates on a disposable snapshot to distinguish
+    // filtered rows from independently hidden rows, even for typed criteria.
+    let mut probe = command_session(wb.clone(), index, range.start)?;
+    probe.execute("data.reapply", json!({})).map_err(|err| err.to_string())?;
+    let probe = probe.doc().map_err(|err| err.to_string())?.wb
+        .sheet(index).ok_or("Sheet index out of bounds")?;
+    if hidden_rows.into_iter().any(|row| !probe.is_row_hidden(row)) {
+        return Err(ERROR.into());
     }
     Ok(())
 }
 
+fn value(choice: &FilterChoice) -> Option<&str> {
+    choice.value.as_ref().map(|_| choice.label.as_str())
+}
+
 fn collect_options(
     wb: &Workbook,
-    sheet: &Sheet,
+    index: usize,
     range: RangeRef,
     col: u32,
-) -> Result<Vec<(Option<String>, bool)>, String> {
-    let rule = sheet.autofilter.as_ref().and_then(|filter| {
-        filter
-            .criteria
-            .iter()
-            .find(|(off, _)| range.start.col + off == col)
-            .map(|(_, rule)| rule)
-    });
-    let mut options = BTreeMap::<String, (Option<String>, bool)>::new();
-    let mut bytes = 0;
-    let mut blank = None;
-    for row in range.start.row + 1..=range.end.row {
-        let (value, label) = filter_cell(wb, sheet, CellRef::new(row, col));
-        let enabled = rule.is_none_or(|rule| selected(&value, label.as_deref(), rule));
-        if let Some(label) = label {
-            let entry = options.entry(label.to_ascii_lowercase());
-            match entry {
-                std::collections::btree_map::Entry::Vacant(entry) => {
-                    bytes += label.len();
-                    entry.insert((Some(label), enabled));
-                }
-                std::collections::btree_map::Entry::Occupied(entry) if entry.get().1 != enabled => {
-                    return Err("This filter groups identical displayed values differently".into());
-                }
-                _ => {}
-            }
-        } else {
-            blank = Some((None, enabled));
-        }
-        if options.len() + usize::from(blank.is_some()) > MAX_VALUES || bytes > MAX_VALUE_BYTES {
-            return Err("This column has too many distinct filter values".into());
-        }
+) -> Result<Vec<FilterChoice>, String> {
+    let choices = if wb.sheet(index).is_some_and(|sheet| sheet.autofilter.is_some()) {
+        filter_choices_selection(wb, index, col, &[])
+    } else {
+        let mut probe = wb.clone();
+        probe.sheet_mut(index).ok_or("Sheet index out of bounds")?.autofilter =
+            Some(AutoFilter { range, criteria: Vec::new() });
+        filter_choices_selection(&probe, index, col, &[])
+    };
+    let bytes = choices.iter().map(|choice| {
+        choice.label.len() + choice.value.as_ref().map_or(0, String::len)
+            + choice.identity.as_ref().map_or(0, String::len)
+    }).sum::<usize>();
+    if choices.len() > MAX_VALUES || bytes > MAX_VALUE_BYTES {
+        return Err("This column has too many distinct filter values".into());
     }
-    Ok(options.into_values().chain(blank).collect())
+    let distinct: std::collections::HashSet<_> = choices.iter().map(value).collect();
+    if distinct.len() != choices.len() {
+        return Err("This filter groups identical displayed values differently".into());
+    }
+    Ok(choices)
 }
 
 pub(super) fn options(wb: &Workbook, index: usize, req: &Json) -> Result<Json, String> {
     let (sheet, range) = scope(wb, index, req)?;
-    preserve_visibility(wb, sheet, range)?;
-    let values = collect_options(wb, sheet, range, column(sheet, range, req)?)?;
+    let values = collect_options(wb, index, range, column(sheet, range, req)?)?;
     Ok(
-        json!({"items":values.into_iter().map(|(value, checked)| json!({
-        "value":value, "checked":checked,
+        json!({"items":values.iter().map(|choice| json!({
+        "value":value(choice), "checked":choice.checked,
     })).collect::<Vec<_>>()}),
     )
 }
 
 pub(super) fn edit(wb: Workbook, index: usize, req: &Json) -> Result<Vec<u8>, String> {
     let (sheet, range) = scope(&wb, index, req)?;
-    preserve_visibility(&wb, sheet, range)?;
+    preserve_visibility(&wb, index, sheet, range)?;
     let existing = sheet.autofilter.is_some();
     if req["remove"].as_bool() == Some(true) {
         if !existing {
@@ -183,14 +163,14 @@ pub(super) fn edit(wb: Workbook, index: usize, req: &Json) -> Result<Vec<u8>, St
         return write(&doc.wb);
     }
     let col = column(sheet, range, req)?;
-    let choices = collect_options(&wb, sheet, range, col)?;
-    let values = req["values"]
+    let choices = collect_options(&wb, index, range, col)?;
+    let requested = req["values"]
         .as_array()
         .filter(|items| !items.is_empty() && items.len() <= MAX_VALUES)
         .ok_or("Select at least one filter value")?;
-    let allowed: BTreeSet<_> = choices.iter().map(|(value, _)| value.as_deref()).collect();
-    let mut picked = BTreeSet::new();
-    for item in values {
+    let allowed: std::collections::HashSet<_> = choices.iter().map(value).collect();
+    let mut picked = std::collections::HashSet::new();
+    for item in requested {
         let value = if item.is_null() {
             None
         } else {
@@ -200,38 +180,11 @@ pub(super) fn edit(wb: Workbook, index: usize, req: &Json) -> Result<Vec<u8>, St
             return Err("Filter values changed; refresh the list".into());
         }
     }
-    let all = picked == allowed;
-    let values: Vec<String> = picked
-        .iter()
-        .flatten()
-        .map(|value| (*value).to_owned())
+    let checked: Vec<_> = choices.iter()
+        .map(|choice| (choice, picked.contains(&value(choice))))
         .collect();
-    let blanks = picked.contains(&None);
-    if !all {
-        let labels: BTreeSet<_> = values
-            .iter()
-            .map(|label| label.to_ascii_lowercase())
-            .collect();
-        let rule = FilterCriterion::Values {
-            values: values.clone(),
-            blanks,
-        };
-        for row in range.start.row + 1..=range.end.row {
-            let (value, label) = filter_cell(&wb, sheet, CellRef::new(row, col));
-            let checked = label
-                .as_ref()
-                .map_or(blanks, |label| labels.contains(&label.to_ascii_lowercase()));
-            if checked != selected(&value, label.as_deref(), &rule) {
-                return Err("Some filter values overlap because of number formatting".into());
-            }
-        }
-    }
-    let params = json!({
-        "column":col - range.start.col,
-        "clear":all,
-        "values":values,
-        "blanks":blanks,
-    });
+    let mut params = filter_choices_params(&col_to_letters(col), &checked);
+    params["clear"] = json!(picked.len() == allowed.len());
     let mut session = command_session(wb, index, range.start)?;
     if !existing {
         session
@@ -248,6 +201,7 @@ pub(super) fn edit(wb: Workbook, index: usize, req: &Json) -> Result<Vec<u8>, St
 mod tests {
     use super::*;
     use crate::grid::workbook;
+    use gridcraft_core::{CellRef, Value};
     use gridcraft_model::{Cell, Formula, LineInfo};
 
     fn at(address: &str) -> CellRef {
@@ -356,5 +310,31 @@ mod tests {
         req["range"] = json!("A1:B5");
         wb.sheet_mut(0).unwrap().rows.entry(1).or_default().hidden = true;
         assert!(edit(wb, 0, &req).unwrap_err().contains("manually hidden"));
+    }
+
+    #[test]
+    fn distinguishes_number_from_text_and_groups_unicode_case() {
+        let mut wb = Workbook::new();
+        let sheet = wb.sheet_mut(0).unwrap();
+        for (cell, text) in [("A1", "Type"), ("A3", "1"), ("A4", "ЧАЙ"), ("A5", "чай")] {
+            sheet.set_value(at(cell), Value::text(text));
+        }
+        sheet.set_value(at("A2"), Value::number(1.0));
+        let mut req = json!({"range":"A1:A5","column":"A"});
+        let items = options(&wb, 0, &req).unwrap();
+        let items = items["items"].as_array().unwrap();
+        assert_eq!(items.len(), 3);
+        assert!(items.iter().any(|item| item["value"] == "1 (text)"));
+        assert!(items.iter().any(|item| item["value"] == "1 (number)"));
+        req["values"] = json!(["1 (number)"]);
+        let saved = workbook(&edit(wb, 0, &req).unwrap()).unwrap();
+        let sheet = saved.sheet(0).unwrap();
+        assert!(!sheet.is_row_hidden(1));
+        assert!((2..5).all(|row| sheet.is_row_hidden(row)));
+        let checkbox = options(&saved, 0, &req).unwrap();
+        assert!(checkbox["items"].as_array().unwrap().iter().any(|item| {
+            item["value"] == "1 (text)" && item["checked"] == false
+        }));
+        assert!(edit(saved, 0, &json!({"range":"A1:A5","remove":true})).is_ok());
     }
 }

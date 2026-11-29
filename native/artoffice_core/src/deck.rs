@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 mod media;
 use deckcraft_model::{
-    defaults, LayoutType, Presentation, Shape, ShapeId, ShapeKind, TextBody, Xfrm,
+    defaults, LayoutType, Presentation, Shape, ShapeId, ShapeKind, SlideId, TextBody, Xfrm,
 };
 use serde_json::{json, Value as J};
 use super::{AcResult, decode, protect, MAX_INPUT_BYTES, MAX_TEXT_BYTES};
@@ -11,6 +11,7 @@ use super::{AcResult, decode, protect, MAX_INPUT_BYTES, MAX_TEXT_BYTES};
 const MAX_SLIDE_TEXT_BYTES: usize = 64 * 1024;
 const NOTES_PREVIEW_BYTES: usize = 2 * 1024 * 1024;
 const MAX_PREVIEW_SHAPES: usize = 120;
+const MAX_EDITABLE_SLIDES: usize = 256;
 
 fn load(bytes: &[u8]) -> Result<Presentation, String> {
     deckcraft_pptx::import(bytes).map_err(|e| format!("PPTX read failed: {e}"))
@@ -132,7 +133,6 @@ fn preview(presentation: &Presentation) -> J {
         "warnings":["Simplified text, rectangular graphics, direct RGB fills/strokes and position preview only. Embedded PNG/JPEG/WebP images are available in the preview; external links, groups, charts, SmartArt, fonts, animations and exact PowerPoint layout are not rendered. DOCX-like round-trip fidelity not guaranteed for complex PPTX files."]
     })
 }
-/// JSON action: add_slide/title, add_text/slide/text, edit_text/slide/shape/text, delete_slide/slide.
 #[unsafe(no_mangle)]
 pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_len:usize)->AcResult {
     protect(||{
@@ -146,7 +146,7 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
         let mut p=load(bytes)?;
         match action {
             "add_slide"=>{
-                if p.slides.len()>=256 {return Err("Preview supports at most 256 slides".into())}
+                if p.slides.len()>=MAX_EDITABLE_SLIDES {return Err("Preview supports at most 256 slides".into())}
                 let layout=defaults::layout_of_kind(&p,LayoutType::Blank)
                     .or_else(||p.slides.first().map(|s|s.layout))
                     .ok_or("Presentation has no valid layout")?;
@@ -206,6 +206,25 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                 let target=value.get("to").and_then(J::as_u64).and_then(|n|usize::try_from(n).ok()).ok_or("Missing target slide")?;
                 if source>=p.slides.len() || target>=p.slides.len() {return Err("Slide index out of bounds".into())}
                 let slide=p.slides.remove(source);p.slides.insert(target,slide);
+            },
+            "duplicate_slide" => {
+                if p.slides.len() >= MAX_EDITABLE_SLIDES {
+                    return Err("Preview supports at most 256 slides".into());
+                }
+                let source = value["slide"].as_u64().and_then(|n| usize::try_from(n).ok())
+                    .filter(|&i| i < p.slides.len()).ok_or("Invalid slide index")?;
+                let mut copy = p.slides[source].as_ref().clone();
+                let original_id = copy.id;
+                copy.id = SlideId(p.alloc_id().ok_or("No free slide identifier")?);
+                // PPTX shape identifiers are scoped to a slide. Keep its connector,
+                // comment and animation references intact, and reuse package media.
+                if let Some(section) = p.section_of(original_id) {
+                    let members = &mut p.sections[section].slides;
+                    if let Some(position) = members.iter().position(|&id| id == original_id) {
+                        members.insert(position + 1, copy.id);
+                    }
+                }
+                p.slides.insert(source + 1, Arc::new(copy));
             },
             "delete_slide"=>{
                 if p.slides.len()<=1 {return Err("Cannot delete last slide".into())}
@@ -270,6 +289,43 @@ mod tests {
         let colored=shapes.iter().find(|v|v["text"]=="Colored shape").unwrap();
         assert_eq!(colored["fillRgb"],"#15305A");
         assert!(!colored["geometry"].is_null());
+    }
+
+    #[test]
+    fn duplicate_keeps_notes_layout_and_section_but_edits_independently() {
+        let mut deck = Presentation::default();
+        add_text(&mut deck, 0, "Оригинал", true).unwrap();
+        let first = Arc::make_mut(&mut deck.slides[0]);
+        first.notes = TextBody::from_text("Заметки для копии");
+        first.has_notes_slide = true;
+        let id = first.id;
+        deck.sections.push(deckcraft_model::Section { name: "Demo".into(), slides: vec![id] });
+        let source = save(&deck).unwrap();
+        let copied = edit(&source, json!({"action":"duplicate_slide","slide":0}));
+        let copy = load(&copied).unwrap();
+        assert_eq!(copy.slides.len(), 2);
+        let (a, b) = (&copy.slides[0], &copy.slides[1]);
+        assert_ne!(a.id, b.id);
+        assert_eq!(a.layout, b.layout);
+        assert_eq!(a.notes_text(), b.notes_text());
+        assert_eq!(b.notes_text(), "Заметки для копии");
+        assert_eq!(copy.sections[0].slides, vec![a.id, b.id]);
+        let original = |slide: &deckcraft_model::Slide| {
+            slide.shapes.iter()
+                .find(|shape| shape.text.as_ref().is_some_and(|text| text.text() == "Оригинал"))
+                .map(|shape| shape.id)
+        };
+        assert!(original(a).is_some());
+        let shape = original(b).unwrap();
+        let changed = edit(&copied, json!({
+            "action":"edit_text","slide":1,"shape":shape.0,"text":"Копия"
+        }));
+        let changed = load(&changed).unwrap();
+        assert!(original(&changed.slides[0]).is_some());
+        assert!(original(&changed.slides[1]).is_none());
+        assert!(changed.slides[1].shapes.iter().any(|shape| {
+            shape.text.as_ref().is_some_and(|text| text.text() == "Копия")
+        }));
     }
 
     #[test]

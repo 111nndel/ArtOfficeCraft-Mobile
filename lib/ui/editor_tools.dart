@@ -128,10 +128,16 @@ class EditorToolPanelState extends State<EditorToolPanel> {
           tooltip: tr(context, label),
           onPressed: action,
           icon: Icon(icon, size: OfficeTheme.toolbarIconSize(context)),
-          style: IconButton.styleFrom(
-            minimumSize: const Size.square(OfficeTheme.touch),
-            padding: EdgeInsets.zero,
-          ),
+          style:
+              IconButton.styleFrom(
+                minimumSize: const Size.square(OfficeTheme.touch),
+                padding: EdgeInsets.zero,
+                splashFactory: NoSplash.splashFactory,
+              ).copyWith(
+                overlayColor: OfficeTheme.toolbarFeedback(
+                  Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
         ),
       );
   Widget _menu() {
