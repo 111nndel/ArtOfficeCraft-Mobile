@@ -499,6 +499,44 @@ void main() {
       ]);
       await tool(tester, 'Вставка', 'Новый абзац');
       await capture(tester, 'word-paragraph-insert-051');
+      await collapse(tester);
+      await tester.tap(find.text('First'));
+      await tester.pumpAndSettle();
+      await tool(tester, 'Главная', 'Список');
+      await press(tester, 'Нумерованный список');
+      await until(
+        tester,
+        () => find.text('1.').evaluate().isNotEmpty,
+        'numbered list visible',
+      );
+      await collapse(tester);
+      await tester.tap(find.text('Middle'));
+      await tester.pumpAndSettle();
+      await tool(tester, 'Главная', 'Список');
+      await press(tester, 'Нумерованный список');
+      await until(
+        tester,
+        () => find.text('2.').evaluate().isNotEmpty,
+        'adjacent numbering continued',
+      );
+      final list = await backend.inspect(
+        await save(tester, 'Сохранить как DOCX'),
+      );
+      expect(list['paragraphs'], ['First', 'Middle', 'Last']);
+      expect((list['blocks'] as List).map((b) => b['listMarker']), [
+        '1.',
+        '2.',
+        null,
+      ]);
+      await history(tester, true);
+      final undoneList = await backend.inspect(
+        await save(tester, 'Сохранить как DOCX'),
+      );
+      expect((undoneList['blocks'] as List).map((b) => b['listMarker']), [
+        '1.',
+        null,
+        null,
+      ]);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
