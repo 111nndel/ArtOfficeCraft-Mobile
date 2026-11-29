@@ -104,7 +104,8 @@ fn list_reference(doc: &mut Document, at: usize, kind: &J) -> Result<NumRef, Str
             return Ok(reference);
         }
     }
-    let num = doc.numbering.try_add_list(kind).map_err(|error| error.to_string())?;
+    let num = Arc::make_mut(&mut doc.numbering)
+        .try_add_list(kind).map_err(|error| error.to_string())?;
     Ok(NumRef { num, level: 0 })
 }
 fn replace_matches(doc:&mut wordcraft_doc::Document,j:&J,all:bool)->Result<(),String> {
