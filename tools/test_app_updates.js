@@ -19,7 +19,7 @@ function shot(name){fs.writeFileSync(path.join(proof,name+'.png'),command(['exec
 function requests(){const p=path.join(proof,'requests.jsonl');return fs.existsSync(p)?fs.readFileSync(p,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[];}
 function mode(value){fs.writeFileSync(path.join(proof,'mode.txt'),value);}
 async function launch(){command(['shell','am','force-stop',pkg]);command(['shell','am','start','-n',pkg+'/.MainActivity']);await wait(/^Files(?:\n|$)/);}
-async function settings(version=fixture.currentVersion){tap(await wait('Settings'));await reveal(new RegExp('^'+version.replace(/\./g,'\\.')+' · Preview$'));}
+async function settings(version=fixture.currentVersion){tap(await wait('Settings'));await reveal(version+' · Preview');}
 async function check(){tap(await reveal('Check for updates'));await wait('Version '+fixture.nextVersion+' is available');}
 async function chooseMode(label){
  for(let i=0;i<4;i++){const found=nodes().find(n=>matches(n,'Manually')||matches(n,'Automatically'));if(found){tap(found);tap(await wait(label));return;}command(['shell','input','swipe','540','750','540','1800','300']);}
