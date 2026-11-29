@@ -249,18 +249,6 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(core, style: theme.textTheme.titleSmall),
-                            SelectionArea(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  for (final source in sources)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 12),
-                                      child: Text(source),
-                                    ),
-                                ],
-                              ),
-                            ),
                             const SizedBox(height: 12),
                             OutlinedButton.icon(
                               icon: const Icon(Icons.copy_outlined),
@@ -273,6 +261,18 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                                   core,
                                   ...sources,
                                 ].join('\n\n'),
+                              ),
+                            ),
+                            SelectionArea(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (final source in sources)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 12),
+                                      child: Text(source),
+                                    ),
+                                ],
                               ),
                             ),
                           ],

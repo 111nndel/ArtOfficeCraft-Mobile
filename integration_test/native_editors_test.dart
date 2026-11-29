@@ -66,12 +66,10 @@ void main() {
       await tester.tap(engineDetails);
       await tester.pumpAndSettle();
       final copyBuildInfo = find.text('Скопировать сведения о сборке');
-      await tester.scrollUntilVisible(
-        copyBuildInfo,
-        180,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(copyBuildInfo);
+      await tester.ensureVisible(copyBuildInfo);
+      await tester.pumpAndSettle();
+      expect(copyBuildInfo.hitTestable(), findsOneWidget);
+      await tester.tap(copyBuildInfo.hitTestable());
       await tester.pumpAndSettle();
       final copied = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
       expect(copied, startsWith('ArtOfficeCraft Mobile '));
