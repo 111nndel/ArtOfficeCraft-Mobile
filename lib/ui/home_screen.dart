@@ -1167,6 +1167,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               height: OfficeTheme.touch,
                               child: Center(
                                 child: Container(
+                                  alignment: Alignment.center,
                                   width: iconSize + 18,
                                   height: iconSize + 8,
                                   decoration: BoxDecoration(

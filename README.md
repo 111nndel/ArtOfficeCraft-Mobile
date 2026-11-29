@@ -2,13 +2,13 @@
 
 An independent, experimental offline Android office app using Flutter/Dart and native Rust engines.
 
-**Current preview — alpha 0.65.0.**
+**Current preview — alpha 0.65.1.**
 
 [Download Android previews](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases)
 · [Contribute or fork this app](CONTRIBUTING.md)
 
 English and Russian UI follow the Android language, with a persisted override in
-About. Spreadsheets support pinch zoom and pan; PDF opens at page width in the
+Settings. Spreadsheets support pinch zoom and pan; PDF opens at page width in the
 full available canvas, with optional thumbnails and fit controls. PDF and PPTX
 offer horizontal or vertical single-page swipes and a continuous vertical strip. Large editor
 tool targets and the approved nested slab navigation remain unchanged. Light/dark
@@ -56,7 +56,7 @@ their shared sort order across restarts.
 Reopening a workspace copy updates Recents without rewriting the document.
 PDF and PowerPoint include a slider for jumping to a page or slide.
 PowerPoint loads embedded images as they come into view and decodes smaller thumbnails.
-See the [0.65.0 release notes and limits](docs/release-0.65.0-alpha.1.md).
+See the [0.65.1 release notes and limits](docs/release-0.65.1-alpha.1.md).
 The workflow also runs the editors on an Android 16 emulator hosted by GitHub;
 future tagged publication requires that job to pass. See
 [Android CI coverage and evidence](docs/android-ci.md).

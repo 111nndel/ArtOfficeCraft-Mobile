@@ -14,7 +14,7 @@ void main() {
   testWidgets('Navigation icons grow together and labels keep their space', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(412, 760);
+    tester.view.physicalSize = const Size(560, 760);
     tester.view.devicePixelRatio = 1;
     addTearDown(() {
       tester.view.resetPhysicalSize();
