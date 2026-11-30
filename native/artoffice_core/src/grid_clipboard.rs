@@ -76,20 +76,34 @@ pub extern "C" fn ac_xlsx_paste_range(data:*const u8,n:usize,source:*const u8,sn
         let at=req.get("address").and_then(J::as_str).and_then(CellRef::parse).ok_or("Invalid destination cell")?;
         let mode=req.get("mode").and_then(J::as_str).unwrap_or("all");
         if !matches!(mode,"all"|"values"|"formats"|"formulas") {return Err("Unsupported paste mode".into())}
+        let transpose = req.get("transpose").map_or(Ok(false), |value| {
+            value.as_bool().ok_or("Invalid transpose option")
+        })?;
         let src=workbook(decode(source,sn,MAX_CLIP_BYTES)?)?;
         check_area(&src,src_idx,area,false,false)?;
         if mode=="formats" && src.sheet(src_idx).unwrap().merges.iter().any(|m|m.intersects(&area)) {
             return Err("For merged source cells use Paste all or Paste values".into())
         }
         let wb=workbook(decode(data,n,MAX_INPUT_BYTES)?)?;
-        let dest=footprint(at,area.height(),area.width())?;
+        let (rows, columns) = if transpose {
+            (area.width(), area.height())
+        } else {
+            (area.height(), area.width())
+        };
+        let dest = footprint(at, rows, columns)?;
         check_area(&wb,idx,dest,true,matches!(mode,"values"|"formulas"))?;
+        if transpose && (
+            src.sheet(src_idx).unwrap().merges.iter().any(|m| m.intersects(&area))
+            || wb.sheet(idx).unwrap().merges.iter().any(|m| m.intersects(&dest))
+        ) {
+            return Err("Transposed paste requires unmerged cells".into());
+        }
         if matches!(mode,"values"|"formulas") && !dest.is_single() && wb.sheet(idx).unwrap().merges.iter().any(|m|m.intersects(&dest)) {
             return Err("Paste values into an unmerged range or a single merged-cell anchor".into())
         }
         let mut s=command_session(wb,idx,at)?;
         s.clipboard=Some(Clipboard {wb:Arc::new(src),sheet:src_idx,range:area,selected:area,cut:false,doc_uid:0,text:String::new(),areas:Vec::new(),trust:Trust::FromFile});
-        s.execute("edit.pasteSpecial",json!({"sheet":idx,"at":at.a1(),"what":mode})).map_err(|e|e.to_string())?;
+        s.execute("edit.pasteSpecial",json!({"sheet":idx,"at":at.a1(),"what":mode,"transpose":transpose})).map_err(|e|e.to_string())?;
         write(&s.doc().map_err(|e|e.to_string())?.wb)
     })
 }
@@ -173,6 +187,43 @@ mod tests {
         assert_eq!(workbook(&source).unwrap().sheet(0).unwrap().input_text(CellRef::new(0,1)),"=A1*2");
         assert_eq!(workbook(&target).unwrap().sheet(0).unwrap().value(CellRef::new(0,5)),Value::number(0.0));
     }
+    #[test]
+    fn transposed_paste_turns_relative_references_preserves_styles_and_checks_bounds() {
+        let source = sample();
+        let target = write(&Workbook::new()).unwrap();
+        let transpose = |destination: &[u8], source: &[u8], range: &str, at: &str| {
+            let request = json!({
+                "sheet": 0, "sourceSheet": 0, "sourceRange": range, "address": at,
+                "mode": "all", "transpose": true,
+            }).to_string();
+            bytes(ac_xlsx_paste_range(
+                destination.as_ptr(), destination.len(), source.as_ptr(), source.len(),
+                request.as_ptr(), request.len(),
+            ))
+        };
+        let result = transpose(&target, &source, "A1:B1", "XFD3").unwrap();
+        let wb = workbook(&result).unwrap();
+        let sheet = wb.sheet(0).unwrap();
+        let first = CellRef::parse("XFD3").unwrap();
+        let second = CellRef::parse("XFD4").unwrap();
+        assert_eq!(sheet.value(first), Value::number(10.0));
+        assert_eq!(sheet.input_text(second), "=XFD3*2");
+        assert_eq!(sheet.value(second), Value::number(20.0));
+        assert!(wb.styles.get(sheet.style_id(first)).font.bold);
+        assert!(transpose(&target, &source, "A1:B1", "A1048576").unwrap_err()
+            .contains("does not fit"));
+
+        let mut with_merge = Workbook::new();
+        with_merge.sheet_mut(0).unwrap().merges.push(RangeRef::parse("A1:A2").unwrap());
+        let merged = write(&with_merge).unwrap();
+        for result in [
+            transpose(&target, &merged, "A1:A2", "D3"),
+            transpose(&merged, &source, "A1:B1", "A1"),
+        ] {
+            assert_eq!(result.unwrap_err(), "Transposed paste requires unmerged cells");
+        }
+    }
+
     #[test] fn special_modes_keep_destination_values_or_format_as_requested(){
         let source=sample();let mut wb=Workbook::new();let mut green=Style::default();green.font.color=Color::Rgb(0x008800);let id=wb.styles.intern(green);
         wb.sheet_mut(0).unwrap().set_cell(CellRef::new(4,4),Cell::styled(Value::number(99.0),id));

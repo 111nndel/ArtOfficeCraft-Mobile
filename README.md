@@ -20,7 +20,8 @@ Find searches displayed values or formulas across the current sheet or the workb
 including populated cells beyond the viewport. Match case and Match entire cell
 work with both displayed values and formula text.
 View / Manage sheets renames, moves, hides, shows and deletes worksheets with
-undo/redo. Cross-sheet references and scoped names follow the Rust engine commands;
+undo/redo. Copied ranges can also be pasted transposed with formatted cells and rebased formulas.
+Cross-sheet references and scoped names follow the Rust engine commands;
 hidden sheets stay out of tabs. The last visible sheet and protected structure are guarded.
 PDF searches document text, including OCR layers, and highlights the matching text area.
 PDF bookmarks are also searchable. PDF and PowerPoint can jump by page or slide number.

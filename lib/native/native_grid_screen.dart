@@ -417,7 +417,11 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     try {
       await task();
     } catch (e) {
-      tip('Ошибка: $e');
+      tip(switch (e) {
+        FormatException(message: 'Transposed paste requires unmerged cells') =>
+          'Для транспонирования нужны ячейки без объединения.',
+        _ => 'Ошибка: $e',
+      });
     } finally {
       if (mounted) setState(() => busy = false);
       queueDraft();
@@ -1364,7 +1368,10 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     inputFocus.unfocus();
     tip('Диапазон скопирован');
   });
-  Future<void> pasteClipboard(String mode) => run(() async {
+  Future<void> pasteClipboard(
+    String mode, {
+    bool transpose = false,
+  }) => run(() async {
     if (book == null) return;
     final data = await clipboard.read();
     if (data == null) {
@@ -1373,7 +1380,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       return;
     }
     final rich = data.rich;
-    if (rich == null && mode != 'all') {
+    if (rich == null && (mode != 'all' || transpose)) {
       if (mounted) setState(() {});
       tip('Сначала скопируйте диапазон в приложении');
       return;
@@ -1388,8 +1395,10 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
         'text': data.text,
       });
     } else {
-      if (at.row + rich.rows > gridMaxRows ||
-          at.column + rich.columns > gridMaxColumns) {
+      final rows = transpose ? rich.columns : rich.rows;
+      final columns = transpose ? rich.rows : rich.columns;
+      if (at.row + rows > gridMaxRows ||
+          at.column + columns > gridMaxColumns) {
         tip('Вставляемый диапазон выходит за границы листа');
         return;
       }
@@ -1403,6 +1412,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
           'sourceSheet': rich.sheet,
           'sourceRange': rich.range.address,
           'mode': mode,
+          if (transpose) 'transpose': true,
         },
         window,
         selected,
@@ -1413,8 +1423,8 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
           GridSelection(
             at.row,
             at.column,
-            at.row + rich.rows - 1,
-            at.column + rich.columns - 1,
+            at.row + rows - 1,
+            at.column + columns - 1,
           ),
         );
       }
@@ -2241,6 +2251,13 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                   ),
                   const SizedBox(height: 8),
                 ],
+                FilledButton.tonalIcon(
+                  onPressed: busy || clipboard.current == null
+                      ? null
+                      : () => pasteClipboard('all', transpose: true),
+                  icon: const Icon(Icons.swap_horiz),
+                  label: const UiText('Вставить с транспонированием'),
+                ),
                 if (clipboard.current == null)
                   UiText(
                     clipboard.supportsFormatting

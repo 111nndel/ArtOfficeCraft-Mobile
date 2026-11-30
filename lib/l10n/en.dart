@@ -718,6 +718,9 @@ const english = <String, String>{
   "Вставка начинается с выбранной ячейки. Масштаб не меняется.":
       "Pasting starts at the selected cell. Zoom stays unchanged.",
   "Вставить всё": "Paste all",
+  "Вставить с транспонированием": "Paste transposed",
+  "Для транспонирования нужны ячейки без объединения.":
+      "Transposed paste requires unmerged cells.",
   "Только значения": "Values only",
   "Только формулы": "Formulas only",
   "Только оформление": "Formats only",
