@@ -289,6 +289,34 @@ void main() {
   );
 
   testWidgets(
+    'Transposed paste keeps formatting and updates formulas with reversible layout',
+    (tester) async {
+      final backend = NativeDocumentBackend(NativeDocumentKind.grid);
+      addTearDown(backend.close);
+      final original = await source(backend);
+      await present(tester, backend, original);
+      await copy(tester, 'A1:B1');
+      final target = await backend.create();
+      await present(tester, backend, target);
+      await select(tester, 'D3');
+      await paste(tester, 'Вставить с транспонированием');
+      final saved = await save(tester);
+      final first = await cell(backend, saved, 'D3');
+      expect(first['display'], '10.00');
+      expect(first['style']['bold'], true);
+      final second = await cell(backend, saved, 'D4');
+      expect(second['input'], '=D3*2');
+      expect(second['display'], '20.00');
+      expect((await cell(backend, saved, 'E3'))['input'], '');
+      await tester.tap(find.byTooltip('Отменить'));
+      await until(tester, () => panel(tester).redo != null, 'undo transpose');
+      expect((await cell(backend, await save(tester), 'D4'))['input'], '');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
     'Values formulas and formats modes preserve destination counterparts after Android clipboard roundtrip',
     (tester) async {
       final b = NativeDocumentBackend(NativeDocumentKind.grid);

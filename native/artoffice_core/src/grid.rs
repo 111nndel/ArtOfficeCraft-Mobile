@@ -364,36 +364,48 @@ fn inspect_window(wb: &Workbook, warnings: &Json, req: &Json) -> Result<Vec<u8>,
         .ok_or("Invalid selected cell")?;
     let sh=wb.sheets.get(usize::try_from(idx).map_err(|_|"Invalid sheet index")?).ok_or("Sheet index out of bounds")?;
     selected=sh.merge_at(selected).map_or(selected,|m|m.start);
-    let mut formats=HashMap::new();
-    let mut inspect=|loc:CellRef| {
-        let style=sh.style_id(loc);
-        let fmt=formats.entry(style).or_insert_with(||NumberFormat::parse(wb.styles.get(style).num_fmt.as_str()));
-        let displayed=format_value(&sh.value(loc),fmt,wb.date_system);
+    let mut styles = HashMap::new();
+    let mut inspect = |loc: CellRef, style| {
+        let (format, style_data) = styles.entry(style).or_insert_with(|| (
+            NumberFormat::parse(wb.styles.get(style).num_fmt.as_str()),
+            style_json(wb, style),
+        ));
+        let displayed = format_value(
+            sh.value_ref(loc).unwrap_or(&Value::Empty), format, wb.date_system,
+        );
         let input = if formula_hidden(wb, sh, loc) { displayed.text.clone() } else { sh.input_text(loc) };
-        json!({"address":loc.a1(),"input":input,"display":displayed.text,"numeric":displayed.numeric,
-            "hasContent":sh.cell(loc).is_some_and(|c|c.formula.is_some() || c.py.is_some() || c.value!=Value::Empty) || sh.spill.contains_key(&loc),
-            "formula":sh.cell(loc).is_some_and(|c|c.formula.is_some()),"style":style_json(wb,style)})
+        let cell = sh.cell(loc);
+        let mut record = json!({"address":loc.a1(),"input":input,"display":displayed.text,"numeric":displayed.numeric,
+            "hasContent":cell.is_some_and(|c|c.formula.is_some() || c.py.is_some() || c.value!=Value::Empty) || sh.spill.contains_key(&loc),
+            "formula":cell.is_some_and(|c|c.formula.is_some())});
+        record["style"] = style_data.clone();
+        record
     };
-    let mut cells=serde_json::Map::new();
-    for &r in &row_indices {
-        for &c in &col_indices {
-            let loc=CellRef::new(r,c);
-            if sh.cell(loc).is_some() || sh.spill.contains_key(&loc) || sh.style_id(loc)!=Default::default() {
-                cells.insert(loc.a1(),inspect(loc));
+    let mut cells = serde_json::Map::new();
+    for &row in &row_indices {
+        for &col in &col_indices {
+            let loc = CellRef::new(row, col);
+            let style = sh.style_id(loc);
+            if style != Default::default() || sh.cell(loc).is_some() || sh.spill.contains_key(&loc) {
+                cells.insert(loc.a1(), inspect(loc, style));
             }
         }
     }
     // Include anchors even when the visible portion starts inside a merge.
+    let intersects_axis = |indices: &[u32], start, end| {
+        indices.get(indices.partition_point(|index| *index < start))
+            .is_some_and(|index| *index <= end)
+    };
     for merge in &sh.merges {
-        let intersects=
-            row_indices.iter().any(|r|*r>=merge.start.row && *r<=merge.end.row) &&
-            col_indices.iter().any(|c|*c>=merge.start.col && *c<=merge.end.col);
-        if intersects {
-            let cell=inspect(merge.start);
-            cells.insert(merge.start.a1(),cell);
+        if intersects_axis(&row_indices, merge.start.row, merge.end.row)
+            && intersects_axis(&col_indices, merge.start.col, merge.end.col)
+        {
+            cells.entry(merge.start.a1())
+                .or_insert_with(|| inspect(merge.start, sh.style_id(merge.start)));
         }
     }
-    let selection=inspect(selected);
+    let selection = cells.get(&selected.a1()).cloned()
+        .unwrap_or_else(|| inspect(selected, sh.style_id(selected)));
     let mut used=sh.used_range().map(|r|[r.start.row,r.start.col,r.end.row,r.end.col]).unwrap_or([0,0,0,0]);
     for m in &sh.merges {
         used[0]=used[0].min(m.start.row);used[1]=used[1].min(m.start.col);

@@ -2,7 +2,7 @@
 
 An independent, experimental offline Android office app using Flutter/Dart and native Rust engines.
 
-**Current preview — alpha 0.68.0.**
+**Current preview — alpha 0.69.0.**
 
 [Download Android previews](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases)
 · [Contribute or fork this app](CONTRIBUTING.md)
@@ -20,7 +20,8 @@ Find searches displayed values or formulas across the current sheet or the workb
 including populated cells beyond the viewport. Match case and Match entire cell
 work with both displayed values and formula text.
 View / Manage sheets renames, moves, hides, shows and deletes worksheets with
-undo/redo. Cross-sheet references and scoped names follow the Rust engine commands;
+undo/redo. Copied ranges can also be pasted transposed with formatted cells and rebased formulas.
+Cross-sheet references and scoped names follow the Rust engine commands;
 hidden sheets stay out of tabs. The last visible sheet and protected structure are guarded.
 PDF searches document text, including OCR layers, and highlights the matching text area.
 PDF bookmarks are also searchable. PDF and PowerPoint can jump by page or slide number.
@@ -59,7 +60,7 @@ PowerPoint loads embedded images as they come into view and decodes smaller thum
 PowerPoint duplicates a slide with its notes and embedded objects. PDF rotates a
 page range in a single edit that can be undone or redone.
 Word supports bulleted and numbered body paragraphs, with markers preserved in DOCX.
-See the [0.68.0 release notes and limits](docs/release-0.68.0-alpha.1.md).
+See the [0.69.0 release notes and limits](docs/release-0.69.0-alpha.1.md).
 The workflow also runs the editors on an Android 16 emulator hosted by GitHub;
 future tagged publication requires that job to pass. See
 [Android CI coverage and evidence](docs/android-ci.md).
