@@ -10,7 +10,7 @@ operations do not establish that the entire UI works on another OS.
 | --- | --- | --- |
 | Native core | `openNativeCore`, `DocumentBackend` | Bundled Rust library, ABI 1; ordered Dart isolates |
 | Open/export | `DocumentFiles` | Existing Android/iOS file-dialog plugin, isolated in `lib/platform/document_files.dart` |
-| Storage | `ApplicationStorage` | Shared Dart files; Android supplies its private directory and reads legacy preferences |
+| Storage | `ApplicationStorage` | Shared Dart files; Android supplies its private directory |
 | PDF display/OCR | `PdfPageRenderer`, `PdfImageOcr` | Rust-only worker renderer; Rust/C API image OCR worker |
 | Spreadsheet clipboard | `SystemClipboard`, `GridClipboard` | Android identity-bearing clipboard; Flutter text-only fallback |
 | App updates | `AppUpdates`, `UpdateSource`, `UpdateInstaller` | Shared Dart policy/downloads/preferences; Android package verification and installer URI grants |
@@ -24,10 +24,9 @@ user folder or require another plugin.
 Android keeps the existing directory, filenames and reading-preference keys, so
 upgrades do not relocate recent files, drafts, appearance or language choices.
 All storage adapters save reading preferences as small JSON files using the same
-ordered Dart writer, including calls from separate adapter instances. Android
-reads the old PDF/Deck SharedPreferences only when no new preference file exists;
-new choices use Dart files and take precedence. The legacy preferences remain
-untouched for upgrades. Invalid modes and path-like format identifiers are rejected.
+ordered Dart writer, including calls from separate adapter instances. A missing
+file uses the editor's default reading mode. Invalid modes and path-like format
+identifiers are rejected.
 
 `NativePdfPageRenderer` passes a bounded 1440-pixel-wide page PNG to an injectable
 `PdfImageOcr` function. The shared Dart OCR service starts an owned worker; Rust

@@ -1,7 +1,7 @@
 //! Owned, bounded PDF raster sessions. Tokens are IDs, never caller pointers.
 //! Dart's existing worker serializes calls; the mutex also covers other FFI callers
 //! and does not assume that an isolate stays on one operating-system thread.
-use std::{collections::BTreeMap, sync::{Arc, Mutex, OnceLock}};
+use std::{collections::BTreeMap, io::Write, sync::{Arc, Mutex, OnceLock}};
 use pdfcraft_render::{PageRenderer, RenderConfig, RenderRequest, RequestKind, Tile, device_pixels};
 use serde_json::{Value, json};
 use super::{AcResult, MAX_INPUT_BYTES, decode, protect};
@@ -93,20 +93,29 @@ pub extern "C" fn ac_pdf_render(data: *const u8, len: usize, request: *const u8,
                 if pixels == 0 || pixels > 4_200_000 || rendered.width > 2880 || rendered.height > 2880 || rendered.rgba.len() != pixels*4 {
                     return Err("Invalid or oversized PDF raster".into());
                 }
-                let mut rgb = Vec::with_capacity(pixels*3);
-                for p in rendered.rgba.chunks_exact(4) {
-                    let white = 255-p[3];
-                    rgb.extend_from_slice(&[p[0].saturating_add(white),p[1].saturating_add(white),p[2].saturating_add(white)]);
-                }
                 let mut png = Vec::new();
-                {
-                    let mut encoder = png::Encoder::new(&mut png, rendered.width, rendered.height);
-                    encoder.set_color(png::ColorType::Rgb);
-                    encoder.set_depth(png::BitDepth::Eight);
-                    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-                    writer.write_image_data(&rgb).map_err(|e| e.to_string())?;
-                    writer.finish().map_err(|e| e.to_string())?;
+                let mut encoder = png::Encoder::new(&mut png, rendered.width, rendered.height);
+                encoder.set_color(png::ColorType::Rgb);
+                encoder.set_depth(png::BitDepth::Eight);
+                let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+                let mut stream = writer.stream_writer().map_err(|e| e.to_string())?;
+                // Composite only one row at a time to avoid a second full-page buffer.
+                let width = rendered.width as usize;
+                let mut rgb = Vec::with_capacity(width * 3);
+                for row in rendered.rgba.chunks_exact(width * 4) {
+                    rgb.clear();
+                    for pixel in row.chunks_exact(4) {
+                        let white = 255 - pixel[3];
+                        rgb.extend_from_slice(&[
+                            pixel[0].saturating_add(white),
+                            pixel[1].saturating_add(white),
+                            pixel[2].saturating_add(white),
+                        ]);
+                    }
+                    stream.write_all(&rgb).map_err(|e| e.to_string())?;
                 }
+                stream.finish().map_err(|e| e.to_string())?;
+                writer.finish().map_err(|e| e.to_string())?;
                 Ok(png)
             }
             _ => Err("Unknown PDF raster operation".into()),
@@ -138,6 +147,11 @@ mod tests {
         let png = std::thread::spawn(move || call(&[],json!({"op":"page","session":id,"page":0,"width":600})).unwrap()).join().unwrap();
         assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()),600);
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
+        let mut decoded = vec![0; decoder.output_buffer_size().unwrap()];
+        let frame = decoder.next_frame(&mut decoded).unwrap();
+        assert_eq!(frame.color_type, png::ColorType::Rgb);
+        assert!(decoded[..frame.buffer_size()].iter().all(|&channel| channel == 255));
         let tile = call(&[], json!({"op":"tile","session":id,"page":0,"width":6000,"tile":[1024,2048,320,480]})).unwrap();
         assert_eq!(u32::from_be_bytes(tile[16..20].try_into().unwrap()),320);
         assert_eq!(u32::from_be_bytes(tile[20..24].try_into().unwrap()),480);

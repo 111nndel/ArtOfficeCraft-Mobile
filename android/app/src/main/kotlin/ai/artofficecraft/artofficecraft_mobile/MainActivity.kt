@@ -14,7 +14,6 @@ import java.util.concurrent.Executors
 /** Android storage, clipboard, incoming URI grants and installer handoff only. */
 class MainActivity : FlutterActivity() {
     private val workspaceChannel = "artofficecraft/workspace"
-    private val readingChannel = "artofficecraft/reading"
     private val clipboardChannel = "artofficecraft/grid_clipboard"
     private val worker = Executors.newSingleThreadExecutor()
     private var incomingDocuments: IncomingDocuments? = null
@@ -34,19 +33,6 @@ class MainActivity : FlutterActivity() {
                         result.error("WORKSPACE_UNAVAILABLE", "Cannot open private workspace", null)
                     }
                 } else result.notImplemented()
-            }
-
-        MethodChannel(messenger, readingChannel)
-            .setMethodCallHandler { call, result ->
-                val format = call.argument<String>("format")
-                if (format != "pdf" && format != "deck") {
-                    result.error("BAD_FORMAT", "Unknown reading format", null)
-                    return@setMethodCallHandler
-                }
-                val preferences = getSharedPreferences("reading_modes", Context.MODE_PRIVATE)
-                // Read-only compatibility for preferences saved before Dart files.
-                if (call.method == "read") result.success(preferences.getString(format, null))
-                else result.notImplemented()
             }
 
         MethodChannel(messenger, clipboardChannel)
@@ -90,7 +76,7 @@ class MainActivity : FlutterActivity() {
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
-        for (name in listOf(workspaceChannel, readingChannel, clipboardChannel)) {
+        for (name in listOf(workspaceChannel, clipboardChannel)) {
             MethodChannel(messenger, name).setMethodCallHandler(null)
         }
         incomingDocuments?.close()

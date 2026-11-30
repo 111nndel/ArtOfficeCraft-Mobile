@@ -3,23 +3,29 @@ import 'package:flutter/services.dart';
 
 import '../l10n/app_strings.dart';
 
-class PdfRotationPanel extends StatefulWidget {
-  const PdfRotationPanel({
+typedef PdfPageRangeAction = ({
+  String label,
+  IconData icon,
+  void Function(int first, int last)? onPressed,
+});
+
+class PdfPageRangePanel extends StatefulWidget {
+  const PdfPageRangePanel({
     super.key,
     required this.current,
     required this.count,
-    required this.onRotate,
+    required this.actions,
   });
 
   final int current;
   final int count;
-  final void Function(int first, int last, bool clockwise)? onRotate;
+  final List<PdfPageRangeAction> actions;
 
   @override
-  State<PdfRotationPanel> createState() => _PdfRotationPanelState();
+  State<PdfPageRangePanel> createState() => _PdfPageRangePanelState();
 }
 
-class _PdfRotationPanelState extends State<PdfRotationPanel> {
+class _PdfPageRangePanelState extends State<PdfPageRangePanel> {
   final form = GlobalKey<FormState>();
   late final first = TextEditingController(text: '${widget.current + 1}');
   late final last = TextEditingController(text: '${widget.current + 1}');
@@ -31,21 +37,17 @@ class _PdfRotationPanelState extends State<PdfRotationPanel> {
     super.dispose();
   }
 
-  void rotate(bool clockwise) {
+  void apply(void Function(int first, int last) onPressed) {
     if (!form.currentState!.validate()) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    widget.onRotate?.call(
-      int.parse(first.text) - 1,
-      int.parse(last.text) - 1,
-      clockwise,
-    );
+    onPressed(int.parse(first.text) - 1, int.parse(last.text) - 1);
   }
 
   Widget pageField(TextEditingController controller, String label, Key key) =>
       TextFormField(
         key: key,
         controller: controller,
-        enabled: widget.onRotate != null,
+        enabled: widget.actions.any((action) => action.onPressed != null),
         keyboardType: TextInputType.number,
         inputFormatters: [
           FilteringTextInputFormatter.digitsOnly,
@@ -72,6 +74,16 @@ class _PdfRotationPanelState extends State<PdfRotationPanel> {
         },
       );
 
+  Widget button(PdfPageRangeAction action, {required bool primary}) {
+    final callback = action.onPressed;
+    final onPressed = callback == null ? null : () => apply(callback);
+    final icon = Icon(action.icon);
+    final label = UiText(action.label);
+    return primary
+        ? FilledButton.icon(onPressed: onPressed, icon: icon, label: label)
+        : OutlinedButton.icon(onPressed: onPressed, icon: icon, label: label);
+  }
+
   @override
   Widget build(BuildContext context) => Form(
     key: form,
@@ -81,29 +93,24 @@ class _PdfRotationPanelState extends State<PdfRotationPanel> {
         pageField(
           first,
           'Первая страница диапазона',
-          const Key('pdf-rotation-first'),
+          const Key('pdf-range-first'),
         ),
         const SizedBox(height: 8),
         pageField(
           last,
           'Последняя страница диапазона',
-          const Key('pdf-rotation-last'),
+          const Key('pdf-range-last'),
         ),
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
-            OutlinedButton.icon(
-              onPressed: widget.onRotate == null ? null : () => rotate(false),
-              icon: const Icon(Icons.rotate_left),
-              label: const UiText('Повернуть влево'),
-            ),
-            FilledButton.icon(
-              onPressed: widget.onRotate == null ? null : () => rotate(true),
-              icon: const Icon(Icons.rotate_right),
-              label: const UiText('Повернуть вправо'),
-            ),
+            for (var i = 0; i < widget.actions.length; i++)
+              button(
+                widget.actions[i],
+                primary: i == widget.actions.length - 1,
+              ),
           ],
         ),
       ],

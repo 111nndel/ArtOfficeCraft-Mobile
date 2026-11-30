@@ -10,11 +10,10 @@ abstract interface class ApplicationStorage {
   Future<void> writeReadingMode(String format, String mode);
 }
 
-/// Android supplies its private directory and reads pre-file reading preferences.
+/// Android supplies the private workspace directory.
 final class AndroidApplicationStorage with _ReadingModeFiles {
   const AndroidApplicationStorage();
   static const _workspace = MethodChannel('artofficecraft/workspace');
-  static const _reading = MethodChannel('artofficecraft/reading');
 
   @override
   Future<Directory> workspaceDirectory() async {
@@ -24,12 +23,6 @@ final class AndroidApplicationStorage with _ReadingModeFiles {
     }
     return Directory(path).create(recursive: true);
   }
-
-  @override
-  Future<String?> _legacyReadingMode(String format) =>
-      format == 'pdf' || format == 'deck'
-      ? _reading.invokeMethod<String>('read', {'format': format})
-      : Future.value(null);
 }
 
 /// Reusable on native desktop/iOS once the platform bootstrap supplies its
@@ -47,8 +40,6 @@ final class DirectoryApplicationStorage with _ReadingModeFiles {
 mixin _ReadingModeFiles implements ApplicationStorage {
   static Future<void> _writes = Future.value();
 
-  Future<String?> _legacyReadingMode(String format) async => null;
-
   Future<File> _readingFile(String format) async {
     if (!RegExp(r'^[a-z]{1,16}$').hasMatch(format)) {
       throw ArgumentError.value(format, 'format');
@@ -61,7 +52,7 @@ mixin _ReadingModeFiles implements ApplicationStorage {
   Future<String?> readReadingMode(String format) async {
     await _writes;
     final file = await _readingFile(format);
-    if (!await file.exists()) return _legacyReadingMode(format);
+    if (!await file.exists()) return null;
     if (await file.length() > 1024) return null;
     final data = jsonDecode(await file.readAsString());
     return data is Map && data['mode'] is String

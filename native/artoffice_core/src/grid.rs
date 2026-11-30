@@ -251,7 +251,7 @@ pub extern "C" fn ac_xlsx_set_cell(data:*const u8,n:usize, request:*const u8,req
         if action == "filter_range" {
             return super::grid_filter::edit(wb, idx, &req);
         }
-        if matches!(action, "sheet_structure" | "add_sheet") {
+        if action == "sheet_structure" {
             return super::grid_sheets::edit(wb, idx, address, &req);
         }
         if !matches!(action,"value"|"format"|"rowHeight"|"columnWidth"|"autosum"|"recalculate"|"format_range"|"clear_range"|"paste_text") {return Err("Unknown cell action".into())}
@@ -741,7 +741,7 @@ mod formatting_tests {
         // Use a cross-sheet formula to ensure adding a tab does not rewrite it.
         put(&mut wb,0,"Z500","=SUM(A1:A2)").unwrap();
         let initial=write(&wb).unwrap();
-        let added=edit(&initial,json!({"action":"add_sheet","sheet":0,"address":"A1","name":"Расчёт 2026"}));
+        let added=edit(&initial,json!({"action":"sheet_structure","operation":"add","sheet":0,"address":"A1","name":"Расчёт 2026"}));
         let reopened=workbook(&added).unwrap();
         assert_eq!(reopened.sheets.len(),wb.sheets.len()+1);
         assert_eq!(reopened.sheets.last().unwrap().name,"Расчёт 2026");
@@ -750,13 +750,13 @@ mod formatting_tests {
         assert_eq!(reopened.sheet(0).unwrap().input_text(CellRef::new(0,0)),before.input_text(CellRef::new(0,0)));
         assert_eq!(reopened.sheet(0).unwrap().merges,before.merges);
         for name in ["bad/name","History","'quote", ""] {
-            let request=json!({"action":"add_sheet","sheet":0,"address":"A1","name":name}).to_string();
+            let request=json!({"action":"sheet_structure","operation":"add","sheet":0,"address":"A1","name":name}).to_string();
             let result=ac_xlsx_set_cell(initial.as_ptr(),initial.len(),request.as_ptr(),request.len());
             assert_ne!(result.status,0);super::super::ac_result_free(result);
         }
         let mut protected=wb.clone();protected.protected_structure=true;
         let protected=write(&protected).unwrap();
-        let request=json!({"action":"add_sheet","sheet":0,"address":"A1"}).to_string();
+        let request=json!({"action":"sheet_structure","operation":"add","sheet":0,"address":"A1"}).to_string();
         let result=ac_xlsx_set_cell(protected.as_ptr(),protected.len(),request.as_ptr(),request.len());
         assert_ne!(result.status,0);super::super::ac_result_free(result);
     }

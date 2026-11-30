@@ -89,36 +89,25 @@ void main() {
     expect(root.listSync().whereType<File>(), hasLength(2));
   });
   test(
-    'Android legacy modes survive; new files win across storage instances',
+    'Android and portable adapters share the same reading preferences',
     () async {
       final root = await Directory.systemTemp.createTemp(
-        'aoc-reading-upgrade-',
+        'aoc-reading-adapters-',
       );
       addTearDown(() => root.delete(recursive: true));
       const workspace = MethodChannel('artofficecraft/workspace');
-      const reading = MethodChannel('artofficecraft/reading');
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      final legacy = {'pdf': 'continuous', 'deck': 'vertical'};
-      var reads = 0;
       messenger.setMockMethodCallHandler(workspace, (call) async {
         expect(call.method, 'directory');
         return root.path;
       });
-      messenger.setMockMethodCallHandler(reading, (call) async {
-        expect(call.method, 'read');
-        reads++;
-        return legacy[(call.arguments as Map)['format']];
-      });
-      addTearDown(() {
-        messenger.setMockMethodCallHandler(workspace, null);
-        messenger.setMockMethodCallHandler(reading, null);
-      });
+      addTearDown(() => messenger.setMockMethodCallHandler(workspace, null));
       final first = AndroidApplicationStorage();
       final second = AndroidApplicationStorage();
       final portable = DirectoryApplicationStorage(root);
-      expect(await first.readReadingMode('pdf'), 'continuous');
-      expect(await second.readReadingMode('deck'), 'vertical');
+      expect(await first.readReadingMode('pdf'), isNull);
+      expect(await second.readReadingMode('deck'), isNull);
       expect(root.listSync(), isEmpty);
       await Future.wait([
         first.writeReadingMode('pdf', 'horizontal'),
@@ -134,14 +123,8 @@ void main() {
         jsonDecode(await File('${root.path}/reading-deck.json').readAsString()),
         {'mode': 'horizontal'},
       );
-      expect(reads, 2);
-      expect(legacy, {'pdf': 'continuous', 'deck': 'vertical'});
       await File('${root.path}/reading-pdf.json').writeAsString('{broken');
       await expectLater(reopened.readReadingMode('pdf'), throwsFormatException);
-      expect(
-        reads,
-        2,
-      ); // A damaged new file cannot revive an obsolete preference.
     },
   );
 
@@ -168,7 +151,7 @@ void main() {
       expect(await first.readReadingMode('pdf'), 'horizontal');
       await obstruction.delete();
       await second.writeReadingMode('pdf', 'continuous');
-      expect(await first.readReadingMode('pdf'), 'continuous');
+      expect(await first.readReadingMode('pdf'), isNull);
     },
   );
 }

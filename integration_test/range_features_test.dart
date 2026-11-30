@@ -231,7 +231,7 @@ void main() {
       'name':'Source','value':'12',
     });
     original = await backend.edit(original, {
-      'action':'add_sheet','sheet':0,'address':'A1','name':'Summary',
+      'action':'sheet_structure','operation':'add','sheet':0,'address':'A1','name':'Summary',
     });
     original = await backend.edit(original, {
       'sheet':1,'address':'A1','value':'=Source!A1*2',
@@ -499,7 +499,7 @@ void main() {
       final firstName = ((await backend.inspect(original))['sheets'] as List)
           .first['name'] as String;
       original = await backend.edit(original, {
-        'action': 'add_sheet', 'sheet': 0, 'address': 'A1', 'name': 'Другой лист',
+        'action': 'sheet_structure', 'operation': 'add', 'sheet': 0, 'address': 'A1', 'name': 'Другой лист',
       });
       original = await backend.edit(original, {
         'sheet': 1, 'address': 'B2', 'value': 'Чай',
@@ -835,7 +835,7 @@ void main() {
         });
       }
       original = await backend.edit(original, {
-        'action': 'add_sheet',
+        'action': 'sheet_structure', 'operation': 'add',
         'sheet': 0,
         'address': 'A1',
         'name': 'Summary',

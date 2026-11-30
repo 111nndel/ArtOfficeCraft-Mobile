@@ -10,9 +10,7 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, req: &Json) ->
     let active = CellRef::parse(address).ok_or("Invalid A1 reference")?;
     wb.sheet(sheet).ok_or("Sheet index out of bounds")?;
     if wb.protected_structure { return Err("Workbook structure is protected".into()); }
-    let legacy = req["action"] == "add_sheet";
-    let op = if legacy { "add" } else { req["operation"].as_str().ok_or("Missing sheet operation")? };
-    if legacy && req.get("value").is_some() { return Err("Add sheet does not accept a cell value".into()); }
+    let op = req["operation"].as_str().ok_or("Missing sheet operation")?;
     let index = |key: &str| req[key].as_u64().and_then(|v| usize::try_from(v).ok())
         .filter(|&i| i < wb.sheets.len()).ok_or_else(|| format!("Invalid sheet {key}"));
     let mut params = json!({"sheet":sheet});

@@ -19,8 +19,8 @@
     },
     "pdfcraft": {
       "repo": "https://github.com/storytold/pdfcraft.git",
-      "tag": "v0.22.0",
-      "commit": "ac140f809d554981a5276d748e6193fcf4d4bdfa"
+      "tag": "v0.23.0",
+      "commit": "1a9af03b0756077909455741bfb8534655007cce"
     }
   }
 }
