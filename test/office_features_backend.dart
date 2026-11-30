@@ -63,9 +63,8 @@ class FeaturesBackend implements DocumentBackend {
         data['paragraphs'] = (data['blocks'] as List)
             .map((b) => b['text'])
             .toList();
-      case 'add_sheet':
       case 'sheet_structure':
-        if (request['action'] == 'sheet_structure' && request['operation'] != 'add') {
+        if (request['operation'] != 'add') {
           throw UnsupportedError('Sheet actions use real-engine integration tests');
         }
         if (request['value'] != null) {

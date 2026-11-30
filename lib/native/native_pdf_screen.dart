@@ -9,7 +9,7 @@ import '../ui/pdf_viewport.dart';
 import '../ui/page_reading.dart';
 import 'pdf_ocr_panel.dart';
 import 'pdf_outline_panel.dart';
-import 'pdf_rotation_panel.dart';
+import 'pdf_page_range_panel.dart';
 import 'pdf_text_panel.dart';
 import '../workspace/draft_store.dart';
 import '../ui/office_tool_sections.dart';
@@ -372,6 +372,8 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           'На этой странице уже есть текстовый слой.',
         FormatException(message: 'This PDF restricts page organization') =>
           'В этом PDF запрещено менять страницы.',
+        FormatException(message: 'This PDF restricts page extraction') =>
+          'В этом PDF запрещено извлекать страницы.',
         _ => 'PDFCraft: $e',
       });
     } finally {
@@ -530,6 +532,27 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     await rememberCurrent();
     tip('Копия PDF сохранена. Подписи могут стать недействительными.');
   });
+  Future<void> exportPages(int first, int last) => execute(() async {
+    final current = contents;
+    if (current == null) return;
+    final bytes = await engine!.edit(current, {
+      'action': 'extract_pages',
+      'page': first,
+      'through': last,
+    });
+    if (!mounted) return;
+    final stem = filename.replaceFirst(
+      RegExp(r'\.pdf$', caseSensitive: false),
+      '',
+    );
+    final path = await widget.files.save(
+      kind: EditorKind.pdf,
+      bytes: bytes,
+      name: '$stem-${first + 1}-${last + 1}.pdf',
+    );
+    if (path != null) tip('Диапазон страниц сохранён');
+  });
+
   Future<void> edit(
     String action, {
     int? to,
@@ -1098,19 +1121,51 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
               EditorTool(
                 'Повернуть диапазон',
                 Icons.rotate_90_degrees_cw_outlined,
-                builder: (_) => PdfRotationPanel(
+                builder: (_) => PdfPageRangePanel(
                   key: ValueKey((pages.length, selected)),
                   current: selected,
                   count: pages.length,
-                  onRotate: busy
-                      ? null
-                      : (first, last, clockwise) => edit(
-                          clockwise ? 'rotate_cw' : 'rotate_ccw',
-                          rotation: (first: first, last: last),
-                        ),
+                  actions: [
+                    (
+                      label: 'Повернуть влево',
+                      icon: Icons.rotate_left,
+                      onPressed: busy
+                          ? null
+                          : (first, last) => edit(
+                              'rotate_ccw',
+                              rotation: (first: first, last: last),
+                            ),
+                    ),
+                    (
+                      label: 'Повернуть вправо',
+                      icon: Icons.rotate_right,
+                      onPressed: busy
+                          ? null
+                          : (first, last) => edit(
+                              'rotate_cw',
+                              rotation: (first: first, last: last),
+                            ),
+                    ),
+                  ],
                 ),
               ),
           ],
+        ),
+        'Сохранить диапазон страниц': EditorTool(
+          'Сохранить диапазон страниц',
+          Icons.file_copy_outlined,
+          builder: (_) => PdfPageRangePanel(
+            key: ValueKey((_session, pages.length, selected)),
+            current: selected,
+            count: pages.length,
+            actions: [
+              (
+                label: 'Сохранить отдельный PDF',
+                icon: Icons.save_alt,
+                onPressed: busy ? null : exportPages,
+              ),
+            ],
+          ),
         ),
         'Дублировать': EditorTool(
           'Дублировать',

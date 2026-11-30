@@ -220,7 +220,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<Uint8List> save(WidgetTester tester, String label) async {
+  Future<Uint8List> save(
+    WidgetTester tester,
+    String label, {
+    bool fromFileMenu = true,
+  }) async {
     Uint8List? output;
     const channel = MethodChannel('flutter_file_dialog');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -231,10 +235,14 @@ void main() {
           return '/test/Office-feature-copy';
         });
     try {
-      await collapse(tester);
-      await tester.tap(find.byTooltip('Меню файла'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(label));
+      if (fromFileMenu) {
+        await collapse(tester);
+        await tester.tap(find.byTooltip('Меню файла'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+      } else {
+        await press(tester, label);
+      }
       await until(tester, () => output != null, 'exported document');
       await tester.pumpAndSettle();
       return output!;
@@ -564,12 +572,9 @@ void main() {
   );
 
   testWidgets(
-    'Android legacy reading preferences survive and new Dart files take precedence',
+    'Android PDF and presentation reading modes persist in Dart storage',
     (tester) async {
-      // tools/ci/run_android_checks.py seeds these old-format XML preferences.
       final storage = AndroidApplicationStorage();
-      expect(await storage.readReadingMode('pdf'), 'continuous');
-      expect(await storage.readReadingMode('deck'), 'vertical');
       await Future.wait([
         storage.writeReadingMode('pdf', 'vertical'),
         AndroidApplicationStorage().writeReadingMode('deck', 'horizontal'),
@@ -582,16 +587,6 @@ void main() {
         jsonDecode(await File('${root.path}/reading-pdf.json').readAsString()),
         {'mode': 'vertical'},
       );
-      const legacy = MethodChannel('artofficecraft/reading');
-      expect(
-        await legacy.invokeMethod<String>('read', {'format': 'pdf'}),
-        'continuous',
-      );
-      expect(
-        await legacy.invokeMethod<String>('read', {'format': 'deck'}),
-        'vertical',
-      );
-      await storage.writeReadingMode('pdf', 'horizontal');
     },
   );
 
@@ -1404,7 +1399,7 @@ void main() {
   );
 
   testWidgets(
-    'PDF native rotation fits landscape, arbitrary reorder and undo survive export',
+    'PDF rotation, reorder, undo and page-range export preserve page geometry',
     (tester) async {
       final backend = NativeDocumentBackend(NativeDocumentKind.pdf);
       addTearDown(backend.close);
@@ -1451,8 +1446,8 @@ void main() {
       await history(tester, false);
       await capture(tester, 'pdf-page-order-022');
       await tool(tester, 'Страницы', 'Повернуть', child: 2);
-      await tester.enterText(find.byKey(const Key('pdf-rotation-first')), '1');
-      await tester.enterText(find.byKey(const Key('pdf-rotation-last')), '2');
+      await tester.enterText(find.byKey(const Key('pdf-range-first')), '1');
+      await tester.enterText(find.byKey(const Key('pdf-range-last')), '2');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Повернуть влево'));
@@ -1468,6 +1463,27 @@ void main() {
           (await backend.inspect(await save(tester, 'Сохранить PDF')))['pages']
               as List;
       expect(restored.map((page) => page['rotation']), [0, 0, 90]);
+
+      await tool(tester, 'Страницы', 'Сохранить диапазон страниц');
+      await tester.enterText(find.byKey(const Key('pdf-range-first')), '2');
+      await tester.enterText(find.byKey(const Key('pdf-range-last')), '3');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      final extracted = await save(
+        tester,
+        'Сохранить отдельный PDF',
+        fromFileMenu: false,
+      );
+      final extractedPages = (await backend.inspect(extracted))['pages'] as List;
+      expect(extractedPages.map((page) => page['rotation']), [0, 90]);
+      final unchanged = await backend.inspect(
+        await save(tester, 'Сохранить PDF'),
+      );
+      expect((unchanged['pages'] as List).map((page) => page['rotation']), [
+        0,
+        0,
+        90,
+      ]);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

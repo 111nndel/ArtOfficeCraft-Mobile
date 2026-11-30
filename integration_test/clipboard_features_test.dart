@@ -255,7 +255,7 @@ void main() {
       await copy(tester, 'A1:B1');
       var target = await b.create();
       target = await b.edit(target, {
-        'action': 'add_sheet',
+        'action': 'sheet_structure', 'operation': 'add',
         'sheet': 0,
         'address': 'A1',
         'name': 'Target',

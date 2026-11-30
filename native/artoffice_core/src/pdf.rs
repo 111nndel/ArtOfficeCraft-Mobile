@@ -353,6 +353,19 @@ pub extern "C" fn ac_pdf_inspect(data:*const u8,n:usize)->AcResult{
         })).map_err(|e|e.to_string())
     })
 }
+fn page_range(request: &J, first: usize, count: usize) -> Result<std::ops::RangeInclusive<usize>, String> {
+    let last = match request.get("through") {
+        None => first,
+        Some(value) => value.as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or("Invalid last page")?,
+    };
+    if last < first || last >= count {
+        return Err("PDF page range out of bounds".into());
+    }
+    Ok(first..=last)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize)->AcResult{
     protect(||{
@@ -408,21 +421,22 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                 };
                 add_annotation(&mut doc, &note, &Meta::default()).map_err(|err| err.to_string())?;
             },
+            "extract_pages" => {
+                if doc.permissions().is_some_and(|p| !p.extract_pages()) {
+                    return Err("This PDF restricts page extraction".into());
+                }
+                let range = page_range(&j, index, all.len())?.collect::<Vec<_>>();
+                let output = pdfcraft_organize::extract_pages(&doc, &range)
+                    .map_err(|error| error.to_string())?;
+                return save(&output);
+            },
             "rotate_cw"|"rotate_ccw"=>{
                 if doc.permissions().is_some_and(|p| !p.modify() && !p.assemble()) {
                     return Err("This PDF restricts page organization".into());
                 }
-                let last = match j.get("through") {
-                    None => index,
-                    Some(value) => value.as_u64()
-                        .and_then(|n| usize::try_from(n).ok())
-                        .ok_or("Invalid last page")?,
-                };
-                let selected = all.get(index..=last)
-                    .filter(|range| !range.is_empty())
-                    .ok_or("PDF page range out of bounds")?;
+                let range = page_range(&j, index, all.len())?;
                 let offset = if action == "rotate_cw" { 90 } else { -90 };
-                for page in selected {
+                for page in &all[range] {
                     let rotation = (page.rotation(&doc).rem_euclid(360) + offset).rem_euclid(360);
                     doc.update_dict(page.obj, |dict| {
                         dict.set(b"Rotate".to_vec(), Object::Int(rotation))
@@ -489,6 +503,26 @@ mod tests{
         let s=json!({"action":action,"page":page}).to_string();
         result(ac_pdf_edit(input.as_ptr(),input.len(),s.as_ptr(),s.len())).unwrap()
     }
+    #[test]
+    fn extracts_inclusive_page_range_as_a_separate_document() {
+        let source = result(ac_pdf_create(std::ptr::null(), 0)).unwrap();
+        let source = edit(&source, "insert_blank", 0);
+        let source = edit(&source, "insert_blank", 1);
+        let source = edit(&source, "rotate_cw", 1);
+        let extract = |first, last| {
+            let request = json!({"action": "extract_pages", "page": first, "through": last}).to_string();
+            result(ac_pdf_edit(source.as_ptr(), source.len(), request.as_ptr(), request.len()))
+        };
+        assert!(extract(1, 3).is_err());
+        assert!(extract(2, 1).is_err());
+        let extracted = parse(&extract(1, 2).unwrap()).unwrap();
+        let result_pages = pages(&extracted);
+        assert_eq!(result_pages.len(), 2);
+        assert_eq!(result_pages[0].rotation(&extracted), 90);
+        assert_eq!(result_pages[1].rotation(&extracted), 0);
+        assert_eq!(pages(&parse(&source).unwrap()).len(), 3);
+    }
+
     #[test]
     fn ocr_layer_reopens_as_invisible_unicode_and_refuses_duplicate_text() {
         let source = result(ac_pdf_create(std::ptr::null(), 0)).unwrap();

@@ -25,12 +25,14 @@
 4. Собираем Rust под Android ARM64 через NDK, затем Flutter APK; тестируем DOCX/XLSX/PPTX/PDF, сохранение и повторное открытие.
 5. Подписываем новый APK и распространяем обновление целиком.
 
-**Сейчас Rust-движки ещё НЕ интегрированы в Android-приложение.** Подготовка загрузчика исходников не обеспечивает работу офисных функций сама по себе. Не будем загружать и запускать скачанные `.so` непосредственно в установленном приложении; для Google Play запрещено скачивать исполняемый код извне магазина: https://support.google.com/googleplay/android-developer/answer/16559646 .
-
-Офисные операции внутри готового Android-приложения будут работать без интернета. GitHub нужен только машине сборки для проверки и получения исходников.
+Все четыре движка встроены в Android-приложение. Офисные операции работают
+без интернета. GitHub нужен машине сборки для проверки и получения исходников.
+Новые версии движков распространяются в составе подписанного APK.
 
 ## Автоматизация
 
-GitHub Actions workflow is not published in this initial commit because the connected GitHub CLI has no workflow write permission. Weekly hosted checks can be enabled later with a separately reviewed permission grant. Local source checking and staging remain available.
+Ветка `engine-refresh/**` запускает сверку закреплённых исходников, Rust-тесты и
+сбор отчёта о лицензиях. Основной процесс CI также собирает APK и проверяет
+редакторы на Android. Проверка новых тегов доступна через `check-rust-engines.ps1`.
 
 ArtCraft и Craft Launcher в этот механизм не входят: ArtCraft имеет другую цель и ограничения лицензии.
