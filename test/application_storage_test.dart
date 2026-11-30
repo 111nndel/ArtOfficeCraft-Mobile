@@ -151,7 +151,7 @@ void main() {
       expect(await first.readReadingMode('pdf'), 'horizontal');
       await obstruction.delete();
       await second.writeReadingMode('pdf', 'continuous');
-      expect(await first.readReadingMode('pdf'), isNull);
+      expect(await first.readReadingMode('pdf'), 'continuous');
     },
   );
 }
