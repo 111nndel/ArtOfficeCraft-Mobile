@@ -1489,6 +1489,57 @@ void main() {
     },
   );
 
+  testWidgets('PDF merge saves both files in order and leaves the editor open', (
+    tester,
+  ) async {
+    final backend = NativeDocumentBackend(NativeDocumentKind.pdf);
+    addTearDown(backend.close);
+    final first = await backend.create();
+    final second = await backend.edit(first, {'action': 'rotate_cw', 'page': 0});
+    final temporary = await Directory.systemTemp.createTemp('aoc-pdf-merge-');
+    addTearDown(() => temporary.delete(recursive: true));
+    final file = await File('${temporary.path}/Second.pdf').writeAsBytes(second);
+    await present(
+      tester,
+      NativePdfScreen(
+        backend: backend,
+        launch: EditorLaunch(bytes: first, name: 'First.pdf'),
+      ),
+    );
+    const channel = MethodChannel('flutter_file_dialog');
+    final messenger = TestDefaultBinaryMessengerBinding
+        .instance.defaultBinaryMessenger;
+    Uint8List? output;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'pickFile') return file.path;
+      output = Uint8List.fromList((call.arguments as Map)['data'] as Uint8List);
+      return '/test/First-merged.pdf';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final panelState = tester.state<EditorToolPanelState>(
+      find.byType(EditorToolPanel),
+    );
+    final pagesIndex = panel(tester).sections.indexWhere(
+      (section) => section.label == 'Страницы',
+    );
+    panelState.openTool(pagesIndex, []);
+    await tester.pumpAndSettle();
+    await press(tester, 'Объединить PDF');
+    await until(tester, () => output != null, 'merged PDF export');
+    await tester.pumpAndSettle();
+    final combined = await backend.inspect(output!);
+    expect((combined['pages'] as List).map((p) => p['rotation']), [0, 90]);
+    expect((combined['bookmarks'] as List).map((mark) => mark['title']), [
+      'First',
+      'Second',
+    ]);
+    expect(panel(tester).undo, isNull);
+    expect(await save(tester, 'Сохранить PDF'), first);
+    expect(await file.readAsBytes(), second);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'Android PDF swipes on both axes, scrolls a lazy strip, and remembers its mode',
     (tester) async {

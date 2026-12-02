@@ -16,7 +16,7 @@ x86_64 image with the Pixel 7 hardware profile and KVM acceleration.
 | Suite | Current scenarios | Coverage |
 | --- | ---: | --- |
 | native_editors | 9 | Four real engines, in-page editing/export, recovery, English UI, worker/media lifetime, distant cells, imported layout, resizing, formulas and zoom |
-| office_features | 18 | Android PDF and presentation reading mode persistence, Word replacement, active/new sheets, PPTX order and touch object editing, PDF rotation, range export, notes, text editing and insertion, offline Russian and English OCR from a raster-only PDF, searchable export, identical rendered images, duplicate-layer rejection and undo/redo, text search and highlighted jumps in both page layouts, reading modes and direct navigation |
+| office_features | 21 | Android PDF and presentation reading mode persistence, Word replacement, active/new sheets, PPTX order and touch object editing, PDF rotation, range export, merge, notes, text editing and insertion, offline Russian and English OCR from a raster-only PDF, searchable export, identical rendered images, duplicate-layer rejection and undo/redo, text search and highlighted jumps in both page layouts, reading modes and direct navigation |
 | range_features | 8 | Cell search with distant matches, formulas, sheet switching and pending input, touch range selection/format/clear, sort direction and header, worksheet filtering by value and blanks, whole rows and columns, cross-sheet formulas, undo/redo, Word color/indent/spacing, export and reopen |
 | clipboard_features | 6 | Real Android clipboard identity, cross-workbook/sheet style and formula paste, transpose, special modes, external Unicode TSV, export and undo |
 

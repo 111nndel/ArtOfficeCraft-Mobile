@@ -563,6 +563,15 @@ const english = <String, String>{
   "Сохранить отдельный PDF": "Save as a separate PDF",
   "Диапазон страниц сохранён": "Page range saved",
   "В этом PDF запрещено извлекать страницы.": "This PDF does not allow page extraction.",
+  "Объединённый PDF сохранён": "Merged PDF saved",
+  "Общий размер двух PDF превышает 64 МиБ.":
+      "The two PDFs exceed the combined 64 MiB limit.",
+  "Один из PDF запрещает извлечение страниц.":
+      "One of the PDFs does not allow page extraction.",
+  "Объединённый документ превышает 10 000 страниц.":
+      "The merged PDF exceeds 10,000 pages.",
+  "PDF изменился во время чтения. Попробуйте открыть его снова.":
+      "The PDF changed while it was being read. Open it again.",
   "Объединить PDF": "Merge PDFs",
   "Изменить": "Edit",
   "Текст PDF": "PDF text",

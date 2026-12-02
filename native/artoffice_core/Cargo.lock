@@ -394,7 +394,7 @@ dependencies = [
 [[package]]
 name = "craft-fonts-build"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844#0a6e42b80bfd586aee6ee1144aa98cf1ea37a844"
+source = "git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e#9888a585552d872ec94734daf064f96a0a25c41e"
 
 [[package]]
 name = "craft-gridcraft-format"
@@ -513,12 +513,20 @@ dependencies = [
 [[package]]
 name = "craft-pdf"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844#0a6e42b80bfd586aee6ee1144aa98cf1ea37a844"
+source = "git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21#8fa4db64a9bb943520259ea95331a303ba788f21"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "craft-pdf"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e#9888a585552d872ec94734daf064f96a0a25c41e"
 dependencies = [
  "aes",
  "bytemuck",
  "chrono",
- "craft-stream-codecs 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844)",
+ "craft-stream-codecs 0.1.0 (git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e)",
  "flate2",
  "hayro",
  "hayro-interpret",
@@ -531,14 +539,6 @@ dependencies = [
  "thiserror 2.0.21",
  "wasm-bindgen",
  "zeroize",
-]
-
-[[package]]
-name = "craft-pdf"
-version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21#8fa4db64a9bb943520259ea95331a303ba788f21"
-dependencies = [
- "serde",
 ]
 
 [[package]]
@@ -564,22 +564,22 @@ source = "git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259e
 [[package]]
 name = "craft-stream-codecs"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844#0a6e42b80bfd586aee6ee1144aa98cf1ea37a844"
+source = "git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21#8fa4db64a9bb943520259ea95331a303ba788f21"
 dependencies = [
  "fax",
  "hayro-ccitt",
- "hayro-jbig2 0.3.0 (git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844)",
+ "hayro-jbig2 0.3.0 (git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21)",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "craft-stream-codecs"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21#8fa4db64a9bb943520259ea95331a303ba788f21"
+source = "git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e#9888a585552d872ec94734daf064f96a0a25c41e"
 dependencies = [
  "fax",
  "hayro-ccitt",
- "hayro-jbig2 0.3.0 (git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21)",
+ "hayro-jbig2 0.3.0 (git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e)",
  "thiserror 2.0.21",
 ]
 
@@ -1187,7 +1187,7 @@ dependencies = [
 [[package]]
 name = "hayro"
 version = "0.7.1"
-source = "git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844#0a6e42b80bfd586aee6ee1144aa98cf1ea37a844"
+source = "git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e#9888a585552d872ec94734daf064f96a0a25c41e"
 dependencies = [
  "bytemuck",
  "hayro-interpret",
@@ -1207,7 +1207,7 @@ checksum = "9f4d0e94ddd48749f06bbe4e5389fb9799a0c45bcaf00495042076ef05e3241a"
 [[package]]
 name = "hayro-cmap"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844#0a6e42b80bfd586aee6ee1144aa98cf1ea37a844"
+source = "git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e#9888a585552d872ec94734daf064f96a0a25c41e"
 dependencies = [
  "brotli",
  "hayro-postscript",
@@ -1216,7 +1216,7 @@ dependencies = [
 [[package]]
 name = "hayro-interpret"
 version = "0.7.0"
-source = "git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844#0a6e42b80bfd586aee6ee1144aa98cf1ea37a844"
+source = "git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e#9888a585552d872ec94734daf064f96a0a25c41e"
 dependencies = [
  "bitflags",
  "hayro-cmap",
@@ -1234,17 +1234,17 @@ dependencies = [
 [[package]]
 name = "hayro-jbig2"
 version = "0.3.0"
-source = "git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844#0a6e42b80bfd586aee6ee1144aa98cf1ea37a844"
+source = "git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21#8fa4db64a9bb943520259ea95331a303ba788f21"
 dependencies = [
- "fearless_simd",
  "hayro-ccitt",
 ]
 
 [[package]]
 name = "hayro-jbig2"
 version = "0.3.0"
-source = "git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21#8fa4db64a9bb943520259ea95331a303ba788f21"
+source = "git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e#9888a585552d872ec94734daf064f96a0a25c41e"
 dependencies = [
+ "fearless_simd",
  "hayro-ccitt",
 ]
 
@@ -1260,16 +1260,16 @@ dependencies = [
 [[package]]
 name = "hayro-postscript"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844#0a6e42b80bfd586aee6ee1144aa98cf1ea37a844"
+source = "git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e#9888a585552d872ec94734daf064f96a0a25c41e"
 
 [[package]]
 name = "hayro-syntax"
 version = "0.7.2"
-source = "git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844#0a6e42b80bfd586aee6ee1144aa98cf1ea37a844"
+source = "git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e#9888a585552d872ec94734daf064f96a0a25c41e"
 dependencies = [
  "flate2",
  "hayro-ccitt",
- "hayro-jbig2 0.3.0 (git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844)",
+ "hayro-jbig2 0.3.0 (git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e)",
  "hayro-jpeg2000",
  "memchr",
  "rustc-hash",
@@ -1686,7 +1686,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "pdfcraft-annot"
-version = "0.23.0"
+version = "0.23.2"
 dependencies = [
  "pdfcraft-cos",
  "pdfcraft-fonts",
@@ -1697,21 +1697,21 @@ dependencies = [
 
 [[package]]
 name = "pdfcraft-content"
-version = "0.23.0"
+version = "0.23.2"
 dependencies = [
- "craft-pdf 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844)",
+ "craft-pdf 0.1.0 (git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e)",
 ]
 
 [[package]]
 name = "pdfcraft-cos"
-version = "0.23.0"
+version = "0.23.2"
 dependencies = [
- "craft-pdf 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844)",
+ "craft-pdf 0.1.0 (git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e)",
 ]
 
 [[package]]
 name = "pdfcraft-edit"
-version = "0.23.0"
+version = "0.23.2"
 dependencies = [
  "icu_segmenter",
  "kurbo",
@@ -1727,10 +1727,10 @@ dependencies = [
 
 [[package]]
 name = "pdfcraft-fonts"
-version = "0.23.0"
+version = "0.23.2"
 dependencies = [
  "craft-fonts-build",
- "craft-pdf 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844)",
+ "craft-pdf 0.1.0 (git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e)",
  "harfrust",
  "pdfcraft-cos",
  "skrifa 0.44.0",
@@ -1739,18 +1739,18 @@ dependencies = [
 
 [[package]]
 name = "pdfcraft-geom"
-version = "0.23.0"
+version = "0.23.2"
 
 [[package]]
 name = "pdfcraft-model"
-version = "0.23.0"
+version = "0.23.2"
 dependencies = [
  "pdfcraft-cos",
 ]
 
 [[package]]
 name = "pdfcraft-organize"
-version = "0.23.0"
+version = "0.23.2"
 dependencies = [
  "pdfcraft-content",
  "pdfcraft-cos",
@@ -1760,10 +1760,10 @@ dependencies = [
 
 [[package]]
 name = "pdfcraft-render"
-version = "0.23.0"
+version = "0.23.2"
 dependencies = [
  "bytemuck",
- "craft-pdf 0.1.0 (git+https://github.com/storytold/craft-libs?rev=0a6e42b80bfd586aee6ee1144aa98cf1ea37a844)",
+ "craft-pdf 0.1.0 (git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e)",
  "getrandom 0.4.3",
  "kurbo",
  "log",

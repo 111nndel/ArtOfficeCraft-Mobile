@@ -329,30 +329,79 @@ pub extern "C" fn ac_pdf_inspect(data:*const u8,n:usize)->AcResult{
         let all=pages(&doc);
         if all.is_empty(){return Err("PDF contains no accessible pages".into());}
         if all.len()>10000 {return Err("PDF preview limited to 10000 pages".into());}
-        let meta:Vec<J>=all.iter().enumerate().map(|(i,p)|{
-            let (w,h)=p.display_size(&doc);
-            json!({"index":i,"width":w,"height":h,"rotation":p.rotation(&doc)})
-        }).collect();
-        let outline = pdfcraft_organize::bookmark_page(&doc, 0, 4096);
-        let bookmarks: Vec<J> = outline.bookmarks.into_iter().map(|entry| json!({
-            "title": entry.title.chars().take(512).collect::<String>(),
-            "page": entry.page.filter(|&page| page < all.len()),
-            "depth": entry.path.len().saturating_sub(1),
-        })).collect();
-        serde_json::to_vec(&json!({
-            "type":"pdf","engine":"pdfcraft-cos-model","pageCount":meta.len(),
-            "pages":meta,
-            "bookmarks":bookmarks,
-            "notes":text_notes(&doc, &all),
-            "outlineLimited":outline.next.is_some(),
-            "warnings":[
-                "Page contents are not rendered in this preview.",
-                "Structure edits to complex PDF may alter forms, bookmarks, annotations or metadata.",
-                "Digital signatures are invalidated by editing and re-saving."
-            ]
-        })).map_err(|e|e.to_string())
+        serde_json::to_vec(&summary(&doc, &all)).map_err(|e|e.to_string())
     })
 }
+
+pub(super) fn summary(doc: &Document, all: &[Page]) -> J {
+    let meta: Vec<J> = all.iter().enumerate().map(|(i, page)| {
+        let (width, height) = page.display_size(doc);
+        json!({"index": i, "width": width, "height": height, "rotation": page.rotation(doc)})
+    }).collect();
+    let outline = pdfcraft_organize::bookmark_page(doc, 0, 4096);
+    let bookmarks: Vec<J> = outline.bookmarks.into_iter().map(|entry| json!({
+        "title": entry.title.chars().take(512).collect::<String>(),
+        "page": entry.page.filter(|&page| page < all.len()),
+        "depth": entry.path.len().saturating_sub(1),
+    })).collect();
+    json!({
+        "type": "pdf", "engine": "pdfcraft-cos-model", "pageCount": meta.len(),
+        "pages": meta,
+        "bookmarks": bookmarks,
+        "notes": text_notes(doc, all),
+        "outlineLimited": outline.next.is_some(),
+        "warnings": [
+            "Page contents are not rendered in this preview.",
+            "Structure edits to complex PDF may alter forms, bookmarks, annotations or metadata.",
+            "Digital signatures are invalidated by editing and re-saving."
+        ]
+    })
+}
+
+/// Combine two PDFs in the supplied order, preserving the inputs.
+#[unsafe(no_mangle)]
+pub extern "C" fn ac_pdf_merge(
+    first: *const u8,
+    first_len: usize,
+    second: *const u8,
+    second_len: usize,
+    request: *const u8,
+    request_len: usize,
+) -> AcResult {
+    protect(|| {
+        if first_len.checked_add(second_len).is_none_or(|total| total > MAX_INPUT_BYTES) {
+            return Err("PDF merge inputs larger than 64 MiB".into());
+        }
+        let input = [
+            decode(first, first_len, MAX_INPUT_BYTES)?,
+            decode(second, second_len, MAX_INPUT_BYTES)?,
+        ];
+        let names: [String; 2] = serde_json::from_slice(decode(request, request_len, 8192)?)
+            .map_err(|e| format!("Invalid PDF merge titles: {e}"))?;
+        let mut count = 0;
+        let mut combiner = pdfcraft_organize::Combiner::new();
+        for (bytes, name) in input.into_iter().zip(&names) {
+            let doc = parse(bytes)?;
+            if doc.permissions().is_some_and(|permission| !permission.extract_pages()) {
+                return Err("A source PDF restricts page extraction".into());
+            }
+            let pages = pages(&doc).len();
+            if pages == 0 {
+                return Err("PDF contains no accessible pages".into());
+            }
+            count += pages;
+            if count > 10000 {
+                return Err("Merged PDF exceeds 10000 pages".into());
+            }
+            let title: String = name.chars().filter(|c| !c.is_control()).take(200).collect();
+            let title = if title.trim().is_empty() { "PDF" } else { title.trim() };
+            combiner.add(title, &doc, None).map_err(|e| e.to_string())?;
+        }
+        let merged = combiner.finish().map_err(|e| e.to_string())?;
+        save(&merged)
+    })
+}
+
 fn page_range(request: &J, first: usize, count: usize) -> Result<std::ops::RangeInclusive<usize>, String> {
     let last = match request.get("through") {
         None => first,
@@ -503,6 +552,42 @@ mod tests{
         let s=json!({"action":action,"page":page}).to_string();
         result(ac_pdf_edit(input.as_ptr(),input.len(),s.as_ptr(),s.len())).unwrap()
     }
+    #[test]
+    fn merge_keeps_source_order_orientation_and_bookmarks() {
+        let first = result(ac_pdf_create(std::ptr::null(), 0)).unwrap();
+        let mut second = parse(&edit(&first, "rotate_cw", 0)).unwrap();
+        pdfcraft_organize::add_bookmark(&mut second, &[], 0, "Inside", 0).unwrap();
+        let second = save(&second).unwrap();
+        let request = br#"["First","Second"]"#;
+        let merged = result(ac_pdf_merge(
+            first.as_ptr(), first.len(), second.as_ptr(), second.len(),
+            request.as_ptr(), request.len(),
+        )).unwrap();
+        let merged = parse(&merged).unwrap();
+        let pages = pages(&merged);
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].rotation(&merged), 0);
+        assert_eq!(pages[1].rotation(&merged), 90);
+        let bookmarks = &summary(&merged, &pages)["bookmarks"];
+        assert_eq!(bookmarks, &json!([
+            {"title": "First", "page": 0, "depth": 0},
+            {"title": "Second", "page": 1, "depth": 0},
+            {"title": "Inside", "page": 1, "depth": 1},
+        ]));
+        let invalid = b"not a PDF";
+        assert!(result(ac_pdf_merge(
+            first.as_ptr(), first.len(), invalid.as_ptr(), invalid.len(),
+            request.as_ptr(), request.len(),
+        )).is_err());
+        assert_eq!(
+            result(ac_pdf_merge(
+                std::ptr::null(), MAX_INPUT_BYTES, second.as_ptr(), second.len(),
+                request.as_ptr(), request.len(),
+            )).unwrap_err(),
+            "PDF merge inputs larger than 64 MiB",
+        );
+    }
+
     #[test]
     fn extracts_inclusive_page_range_as_a_separate_document() {
         let source = result(ac_pdf_create(std::ptr::null(), 0)).unwrap();

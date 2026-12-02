@@ -20,7 +20,8 @@ fn integer(request: &Value, field: &str) -> Result<u64, String> {
 
 /// JSON commands: open (PDF input), page (session/page/width), close (session).
 /// Tile adds device-pixel [x,y,width,height] at the requested full-page width.
-/// Open returns {session,pageCount}; page returns a white-composited RGB PNG.
+/// Open returns {session,pageCount} and optionally a structural summary;
+/// page returns a white-composited RGB PNG.
 /// Two sessions permit an atomic replacement: open new, then close old.
 #[unsafe(no_mangle)]
 pub extern "C" fn ac_pdf_render(data: *const u8, len: usize, request: *const u8, request_len: usize) -> AcResult {
@@ -42,15 +43,22 @@ pub extern "C" fn ac_pdf_render(data: *const u8, len: usize, request: *const u8,
                 if sizes.iter().any(|(w,h)| !w.is_finite() || !h.is_finite() || *w <= 0.0 || *h <= 0.0 || *w > 1e6 || *h > 1e6) {
                     return Err("Invalid PDF page geometry".into());
                 }
+                let summary = (request["inspect"] == true)
+                    .then(|| super::pdf::summary(&doc, &pages));
                 drop(pages);
                 drop(doc);
                 let renderer = PageRenderer::new(shared, RenderConfig { reject_oversize: true, ..RenderConfig::default() });
                 if renderer.page_count() != sizes.len() { return Err("PDF raster page-tree mismatch".into()); }
                 let count = sizes.len();
                 let id = sessions.next.checked_add(1).filter(|id| *id <= i64::MAX as u64).ok_or("PDF session IDs exhausted")?;
+                let mut opened = json!({"session": id, "pageCount": count});
+                if let Some(summary) = summary {
+                    opened["summary"] = summary;
+                }
+                let response = serde_json::to_vec(&opened).map_err(|e| e.to_string())?;
                 sessions.next = id;
                 sessions.documents.insert(id, Session { renderer, sizes });
-                serde_json::to_vec(&json!({"session":id,"pageCount":count})).map_err(|e| e.to_string())
+                Ok(response)
             }
             Some("close") => {
                 sessions.documents.remove(&integer(&request,"session")?);
@@ -140,7 +148,13 @@ mod tests {
     fn raster_lifecycle_limits_and_cross_thread_ownership() {
         let pdf = take(crate::pdf::ac_pdf_create(std::ptr::null(),0)).unwrap();
         assert!(call(b"not a PDF",json!({"op":"open"})).is_err());
-        let first: Value = serde_json::from_slice(&call(&pdf,json!({"op":"open"})).unwrap()).unwrap();
+        let first: Value = serde_json::from_slice(
+            &call(&pdf, json!({"op": "open", "inspect": true})).unwrap(),
+        ).unwrap();
+        let expected: Value = serde_json::from_slice(
+            &take(crate::pdf::ac_pdf_inspect(pdf.as_ptr(), pdf.len())).unwrap(),
+        ).unwrap();
+        assert_eq!(first["summary"], expected);
         let id = first["session"].as_u64().unwrap();
         assert_eq!(first["pageCount"],1);
         // This must work from a different OS thread, not only an isolate's first thread.
