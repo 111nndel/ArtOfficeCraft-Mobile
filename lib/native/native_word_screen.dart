@@ -254,11 +254,13 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
   Future<bool> commitInline({
     Map<String, dynamic> patch = const {},
     bool finish = false,
+    int? block,
   }) async {
-    if (activeBlock == null) return true;
+    final id = block ?? activeBlock;
+    if (id == null) return true;
     if (busy || document == null) return false;
-    final id = activeBlock!;
-    if (inlineDirty || patch.isNotEmpty) {
+    final editing = activeBlock == id;
+    if ((editing && inlineDirty) || patch.isNotEmpty) {
       final previous = document!;
       final selection = inline.selection;
       setState(() => busy = true);
@@ -266,7 +268,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         final updated = await engine!.editAndInspect(previous, {
           'action': 'paragraph',
           'block': id,
-          'text': inline.text,
+          if (editing && inlineDirty) 'text': inline.text,
           if (patch.containsKey('char')) ...{
             'start': selection.isValid && !selection.isCollapsed
                 ? selection.start
@@ -280,19 +282,22 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         await updatePreview(updated.bytes, preview: updated.preview);
         if (!mounted) return false;
         history.push(previous);
-        inline.load(
-          blocks.firstWhere((b) => b['block'] == id),
-          selection: selection,
-        );
+        if (editing) {
+          inline.load(blocks[textIndex.positionOf(id)!], selection: selection);
+        }
         setState(() {
           changed = true;
           inlineDirty = false;
           selectedBlock = id;
         });
       } catch (error) {
-        inform(
-          'Не удалось применить изменения. Введённый текст оставлен на экране: $error',
-        );
+        if (editing && inlineDirty) {
+          inform(
+            'Не удалось применить изменения. Введённый текст оставлен на экране: $error',
+          );
+        } else {
+          inform('Операция не выполнена: $error');
+        }
         return false;
       } finally {
         if (mounted) setState(() => busy = false);
@@ -351,15 +356,14 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     bytes = immutableDocumentBytes(bytes);
     final summary = preview ?? await engine!.inspect(bytes);
     if (!mounted) return;
-    final lines = summary['paragraphs'];
-    if (lines is! List) {
+    final paragraphs = summary['blocks'];
+    if (paragraphs is! List) {
       throw const FormatException('WordCraft не вернул абзацы');
     }
+    final index = WordDocumentIndex(paragraphs.cast<Map>());
     setState(() {
       document = bytes;
-      textIndex = WordDocumentIndex(
-        (summary['blocks'] as List? ?? const []).cast<Map>(),
-      );
+      textIndex = index;
       blocks = textIndex.blocks;
       if (newDocument) navigationTarget = null;
       if (newDocument || _anchorBlock >= blocks.length) {
@@ -643,11 +647,12 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     final editing = activeBlock != null && !busy && !operationPending;
     final anchor = activeBlock ?? selectedBlock;
     final at = textIndex.positionOf(anchor ?? -1);
-    final canInsert =
+    final canEditAnchor =
         !busy &&
         !operationPending &&
         at != null &&
         blocks[at]['editable'] == true;
+    final hasPageBreak = at != null && blocks[at]['pageBreakBefore'] == true;
     EditorTool alignment(String name, String value, IconData icon) =>
         EditorTool(
           name,
@@ -703,14 +708,14 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                 EditorTool(
                   'Перед текущим абзацем',
                   Icons.vertical_align_top,
-                  onPressed: canInsert
+                  onPressed: canEditAnchor
                       ? () => insertParagraph(anchor!, true)
                       : null,
                 ),
                 EditorTool(
                   'После текущего абзаца',
                   Icons.vertical_align_bottom,
-                  onPressed: canInsert
+                  onPressed: canEditAnchor
                       ? () => insertParagraph(anchor!, false)
                       : null,
                 ),
@@ -724,6 +729,18 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
           ],
         },
         overrides: {
+          'Разрыв страницы': EditorTool(
+            hasPageBreak
+                ? 'Убрать разрыв страницы'
+                : 'Начать с новой страницы',
+            Icons.insert_page_break_outlined,
+            onPressed: canEditAnchor
+                ? () => commitInline(
+                    block: anchor,
+                    patch: {'pageBreakBefore': !hasPageBreak},
+                  )
+                : null,
+          ),
           'Список': EditorTool(
             'Список',
             Icons.format_list_bulleted,
@@ -931,8 +948,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     final runs = block['runs'] as List? ?? const [];
     final text = block['text']?.toString() ?? '';
     final marker = block['listMarker'] as String?;
-    return Padding(
-      key: ValueKey(('word-paragraph', block['block'] as int)),
+    final content = Padding(
       padding: EdgeInsets.only(
         left:
             ((block['indentLeft'] as num?)?.toDouble() ?? 0).clamp(
@@ -1003,6 +1019,25 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
           ),
         ),
       ),
+    );
+    return KeyedSubtree(
+      key: ValueKey(('word-paragraph', block['block'] as int)),
+      child: block['pageBreakBefore'] == true
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Divider(color: colors.rule),
+                UiText(
+                  'Разрыв страницы',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: colors.ink.withValues(alpha: .75),
+                  ),
+                ),
+                content,
+              ],
+            )
+          : content,
     );
   }
 

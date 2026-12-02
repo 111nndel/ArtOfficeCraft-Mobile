@@ -312,6 +312,8 @@ const english = <String, String>{
   "Изображение": "Image",
   "Ссылка": "Link",
   "Разрыв страницы": "Page break",
+  "Начать с новой страницы": "Start on a new page",
+  "Убрать разрыв страницы": "Remove page break",
   "Комментарий": "Comment",
   "Макет": "Layout",
   "Поля страницы": "Page margins",
