@@ -44,6 +44,31 @@ final class PdfCraftBridge {
   late final DartCoreTwo _ocr = _library
       .lookupFunction<NativeCoreTwo, DartCoreTwo>('ac_image_ocr');
 
+  late final DartCoreThree _merge = _library
+      .lookupFunction<NativeCoreThree, DartCoreThree>('ac_pdf_merge');
+
+  Uint8List merge(Uint8List first, Uint8List second, List<String> titles) {
+    final p = _memory.allocate(first);
+    try {
+      final q = _memory.allocate(second);
+      try {
+        final payload = Uint8List.fromList(utf8.encode(jsonEncode(titles)));
+        final r = _memory.allocate(payload);
+        try {
+          return _memory.take(
+            _merge(p, first.length, q, second.length, r, payload.length),
+          );
+        } finally {
+          _memory.release(r);
+        }
+      } finally {
+        _memory.release(q);
+      }
+    } finally {
+      _memory.release(p);
+    }
+  }
+
   static PdfCraftBridge? tryOpen() {
     try {
       return PdfCraftBridge._(openNativeCore());

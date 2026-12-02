@@ -1,6 +1,6 @@
 [package]
 name = "artoffice_core"
-version = "0.66.0"
+version = "0.67.0"
 edition = "2024"
 publish = false
 license = "MIT OR Apache-2.0"
@@ -13,13 +13,13 @@ wordcraft-doc = { path = "../../upstream/staged/wordcraft/v0.19.1-5d658dc033f3/c
 wordcraft-docx = { path = "../../upstream/staged/wordcraft/v0.19.1-5d658dc033f3/crates/docx" }
 serde_json = "1"
 png = "0.18.1"
-pdfcraft-render = { path = "../../upstream/staged/pdfcraft/v0.23.0-1a9af03b0756/crates/render" }
-pdfcraft-cos = { path = "../../upstream/staged/pdfcraft/v0.23.0-1a9af03b0756/crates/cos" }
-pdfcraft-model = { path = "../../upstream/staged/pdfcraft/v0.23.0-1a9af03b0756/crates/model" }
-pdfcraft-annot = { path = "../../upstream/staged/pdfcraft/v0.23.0-1a9af03b0756/crates/annot" }
-pdfcraft-edit = { path = "../../upstream/staged/pdfcraft/v0.23.0-1a9af03b0756/crates/edit" }
-pdfcraft-fonts = { path = "../../upstream/staged/pdfcraft/v0.23.0-1a9af03b0756/crates/fonts" }
-pdfcraft-organize = { path = "../../upstream/staged/pdfcraft/v0.23.0-1a9af03b0756/crates/organize" }
+pdfcraft-render = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/render" }
+pdfcraft-cos = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/cos" }
+pdfcraft-model = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/model" }
+pdfcraft-annot = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/annot" }
+pdfcraft-edit = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/edit" }
+pdfcraft-fonts = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/fonts" }
+pdfcraft-organize = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/organize" }
 deckcraft-model = { path = "../../upstream/staged/deckcraft/v0.20.0-99f845c69138/crates/model" }
 deckcraft-pptx = { path = "../../upstream/staged/deckcraft/v0.20.0-99f845c69138/crates/pptx" }
 gridcraft-core = { path = "../../upstream/staged/gridcraft/v0.20.0-fc9fd456b700/crates/core" }
@@ -31,13 +31,13 @@ gridcraft-engine = { path = "../../upstream/staged/gridcraft/v0.20.0-fc9fd456b70
 
 # BEGIN ArtOfficeCraft reviewed PDF dependency patches
 [patch.crates-io]
-hayro = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
-hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
-hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
-hayro-cmap = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
-hayro-postscript = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
-hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "0a6e42b80bfd586aee6ee1144aa98cf1ea37a844" }
-lopdf = { path = "../../upstream/staged/pdfcraft/v0.23.0-1a9af03b0756/vendor/lopdf" }
-vello_common = { path = "../../upstream/staged/pdfcraft/v0.23.0-1a9af03b0756/vendor/vello_common" }
-vello_cpu = { path = "../../upstream/staged/pdfcraft/v0.23.0-1a9af03b0756/vendor/vello_cpu" }
+hayro = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
+hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
+hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
+hayro-cmap = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
+hayro-postscript = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
+hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
+lopdf = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/vendor/lopdf" }
+vello_common = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/vendor/vello_common" }
+vello_cpu = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/vendor/vello_cpu" }
 # END ArtOfficeCraft reviewed PDF dependency patches

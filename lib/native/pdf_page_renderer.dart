@@ -9,6 +9,7 @@ typedef PdfImageOcr = Future<PdfOcrResult> Function(Uint8List png);
 /// Device-pixel coordinates on a page rendered at the requested `pageWidth`.
 typedef PdfPageTile = ({int pageWidth, int x, int y, int width, int height});
 typedef PdfTileRaster = Future<Uint8List> Function(PdfPageTile tile);
+const maxPdfDocumentBytes = 64 * 1024 * 1024;
 const maxPdfRasterSide = 2880;
 const maxPdfRasterPixels = 4200000;
 const maxPdfTilePageWidth = 16384;
@@ -47,6 +48,13 @@ abstract interface class PdfPageRenderer {
   Future<Uint8List> render(int session, int page, {int width = 1000});
   Future<PdfOcrResult> recognize(int session, int page);
   Future<void> close(int session);
+}
+
+/// A native session can supply its structural summary as part of opening.
+abstract interface class PdfInspectingPageRenderer {
+  Future<({int session, Map<String, dynamic>? summary})> openInspected(
+    Uint8List pdf,
+  );
 }
 
 /// Validate native or injected OCR results at the shared Dart boundary.

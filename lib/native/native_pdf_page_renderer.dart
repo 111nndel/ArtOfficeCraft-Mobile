@@ -26,7 +26,7 @@ class _Session {
 }
 
 /// Portable Rust rasterization on the serial document worker; image OCR is injectable.
-final class NativePdfPageRenderer implements PdfPageRenderer, PdfTileRenderer {
+final class NativePdfPageRenderer implements PdfPageRenderer, PdfTileRenderer, PdfInspectingPageRenderer {
   NativePdfPageRenderer({
     this.recognizeImage,
     this.workerEntry = _pdfRasterWorker,
@@ -52,9 +52,20 @@ final class NativePdfPageRenderer implements PdfPageRenderer, PdfTileRenderer {
   }
 
   @override
-  Future<int> open(Uint8List pdf) async {
+  Future<int> open(Uint8List pdf) async =>
+      (await _open(pdf, inspect: false)).session;
+
+  @override
+  Future<({int session, Map<String, dynamic>? summary})> openInspected(
+    Uint8List pdf,
+  ) => _open(pdf, inspect: true);
+
+  Future<({int session, Map<String, dynamic>? summary})> _open(
+    Uint8List pdf, {
+    required bool inspect,
+  }) async {
     if (pdf.length < 5 ||
-        pdf.length > 64 * 1024 * 1024 ||
+        pdf.length > maxPdfDocumentBytes ||
         ascii.decode(pdf.sublist(0, 5), allowInvalid: true) != '%PDF-') {
       throw const FormatException('Invalid PDF bytes');
     }
@@ -63,6 +74,7 @@ final class NativePdfPageRenderer implements PdfPageRenderer, PdfTileRenderer {
     try {
       final bytes = await worker.request('raster', {
         'op': 'open',
+        if (inspect) 'inspect': true,
         'bytes': TransferableTypedData.fromList([pdf]),
       }) as TransferableTypedData;
       final info = jsonDecode(utf8.decode(bytes.materialize().asUint8List()));
@@ -70,7 +82,11 @@ final class NativePdfPageRenderer implements PdfPageRenderer, PdfTileRenderer {
           when token > 0 && count >= 1 && count <= 10000) {
         final id = ++_next;
         _sessions[id] = _Session(token);
-        return id;
+        final summary = info['summary'];
+        return (
+          session: id,
+          summary: summary is Map<String, dynamic> ? summary : null,
+        );
       }
       throw const FormatException('Invalid native PDF session response');
     } finally {

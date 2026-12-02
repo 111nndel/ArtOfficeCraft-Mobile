@@ -374,6 +374,16 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           'В этом PDF запрещено менять страницы.',
         FormatException(message: 'This PDF restricts page extraction') =>
           'В этом PDF запрещено извлекать страницы.',
+        FormatException(message: 'PDF input exceeds size limit') =>
+          'Слишком большой PDF (>64 МБ)',
+        FormatException(message: 'PDF file changed while reading') =>
+          'PDF изменился во время чтения. Попробуйте открыть его снова.',
+        FormatException(message: 'PDF merge inputs larger than 64 MiB') =>
+          'Общий размер двух PDF превышает 64 МиБ.',
+        FormatException(message: 'A source PDF restricts page extraction') =>
+          'Один из PDF запрещает извлечение страниц.',
+        FormatException(message: 'Merged PDF exceeds 10000 pages') =>
+          'Объединённый документ превышает 10 000 страниц.',
         _ => 'PDFCraft: $e',
       });
     } finally {
@@ -391,61 +401,80 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     bool retainViewport = false,
   }) async {
     data = immutableDocumentBytes(data);
-    final summary = preview ?? await engine!.inspect(data);
-    if (!mounted) return;
-    final raw = summary['pages'];
-    if (raw is! List || raw.isEmpty) {
-      throw const FormatException('Страницы PDF не найдены');
-    }
-    final outline = [
-      for (final item in summary['bookmarks'] as List? ?? const [])
-        if (item case {
-          'title': String title,
-          'page': int? target,
-          'depth': int depth,
-        })
-          (title: title, page: target, depth: depth),
-    ];
-    final comments = [
-      for (final item in summary['notes'] as List? ?? const [])
-        if (item case {'page': int page, 'text': String text}
-            when page >= 0 && page < raw.length)
-          (page: page, text: text),
-    ];
-    final newSession = await _pageRenderer.open(data);
-    if (!mounted) {
-      await _pageRenderer.close(newSession);
-      return;
-    }
-    final previousSession = _session;
-    setState(() {
-      _session = newSession;
-      contents = data;
-      _resetFind();
-      pages = raw.map((x) => Map<String, dynamic>.from(x as Map)).toList();
-      bookmarks = outline;
-      notes = comments;
-      outlineLimited = summary['outlineLimited'] == true;
-      final sizes = pages.map(pageSize).toList(growable: false);
-      if (!retainViewport || !listEquals(pageSizes, sizes)) {
-        pageSizes = sizes;
-        _viewDocument = Object();
+    final renderer = _pageRenderer;
+    int? newSession;
+    var installed = false;
+    try {
+      if (preview == null &&
+          engine is NativeDocumentBackend &&
+          renderer is PdfInspectingPageRenderer) {
+        final opened = await (renderer as PdfInspectingPageRenderer)
+            .openInspected(data);
+        newSession = opened.session;
+        preview = opened.summary;
+        if (!mounted) return;
       }
-      selected = page.clamp(0, pages.length - 1);
-      changed = edited;
-      placement = null;
-      _thumbnailImages.clear();
-      _pageImages.clear();
-      if (name != null) {
-        history.clear();
-        filename = name;
-        _findText.clear();
-        noteText.clear();
-        insertionText.clear();
+      final summary = preview ?? await engine!.inspect(data);
+      if (!mounted) return;
+      final raw = summary['pages'];
+      if (raw is! List || raw.isEmpty) {
+        throw const FormatException('Страницы PDF не найдены');
       }
-    });
-    if (previousSession != null) {
-      unawaited(_pageRenderer.close(previousSession).catchError((Object _) {}));
+      final outline = [
+        for (final item in summary['bookmarks'] as List? ?? const [])
+          if (item case {
+            'title': String title,
+            'page': int? target,
+            'depth': int depth,
+          })
+            (title: title, page: target, depth: depth),
+      ];
+      final comments = [
+        for (final item in summary['notes'] as List? ?? const [])
+          if (item case {'page': int page, 'text': String text}
+              when page >= 0 && page < raw.length)
+            (page: page, text: text),
+      ];
+      final nextPages = raw
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+      final sizes = nextPages.map(pageSize).toList(growable: false);
+      final session = newSession ??= await renderer.open(data);
+      if (!mounted) return;
+      final previousSession = _session;
+      setState(() {
+        _session = session;
+        contents = data;
+        _resetFind();
+        pages = nextPages;
+        bookmarks = outline;
+        notes = comments;
+        outlineLimited = summary['outlineLimited'] == true;
+        if (!retainViewport || !listEquals(pageSizes, sizes)) {
+          pageSizes = sizes;
+          _viewDocument = Object();
+        }
+        selected = page.clamp(0, pages.length - 1);
+        changed = edited;
+        placement = null;
+        _thumbnailImages.clear();
+        _pageImages.clear();
+        if (name != null) {
+          history.clear();
+          filename = name;
+          _findText.clear();
+          noteText.clear();
+          insertionText.clear();
+        }
+      });
+      installed = true;
+      if (previousSession != null) {
+        unawaited(renderer.close(previousSession).catchError((Object _) {}));
+      }
+    } finally {
+      if (!installed && newSession != null) {
+        await renderer.close(newSession).catchError((Object _) {});
+      }
     }
   }
 
@@ -500,15 +529,35 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     tip('Создан PDF с одной страницей');
     widget.onDocumentChanged?.call();
   });
+  Future<Uint8List> readPdf(
+    String path,
+    int maxBytes, {
+    String tooLarge = 'PDF input exceeds size limit',
+  }) async {
+    final file = await File(path).open();
+    try {
+      final length = await file.length();
+      if (length > maxBytes) {
+        throw FormatException(tooLarge);
+      }
+      final data = await file.read(length + 1);
+      if (data.length != length) {
+        throw const FormatException('PDF file changed while reading');
+      }
+      return data;
+    } finally {
+      await file.close();
+    }
+  }
+
   Future<void> open() => execute(() async {
     if (!await discard()) return;
     final path = await pickDocument(EditorKind.pdf, files: widget.files);
     if (path == null) return;
-    final f = File(path);
-    if (await f.length() > 64 * 1024 * 1024) {
-      throw const FormatException('Слишком большой PDF (>64 МБ)');
-    }
-    await load(await f.readAsBytes(), name: importedFilename(path, 'pdf'));
+    await load(
+      await readPdf(path, maxPdfDocumentBytes),
+      name: importedFilename(path, 'pdf'),
+    );
     widget.onDocumentChanged?.call();
     await rememberCurrent();
     tip('Структура PDF прочитана');
@@ -551,6 +600,36 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
       name: '$stem-${first + 1}-${last + 1}.pdf',
     );
     if (path != null) tip('Диапазон страниц сохранён');
+  });
+
+  Future<void> mergePdf() => execute(() async {
+    final current = contents;
+    final backend = engine;
+    if (current == null || backend is! PdfMergeDocuments) return;
+    final path = await pickDocument(EditorKind.pdf, files: widget.files);
+    if (!mounted || path == null) return;
+    final second = await readPdf(
+      path,
+      maxPdfDocumentBytes - current.length,
+      tooLarge: 'PDF merge inputs larger than 64 MiB',
+    );
+    if (!mounted) return;
+    final extension = RegExp(r'\.pdf$', caseSensitive: false);
+    final firstTitle = filename.replaceFirst(extension, '');
+    final secondTitle = importedFilename(path, 'pdf').replaceFirst(extension, '');
+    final bytes = await (backend as PdfMergeDocuments).mergePdf(
+      current,
+      second,
+      firstTitle: firstTitle,
+      secondTitle: secondTitle,
+    );
+    if (!mounted) return;
+    final saved = await widget.files.save(
+      kind: EditorKind.pdf,
+      bytes: bytes,
+      name: '$firstTitle-merged.pdf',
+    );
+    if (saved != null) tip('Объединённый PDF сохранён');
   });
 
   Future<void> edit(
@@ -1150,6 +1229,11 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                 ),
               ),
           ],
+        ),
+        'Объединить PDF': EditorTool(
+          'Объединить PDF',
+          Icons.merge_type,
+          onPressed: busy || engine is! PdfMergeDocuments ? null : mergePdf,
         ),
         'Сохранить диапазон страниц': EditorTool(
           'Сохранить диапазон страниц',

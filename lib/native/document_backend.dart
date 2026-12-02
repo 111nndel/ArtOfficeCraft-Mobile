@@ -10,6 +10,7 @@ import 'wordcraft_bridge.dart';
 import 'gridcraft_bridge.dart';
 import 'deckcraft_bridge.dart';
 import 'pdfcraft_bridge.dart';
+import 'pdf_page_renderer.dart' show maxPdfDocumentBytes;
 
 enum NativeDocumentKind { word, grid, deck, pdf }
 
@@ -93,6 +94,15 @@ abstract interface class PdfSearchDocuments {
     int start,
     int limit,
   );
+}
+
+abstract interface class PdfMergeDocuments {
+  Future<Uint8List> mergePdf(
+    Uint8List first,
+    Uint8List second, {
+    required String firstTitle,
+    required String secondTitle,
+  });
 }
 
 abstract interface class GridDocuments {
@@ -251,6 +261,7 @@ final class NativeDocumentBackend
         DocumentImages,
         PdfTextDocuments,
         PdfSearchDocuments,
+        PdfMergeDocuments,
         GridDocuments,
         GridFilterDocuments,
         GridSearchDocuments,
@@ -469,6 +480,24 @@ final class NativeDocumentBackend
   }
 
   @override
+  Future<Uint8List> mergePdf(
+    Uint8List first,
+    Uint8List second, {
+    required String firstTitle,
+    required String secondTitle,
+  }) async {
+    if (kind != NativeDocumentKind.pdf) {
+      throw StateError('Not a PDF backend');
+    }
+    if (first.length + second.length > maxPdfDocumentBytes) {
+      throw const FormatException('PDF merge inputs larger than 64 MiB');
+    }
+    return _bytes(await _call('pdfMerge', first, {
+      'titles': [firstTitle, secondTitle],
+    }, source: second));
+  }
+
+  @override
   Future<void> close() async {
     _closed = true;
     if (_started) await _worker.close();
@@ -494,6 +523,17 @@ void _documentWorkerMain((SendPort, Map<String, Object?>) bootstrap) {
     }
     final bytes = token == null ? null : currentBytes;
     final request = Map<String, dynamic>.from(payload['request'] as Map);
+    if (operation == 'pdfMerge') {
+      final source = (payload['source'] as TransferableTypedData)
+          .materialize()
+          .asUint8List();
+      final next = engine.mergePdf(
+        bytes!,
+        source,
+        (request['titles'] as List).cast<String>(),
+      );
+      return TransferableTypedData.fromList([next]);
+    }
     if (operation == 'gridPasteInspect') {
       final source = (payload['source'] as TransferableTypedData)
           .materialize()
@@ -610,6 +650,9 @@ class _NativeEngine {
       request,
     );
   }
+
+  Uint8List mergePdf(Uint8List first, Uint8List second, List<String> titles) =>
+      ((_bridge ??= _open()) as PdfCraftBridge).merge(first, second, titles);
 
   Object call(
     String operation,
