@@ -24,5 +24,6 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/branding/artofficecraft.png
     - assets/legal/rust-licenses.json
     - assets/ocr/tessdata/

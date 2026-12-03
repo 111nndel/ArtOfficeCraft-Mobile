@@ -11,15 +11,20 @@ use super::{AcResult,decode,protect,MAX_INPUT_BYTES,MAX_TEXT_BYTES};
 
 fn parse(data:&[u8])->Result<Document,String>{
     if !data.starts_with(b"%PDF-"){return Err("Expected PDF header %PDF-".into());}
-    Document::open(Arc::new(data.to_vec())).map_err(|e|format!("PDFCraft open: {e}"))
+    open_pdf(Arc::new(data.to_vec()))
+}
+fn open_pdf(data: Arc<Vec<u8>>) -> Result<Document, String> {
+    Document::open(data).map_err(|e| format!("PDFCraft open: {e}"))
 }
 fn save(doc:&Document)->Result<Vec<u8>,String>{
     let out=write_full(doc,&SaveOptions::default())
         .map_err(|e|format!("PDFCraft write: {e}"))?;
     if out.len()>MAX_INPUT_BYTES{return Err("PDF output larger than 64 MiB".into());}
-    let reread=parse(&out)?;
+    let out = Arc::new(out);
+    let reread = open_pdf(Arc::clone(&out))?;
     if pages(&reread).is_empty(){return Err("Saved PDF has no readable pages".into());}
-    Ok(out)
+    drop(reread);
+    Ok(Arc::unwrap_or_clone(out))
 }
 /// Replace a possibly nested page tree with a flat tree, preserving effective
 /// inherited attributes on every page. No attempt to fix complex form/bookmark
@@ -30,13 +35,10 @@ fn set_order(doc:&mut Document,sequence:&[Page])->Result<(),String>{
     let root=doc.get(catalog).as_dict()
         .and_then(|d|d.reference(b"Pages")).ok_or("No PDF page-tree root")?;
     for page in sequence {
-        let mut attrs=page.dict.clone();
-        let original=page.obj;
-        attrs.set(b"Parent".to_vec(),Object::Ref(root));
-        doc.update_dict(original,|d|{
+        doc.update_dict(page.obj,|d|{
             for k in [b"Resources".as_slice(),b"MediaBox",b"CropBox",b"Rotate"] {
                 if !d.contains(k) {
-                    if let Some(value)=attrs.get(k) {d.set(k.to_vec(),value.clone());}
+                    if let Some(value)=page.dict.get(k) {d.set(k.to_vec(),value.clone());}
                 }
             }
             d.set(b"Parent".to_vec(),Object::Ref(root));
@@ -514,12 +516,14 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                 set_order(&mut doc,&all)?;
             },
             "delete"=>{
-                if all.len()<=1{return Err("Cannot delete the last PDF page".into());}
-                if all[index].dict.contains(b"Annots"){
-                    return Err("Deleting pages with annotations is not yet supported".into());
+                if doc.permissions().is_some_and(|p| !p.modify() && !p.assemble()) {
+                    return Err("This PDF restricts page organization".into());
                 }
-                all.remove(index);
-                set_order(&mut doc,&all)?;
+                let indices: Vec<_> = page_range(&j, index, all.len())?.collect();
+                if indices.len() == all.len() {
+                    return Err("Cannot delete all PDF pages".into());
+                }
+                pdfcraft_organize::delete_pages(&mut doc, &indices).map_err(|error| error.to_string())?;
             },
             "move_to"=>{
                 let target=j.get("to").and_then(J::as_u64).and_then(|n|usize::try_from(n).ok()).ok_or("Missing target page")?;
@@ -551,6 +555,31 @@ mod tests{
     fn edit(input:&[u8],action:&str,page:usize)->Vec<u8>{
         let s=json!({"action":action,"page":page}).to_string();
         result(ac_pdf_edit(input.as_ptr(),input.len(),s.as_ptr(),s.len())).unwrap()
+    }
+    #[test]
+    fn deleting_a_range_keeps_the_other_pages_and_their_annotations() {
+        fn apply(input: &[u8], request: J) -> Result<Vec<u8>, String> {
+            let request = request.to_string();
+            result(ac_pdf_edit(input.as_ptr(), input.len(), request.as_ptr(), request.len()))
+        }
+
+        let mut data = result(ac_pdf_create(std::ptr::null(), 0)).unwrap();
+        for page in 0..3 {
+            data = edit(&data, "insert_blank", page);
+        }
+        data = edit(&data, "rotate_cw", 3);
+        data = apply(&data, json!({"action":"add_note","page":1,"text":"Remove me"})).unwrap();
+        data = apply(&data, json!({"action":"add_note","page":3,"text":"Keep me"})).unwrap();
+
+        assert!(apply(&data, json!({"action":"delete","page":0,"through":3})).is_err());
+        assert!(apply(&data, json!({"action":"delete","page":2,"through":1})).is_err());
+        let shortened = apply(&data, json!({"action":"delete","page":1,"through":2})).unwrap();
+        let reopened = parse(&shortened).unwrap();
+        let pages = pages(&reopened);
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].rotation(&reopened), 0);
+        assert_eq!(pages[1].rotation(&reopened), 90);
+        assert_eq!(summary(&reopened, &pages)["notes"], json!([{"page":1,"text":"Keep me"}]));
     }
     #[test]
     fn merge_keeps_source_order_orientation_and_bookmarks() {

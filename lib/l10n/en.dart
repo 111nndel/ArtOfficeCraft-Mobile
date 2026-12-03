@@ -266,7 +266,6 @@ const english = <String, String>{
   "Структура PDF изменена": "PDF structure updated",
   "Слайд удалён": "Slide deleted",
   "Нельзя удалить последний слайд": "The last slide cannot be deleted",
-  "Последнюю страницу удалить нельзя": "The last page cannot be deleted",
   "Сначала примените или отмените введённый текст.":
       "Apply or cancel the pending text first.",
   "Операция не выполнена: {0}": "Operation failed: {0}",
@@ -628,9 +627,12 @@ const english = <String, String>{
   "Предыдущая": "Previous",
   "Следующая": "Next",
   "Вставить страницу": "Insert page",
-  "Удалить страницу?": "Delete page?",
-  "Оригинал PDF не изменяется, сохранение только в новую копию.":
-      "The original PDF is not changed. Save changes to a new copy.",
+  "Удалить страницу {0}?": "Delete page {0}?",
+  "Удалить страницы {0}–{1}?": "Delete pages {0}–{1}?",
+  "Удалить диапазон страниц": "Delete page range",
+  "Удалить выбранные страницы": "Delete selected pages",
+  "Страницы удалятся из рабочей копии. Действие можно отменить.": "The selected pages will be removed from the working copy. You can undo this.",
+  "В PDF должна остаться хотя бы одна страница.": "The PDF must retain at least one page.",
   "Миниатюры страниц": "Page thumbnails",
   "Вся страница": "Fit page",
   "Страница {0} из {1}": "Page {0} of {1}",

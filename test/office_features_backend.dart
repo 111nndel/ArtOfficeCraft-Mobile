@@ -138,6 +138,11 @@ class FeaturesBackend implements DocumentBackend {
           request['to'] as int,
           pages.removeAt(request['page'] as int),
         );
+      case 'delete':
+        final pages = data['pages'] as List;
+        final first = request['page'] as int;
+        final last = request['through'] as int? ?? first;
+        pages.removeRange(first, last + 1);
       default:
         if (request['value'] != null) {
           data['sheets'][request['sheet']]['cells'][request['address']] = {

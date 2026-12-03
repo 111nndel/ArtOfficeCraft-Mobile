@@ -372,6 +372,8 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           'На этой странице уже есть текстовый слой.',
         FormatException(message: 'This PDF restricts page organization') =>
           'В этом PDF запрещено менять страницы.',
+        FormatException(message: 'Cannot delete all PDF pages') =>
+          'В PDF должна остаться хотя бы одна страница.',
         FormatException(message: 'This PDF restricts page extraction') =>
           'В этом PDF запрещено извлекать страницы.',
         FormatException(message: 'PDF input exceeds size limit') =>
@@ -632,91 +634,97 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     if (saved != null) tip('Объединённый PDF сохранён');
   });
 
+  Future<void> deletePages({({int first, int last})? range}) async {
+    final document = contents;
+    if (busy || document == null) return;
+    final target = range ?? (first: selected, last: selected);
+    if (target.last - target.first + 1 >= pages.length) {
+      tip('В PDF должна остаться хотя бы одна страница.');
+      return;
+    }
+    final label = target.first == target.last
+        ? 'Удалить страницу ${target.first + 1}?'
+        : 'Удалить страницы ${target.first + 1}–${target.last + 1}?';
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: UiText(label),
+        content: const UiText(
+          'Страницы удалятся из рабочей копии. Действие можно отменить.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const UiText('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const UiText('Удалить'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || yes != true || !identical(document, contents)) return;
+    await edit('delete', range: target);
+  }
+
   Future<void> edit(
     String action, {
     int? to,
-    ({int first, int last})? rotation,
+    ({int first, int last})? range,
     String? text,
     PdfTextBlock? block,
     ({int page, Offset at, int size})? insertion,
     List<PdfOcrWord>? ocrWords,
   }) => execute(() async {
-    if (contents == null) return;
-    if (action == 'delete') {
-      if (pages.length <= 1) {
-        tip('Последнюю страницу удалить нельзя');
-        return;
-      }
-      final yes = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: const UiText('Удалить страницу?'),
-          content: const UiText(
-            'Оригинал PDF не изменяется, сохранение только в новую копию.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const UiText('Отмена'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const UiText('Удалить'),
-            ),
-          ],
-        ),
-      );
-      if (yes != true) return;
+    final previous = contents, previousPage = selected;
+    if (previous == null) return;
+    final operationPage = insertion?.page ?? range?.first ?? previousPage;
+    final updated = await engine!.editAndInspect(previous, {
+      'action': action,
+      'page': operationPage,
+      'to': ?to,
+      'through': ?range?.last,
+      'text': ?text,
+      if (block != null) ...{'block': block.id, 'original': block.text},
+      if (insertion != null) ...{
+        'x': insertion.at.dx,
+        'y': insertion.at.dy,
+        'size': insertion.size,
+      },
+      if (ocrWords != null)
+        'words': [
+          for (final word in ocrWords) {'text': word.text, 'rect': word.rect},
+        ],
+    });
+    var next = action == 'move_to' ? to! : operationPage;
+    if (action == 'move_up') next--;
+    if (action == 'move_down' ||
+        action == 'duplicate' ||
+        action == 'insert_blank') {
+      next++;
     }
-    {
-      final previous = contents!, previousPage = selected;
-      final operationPage = insertion?.page ?? rotation?.first ?? selected;
-      final updated = await engine!.editAndInspect(previous, {
-        'action': action,
-        'page': operationPage,
-        'to': ?to,
-        'through': ?rotation?.last,
-        'text': ?text,
-        if (block != null) ...{'block': block.id, 'original': block.text},
-        if (insertion != null) ...{
-          'x': insertion.at.dx,
-          'y': insertion.at.dy,
-          'size': insertion.size,
-        },
-        if (ocrWords != null)
-          'words': [
-            for (final word in ocrWords) {'text': word.text, 'rect': word.rect},
-          ],
-      });
-      var next = action == 'move_to' ? to! : operationPage;
-      if (action == 'move_up') next--;
-      if (action == 'move_down' ||
-          action == 'duplicate' ||
-          action == 'insert_blank') {
-        next++;
-      }
-      await load(
-        updated.bytes,
-        preview: updated.preview,
-        page: next,
-        edited: true,
-        retainViewport: insertion != null || ocrWords != null,
-      );
-      if (!mounted) return;
-      history.push(previous, position: previousPage);
-      if (action == 'add_note') {
-        noteText.clear();
-        tip('Заметка добавлена');
-      } else if (action == 'replace_text_block') {
-        tip('Текст страницы изменён');
-      } else if (insertion != null) {
-        insertionText.clear();
-        tip('Текст добавлен на страницу');
-      } else if (ocrWords != null) {
-        tip('Текстовый слой добавлен. Сохраните копию PDF.');
-      } else {
-        tip('Структура PDF изменена');
-      }
+    await load(
+      updated.bytes,
+      preview: updated.preview,
+      page: next,
+      edited: true,
+      retainViewport: insertion != null || ocrWords != null,
+    );
+    if (!mounted) return;
+    history.push(previous, position: previousPage);
+    if (action == 'add_note') {
+      noteText.clear();
+      tip('Заметка добавлена');
+    } else if (action == 'replace_text_block') {
+      tip('Текст страницы изменён');
+    } else if (insertion != null) {
+      insertionText.clear();
+      tip('Текст добавлен на страницу');
+    } else if (ocrWords != null) {
+      tip('Текстовый слой добавлен. Сохраните копию PDF.');
+    } else {
+      tip('Структура PDF изменена');
     }
   });
 
@@ -1212,7 +1220,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                           ? null
                           : (first, last) => edit(
                               'rotate_ccw',
-                              rotation: (first: first, last: last),
+                              range: (first: first, last: last),
                             ),
                     ),
                     (
@@ -1222,7 +1230,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                           ? null
                           : (first, last) => edit(
                               'rotate_cw',
-                              rotation: (first: first, last: last),
+                              range: (first: first, last: last),
                             ),
                     ),
                   ],
@@ -1259,7 +1267,29 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
         'Удалить': EditorTool(
           'Удалить',
           Icons.delete_outline,
-          onPressed: pages.length > 1 && !busy ? () => edit('delete') : null,
+          onPressed: pages.length > 1 && !busy ? deletePages : null,
+        ),
+        'Удалить диапазон страниц': EditorTool(
+          'Удалить диапазон страниц',
+          Icons.delete_sweep_outlined,
+          builder: pages.length <= 2
+              ? null
+              : (_) => PdfPageRangePanel(
+                  key: ValueKey((_session, pages.length, selected)),
+                  current: selected,
+                  count: pages.length,
+                  actions: [
+                    (
+                      label: 'Удалить выбранные страницы',
+                      icon: Icons.delete_outline,
+                      onPressed: busy
+                          ? null
+                          : (first, last) => deletePages(
+                              range: (first: first, last: last),
+                            ),
+                    ),
+                  ],
+                ),
         ),
       },
     ),

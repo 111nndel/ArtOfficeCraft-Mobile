@@ -463,6 +463,43 @@ void main() {
     },
   );
 
+  testWidgets('PDF page-range deletion confirms the range and supports undo', (
+    tester,
+  ) async {
+    final backend = FeaturesBackend({
+      'pages': [
+        for (var i = 0; i < 4; i++)
+          {'index': i, 'width': 595, 'height': 842, 'rotation': 0},
+      ],
+    });
+    await setup(
+      tester,
+      const Size(393, 873),
+      1.6,
+      NativePdfScreen(
+        backend: backend,
+        renderer: MemoryPdfRenderer(),
+        launch: EditorLaunch(bytes: await backend.create()),
+      ),
+    );
+    await tool(tester, 'Страницы', 'Удалить диапазон страниц');
+    final first = find.byKey(const Key('pdf-range-first'));
+    final last = find.byKey(const Key('pdf-range-last'));
+    await tester.enterText(first, '2');
+    await tester.enterText(last, '3');
+    await press(tester, 'Удалить выбранные страницы');
+    expect(find.text('Удалить страницы 2–3?'), findsOneWidget);
+    await press(tester, 'Отмена');
+    expect(backend.requests, isEmpty);
+    await press(tester, 'Удалить выбранные страницы');
+    await press(tester, 'Удалить');
+    expect(backend.requests.single, {'action': 'delete', 'page': 1, 'through': 2});
+    expect((backend.viewed!['pages'] as List).map((page) => page['index']), [0, 3]);
+    await historyAction(tester, true);
+    expect(backend.viewed!['pages'], hasLength(4));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'PDF rotation uses displayed dimensions once and renderer failures do not consume undo',
     (tester) async {

@@ -647,22 +647,11 @@ class _HomeScreenState extends State<HomeScreen> {
               ? UiText(section.label)
               : Row(
                   children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: OfficeTheme.primary,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const UiText(
-                        'a',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 23,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                    Image.asset(
+                      'assets/branding/artofficecraft.png',
+                      width: 40,
+                      height: 40,
+                      excludeFromSemantics: true,
                     ),
                     const SizedBox(width: 10),
                     const Expanded(
