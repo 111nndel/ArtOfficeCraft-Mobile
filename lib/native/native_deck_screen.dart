@@ -147,7 +147,15 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       if (!pageW.isFinite || pageW <= 0) pageW = 960;
       if (!pageH.isFinite || pageH <= 0) pageH = 540;
       slideSizes = List.filled(next.length, Size(pageW, pageH));
-      index = selected.clamp(0, next.length - 1);
+      final nextIndex = selected.clamp(0, next.length - 1);
+      if (selectedObject != null &&
+          (nextIndex != index ||
+              !(next[nextIndex]['shapes'] as List? ?? const [])
+                  .whereType<Map>()
+                  .any((shape) => shape['id'] == selectedObject))) {
+        selectedObject = null;
+      }
+      index = nextIndex;
       modified = changed;
       if (name != null) {
         history.clear();
@@ -323,6 +331,34 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       beginText('Заголовок нового слайда', {'action': 'add_slide'});
   void insertText() =>
       beginText('Новый текстовый блок', {'action': 'add_text', 'slide': index});
+
+  Future<void> insertShape(String preset) => action(() async {
+    if (data == null) return;
+    await applyPendingText();
+    if (!mounted) return;
+    final previous = data!, slide = index;
+    final update = await engine!.editAndInspect(previous, {
+      'action': 'add_shape',
+      'slide': slide,
+      'preset': preset,
+    });
+    final shapes = (update.preview['slides'] as List)[slide]['shapes'] as List;
+    final id = shapes.last['id'] as int;
+    await load(
+      update.bytes,
+      preview: update.preview,
+      selected: slide,
+      changed: true,
+    );
+    if (!mounted) return;
+    history.push(previous, position: slide);
+    setState(() {
+      objectEditing = true;
+      selectedObject = id;
+    });
+    toolPanel.currentState?.setExpanded(false);
+  });
+
   void editNotes() {
     final notes = slides[index]['notes'];
     if (notes is! String) {
@@ -727,13 +763,22 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     final id = shape['id'];
     final canDrag = editing && !busy && shape['movable'] == true && id is int;
     final picked = editing && id == selectedObject;
-    final geometry = (shape['geometry'] ?? '').toString().toLowerCase();
+    final geometryData = shape['geometry'];
+    final geometry =
+        (geometryData is Map ? geometryData['name'] : geometryData)
+            ?.toString()
+            .toLowerCase() ??
+        '';
     final isOval = geometry.contains('ellipse') || geometry.contains('oval');
-    final radius = isOval
-        ? BorderRadius.circular(999)
-        : geometry.contains('round')
-        ? BorderRadius.circular(12)
-        : null;
+    final radius = geometry.contains('round') ? BorderRadius.circular(12) : null;
+    final border = BorderSide(
+      color:
+          (picked ? Theme.of(context).colorScheme.primary : stroke) ??
+          (editable
+              ? (colors.dark ? colors.rule : const Color(0xffd4dce5))
+              : Colors.transparent),
+      width: picked ? 2 : (stroke == null ? 0.7 : 1.5),
+    );
     final ink = fill == null
         ? (colors.dark ? colors.ink : const Color(0xff273341))
         : colors.readableInk(
@@ -767,18 +812,13 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
         child: Container(
           clipBehavior: Clip.hardEdge,
           padding: EdgeInsets.all(text.isEmpty ? 0 : 4),
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: radius,
-            border: Border.all(
-              color:
-                  (picked ? Theme.of(context).colorScheme.primary : stroke) ??
-                  (editable
-                      ? (colors.dark ? colors.rule : const Color(0xffd4dce5))
-                      : Colors.transparent),
-              width: picked ? 2 : (stroke == null ? 0.7 : 1.5),
-            ),
-          ),
+          decoration: isOval
+              ? ShapeDecoration(color: fill, shape: OvalBorder(side: border))
+              : BoxDecoration(
+                  color: fill,
+                  borderRadius: radius,
+                  border: Border.fromBorderSide(border),
+                ),
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -1051,6 +1091,28 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
           'Текстовый блок',
           Icons.text_fields,
           onPressed: busy ? null : insertText,
+        ),
+        'Фигура': EditorTool(
+          'Фигура',
+          Icons.category_outlined,
+          children: [
+            for (final (label, icon, preset) in const [
+              ('Прямоугольник', Icons.rectangle_outlined, 'rect'),
+              (
+                'Скруглённый прямоугольник',
+                Icons.rounded_corner_outlined,
+                'roundRect',
+              ),
+              ('Овал', Icons.circle_outlined, 'ellipse'),
+            ])
+              EditorTool(
+                label,
+                icon,
+                onPressed: busy || slides[index]['canAddShape'] == false
+                    ? null
+                    : () => insertShape(preset),
+              ),
+          ],
         ),
       },
     ),

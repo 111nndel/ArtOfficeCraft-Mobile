@@ -108,6 +108,15 @@ class FeaturesBackend implements DocumentBackend {
         final shapes = data['slides'][request['slide']]['shapes'] as List;
         shapes.firstWhere((s) => s['id'] == request['shape'])['text'] =
             request['text'];
+      case 'add_shape':
+        final shapes = data['slides'][request['slide']]['shapes'] as List;
+        shapes.add({
+          'id': 42,
+          'geometry': {'name': request['preset']},
+          'fillRgb': '#CC6243',
+          'movable': true,
+          'rect': {'x': 320, 'y': 160, 'w': 320, 'h': 220},
+        });
       case 'rotate_cw':
         final page = data['pages'][request['page']] as Map;
         page['rotation'] = ((page['rotation'] as int) + 90) % 360;

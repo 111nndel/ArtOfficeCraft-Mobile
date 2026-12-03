@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 mod media;
 use deckcraft_model::{
-    defaults, LayoutType, Presentation, Shape, ShapeId, ShapeKind, SlideId, TextBody, Xfrm,
+    defaults, ColorRef, Fill, Geom, LayoutType, Presentation, Rgba, Shape, ShapeId, ShapeKind,
+    SlideId, TextBody, Xfrm,
 };
 use serde_json::{json, Value as J};
 use super::{AcResult, decode, protect, MAX_INPUT_BYTES, MAX_TEXT_BYTES};
@@ -67,12 +68,13 @@ fn movable(shape: &Shape) -> bool {
 pub extern "C" fn ac_pptx_inspect(data:*const u8,n:usize)->AcResult {
     protect(|| {
         let presentation = load(decode(data, n, MAX_INPUT_BYTES)?)?;
-        serde_json::to_vec(&preview(&presentation)).map_err(|e| e.to_string())
+        let media = media::index(&presentation);
+        serde_json::to_vec(&preview(&presentation, &media)).map_err(|e| e.to_string())
     })
 }
 
-fn preview(presentation: &Presentation) -> J {
-    let mut slides=Vec::new();
+fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
+    let mut slides = Vec::with_capacity(presentation.slides.len());
     let mut note_budget = NOTES_PREVIEW_BYTES;
     for (i,slide) in presentation.slides.iter().enumerate() {
         let shapes:Vec<J>=slide.shapes.iter().take(MAX_PREVIEW_SHAPES).map(|shape|{
@@ -96,7 +98,7 @@ fn preview(presentation: &Presentation) -> J {
                     _=>None,
                 });
             let image_id = media::picture_id(shape)
-                .filter(|&id| presentation.media(id).is_some_and(media::previewable))
+                .filter(|id| media.get(id).is_some_and(|item| media::previewable(item)))
                 .map(|id| id.0);
             let geometry=serde_json::to_value(&shape.geom).unwrap_or(J::Null);
             json!({
@@ -123,6 +125,7 @@ fn preview(presentation: &Presentation) -> J {
             "name":slide.name, "shapes":shapes,
             "notes":notes_editable.then_some(notes),
             "shapeCount":slide.shapes.len(),
+            "canAddShape":slide.shapes.len()<MAX_PREVIEW_SHAPES,
             "truncated":slide.shapes.len()>MAX_PREVIEW_SHAPES,
         }));
     }
@@ -163,7 +166,32 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                 if text.trim().is_empty() {return Err("Text must not be empty".into())}
                 add_text(&mut p,index,text,false)?;
             },
+            "add_shape" => {
+                let (preset, name) = match value["preset"].as_str() {
+                    Some("rect") => ("rect", "Rectangle"),
+                    Some("roundRect") => ("roundRect", "Rounded Rectangle"),
+                    Some("ellipse") => ("ellipse", "Oval"),
+                    _ => return Err("Unsupported shape preset".into()),
+                };
+                let index = value["slide"].as_u64().and_then(|n| usize::try_from(n).ok())
+                    .filter(|&i| i < p.slides.len()).ok_or("Slide index out of bounds")?;
+                if p.slides[index].shapes.len() >= MAX_PREVIEW_SHAPES {
+                    return Err("Slide has reached the preview shape limit".into());
+                }
+                let id = ShapeId(p.alloc_id().ok_or("No free shape identifier")?);
+                let (w, h) = (p.slide_size.width, p.slide_size.height);
+                let shape = Shape {
+                    id,
+                    name: name.into(),
+                    geom: Geom::preset(preset),
+                    xfrm: Some(Xfrm::new(w * 0.33, h * 0.33, w * 0.34, h * 0.34)),
+                    fill: Some(Fill::solid(ColorRef::rgb(Rgba::rgb(204, 98, 67)))),
+                    ..Default::default()
+                };
+                Arc::make_mut(&mut p.slides[index]).shapes.push(shape);
+            },
             "edit_text"=>{
+                let text=value.get("text").and_then(J::as_str).ok_or("Missing shape text")?;
                 let id=value.get("shape").and_then(J::as_u64)
                     .and_then(|n|u32::try_from(n).ok())
                     .ok_or("Missing shape identifier")?;
@@ -171,7 +199,7 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                 let shape=Arc::make_mut(slide).shape_mut(ShapeId(id)).ok_or("Shape not found")?;
                 if shape.locked {return Err("Shape is locked".into())}
                 let body=shape.text.as_mut().ok_or("Shape is not a text shape")?;
-                *body=TextBody::from_text(text);
+                deckcraft_model::edit::replace_text(body, text);
             },
             "transform_shape" => {
                 let id = value["shape"].as_u64().and_then(|n| u32::try_from(n).ok())
@@ -250,6 +278,58 @@ mod tests {
         let j=v.to_string();
         bytes(ac_pptx_edit(data.as_ptr(),data.len(),j.as_ptr(),j.len()))
     }
+    #[test]
+    fn inserted_shapes_export_as_visible_movable_presets() {
+        let mut data = bytes(ac_pptx_create(std::ptr::null(), 0));
+        let existing = load(&data).unwrap().slides[0].shapes.len();
+        let presets = ["rect", "roundRect", "ellipse"];
+        for preset in presets {
+            data = edit(&data, json!({"action":"add_shape","slide":0,"preset":preset}));
+        }
+        let reopened = load(&data).unwrap();
+        assert_eq!(reopened.slides[0].shapes.len(), existing + presets.len());
+        let report = preview(&reopened, &media::index(&reopened));
+        let shapes = report["slides"][0]["shapes"].as_array().unwrap();
+        for (shape, preset) in shapes[existing..].iter().zip(presets) {
+            assert_eq!(shape["geometry"]["name"], preset);
+            assert_eq!(shape["fillRgb"], "#CC6243");
+            assert_eq!(shape["movable"], true);
+        }
+        let id = reopened.slides[0].shapes.last().unwrap().id;
+        let moved = edit(&data, json!({"action":"transform_shape","slide":0,"shape":id.0,
+            "x":50,"y":65,"w":170,"h":85}));
+        let reopened = load(&moved).unwrap();
+        let shape = reopened.slides[0].shape(id).unwrap();
+        let rect = shape.xfrm.as_ref().unwrap();
+        assert_eq!(shape.geom.preset_name(), Some("ellipse"));
+        assert_eq!((rect.x, rect.y, rect.w, rect.h), (50.0, 65.0, 170.0, 85.0));
+    }
+
+    #[test]
+    fn editing_part_of_shape_text_preserves_untouched_runs_and_insets() {
+        use deckcraft_model::text::{Run, RunProps};
+
+        let mut deck = Presentation::default();
+        let id = ShapeId(add_text(&mut deck, 0, "До текста после", false).unwrap());
+        let slide = Arc::make_mut(&mut deck.slides[0]);
+        let body = slide.shape_mut(id).unwrap().text.as_mut().unwrap();
+        body.body.inset_l = Some(24.0);
+        body.paragraphs[0].runs = vec![
+            Run::with("До ", RunProps { bold: Some(true), ..Default::default() }),
+            Run::new("текста"),
+            Run::with(" после", RunProps { italic: Some(true), ..Default::default() }),
+        ];
+        let original = save(&deck).unwrap();
+        let edited = edit(&original, json!({"action":"edit_text","slide":0,"shape":id.0,"text":"До правки 😀 после"}));
+        let reopened = load(&edited).unwrap();
+        let body = reopened.slides[0].shape(id).unwrap().text.as_ref().unwrap();
+        assert_eq!(body.text(), "До правки 😀 после");
+        assert_eq!(body.body.inset_l, Some(24.0));
+        let runs = &body.paragraphs[0].runs;
+        assert_eq!(runs.first().unwrap().props.bold, Some(true));
+        assert_eq!(runs.last().unwrap().props.italic, Some(true));
+    }
+
     #[test]
     fn deck_round_trip_create_add_slide_add_text_change_delete(){
         let initial=bytes(ac_pptx_create(std::ptr::null(),0));

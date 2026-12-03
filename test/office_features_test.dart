@@ -261,6 +261,42 @@ void main() {
     },
   );
 
+  testWidgets('An inserted oval is selected and supports undo and redo', (
+    tester,
+  ) async {
+    final backend = FeaturesBackend({
+      'width': 960,
+      'height': 540,
+      'slides': [
+        {'id': 0, 'shapes': []},
+      ],
+    });
+    await setup(
+      tester,
+      const Size(360, 740),
+      1.6,
+      NativeDeckScreen(
+        backend: backend,
+        launch: EditorLaunch(bytes: await backend.create()),
+      ),
+    );
+    await tool(tester, 'Вставка', 'Фигура');
+    await press(tester, 'Овал');
+    expect(backend.requests.single, {
+      'action': 'add_shape',
+      'slide': 0,
+      'preset': 'ellipse',
+    });
+    final oval = find.byKey(const ValueKey('deck-object-0-42'));
+    expect(oval, findsOneWidget);
+    expect(find.byKey(const Key('deck-object-resize')), findsOneWidget);
+    await historyAction(tester, true);
+    expect(oval, findsNothing);
+    await historyAction(tester, false);
+    expect(oval, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Slide reorder is reversible and failed restore leaves history available for retry',
     (tester) async {

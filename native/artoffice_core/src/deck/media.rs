@@ -18,6 +18,16 @@ const MAX_READER_REFS: usize = 4096;
 const MAX_READERS: usize = 2;
 const MAX_PREVIEW_RESPONSE_BYTES: usize = 128 * 1024 * 1024;
 
+pub(super) type MediaIndex<'a> = HashMap<MediaId, &'a MediaItem>;
+
+pub(super) fn index(presentation: &Presentation) -> MediaIndex<'_> {
+    let mut media = HashMap::with_capacity(presentation.media.len());
+    for item in &presentation.media {
+        media.entry(item.id).or_insert(item);
+    }
+    media
+}
+
 pub(super) fn picture_id(shape: &Shape) -> Option<MediaId> {
     match (&shape.kind, &shape.fill) {
         (ShapeKind::Picture { fill }, _) | (_, Some(Fill::Picture(fill))) => Some(fill.media),
@@ -105,15 +115,9 @@ struct Pictures {
 }
 
 impl Pictures {
-    fn collect(presentation: &Presentation) -> Self {
+    fn collect(presentation: &Presentation, media: &MediaIndex<'_>) -> Self {
         let mut pictures = Self::default();
         let mut budget = MAX_READER_BYTES;
-        // Index the source media once, since presentation.media scans a vector.
-        let media_by_id: HashMap<_, _> = presentation
-            .media
-            .iter()
-            .map(|media| (media.id, media))
-            .collect();
         for (index, slide) in presentation.slides.iter().enumerate() {
             for id in slide
                 .shapes
@@ -125,7 +129,7 @@ impl Pictures {
                     return pictures;
                 }
                 if let Entry::Vacant(entry) = pictures.media.entry(id) {
-                    let Some(media) = media_by_id.get(&id) else {
+                    let Some(media) = media.get(&id) else {
                         continue;
                     };
                     let capacity = media.data.capacity();
@@ -177,8 +181,9 @@ pub extern "C" fn ac_pptx_image_reader(
                 return Ok(b"{\"session\":null}".to_vec());
             }
             let presentation = load(decode(data, len, MAX_INPUT_BYTES)?)?;
-            let report = want_preview.then(|| preview(&presentation));
-            let pictures = available.then(|| Pictures::collect(&presentation));
+            let media = index(&presentation);
+            let report = want_preview.then(|| preview(&presentation, &media));
+            let pictures = available.then(|| Pictures::collect(&presentation, &media));
             let id = pictures
                 .filter(|pictures| !pictures.references.is_empty())
                 .and_then(|pictures| {
