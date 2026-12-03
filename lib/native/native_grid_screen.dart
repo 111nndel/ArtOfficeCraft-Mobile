@@ -1442,7 +1442,13 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
   bool get canEditSheets => !busy && !structureProtected &&
       book != null && book!.length <= history.byteBudget;
 
-  Future<void> editSheet(String operation, {String? name, int? target}) async {
+  Future<void> editSheet(
+    String operation, {
+    String? name,
+    int? target,
+    bool? gridlines,
+    String? color,
+  }) async {
     if (book == null) return;
     if (structureProtected) { tip('Структура книги защищена'); return; }
     final previous = book!;
@@ -1455,7 +1461,8 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       tip('В книге должен остаться хотя бы один видимый лист');
       return;
     }
-    final preserveView = operation == 'rename' || operation == 'move';
+    final preserveView = const {'rename', 'move', 'gridlines', 'tab_color'}
+        .contains(operation);
     final next = switch (operation) {
       'add' => sheets.length,
       'move' || 'unhide' => target!,
@@ -1476,6 +1483,8 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       'sheet': sheetIndex, 'address': selected,
       if (inputDirty) 'value': input.text,
       'name': ?name,
+      'on': ?gridlines,
+      'color': ?color,
       if (operation == 'move') 'to': target,
       if (operation == 'unhide') 'target': target,
     }, window, preserveView ? selected : 'A1');
@@ -1492,7 +1501,12 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     tip(switch (operation) {
       'add' => 'Лист создан', 'rename' => 'Лист переименован',
       'move' => 'Лист перемещён', 'delete' => 'Лист удалён',
-      'hide' => 'Лист скрыт', _ => 'Лист показан',
+      'hide' => 'Лист скрыт',
+      'gridlines' => gridlines == true
+          ? 'Линии сетки показаны'
+          : 'Линии сетки скрыты',
+      'tab_color' => 'Цвет вкладки изменён',
+      _ => 'Лист показан',
     });
   }
 
@@ -2082,6 +2096,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
               action(color.$1, icon, {property: color.$2}),
           ],
         );
+    final canEditAppearance = canEditSheets && undoableEditBlocked == null;
     final zoomTool = EditorTool(
       'Масштаб',
       Icons.zoom_in,
@@ -2137,6 +2152,17 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
           ],
           'Вид': [
             zoomTool,
+            EditorTool(
+              layout.showGridlines
+                  ? 'Скрыть линии сетки'
+                  : 'Показать линии сетки',
+              Icons.grid_on,
+              onPressed: canEditAppearance
+                  ? () => run(
+                      () => editSheet('gridlines', gridlines: !layout.showGridlines),
+                    )
+                  : null,
+            ),
             EditorTool(
               headingsPinned ? 'Открепить заголовки' : 'Закрепить заголовки',
               Icons.push_pin_outlined,
@@ -2506,6 +2532,26 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                 ),
               EditorTool('Переименовать лист', Icons.edit_outlined,
                 onPressed: canEditSheets ? renameSheet : null),
+              EditorTool(
+                'Цвет вкладки листа',
+                Icons.palette_outlined,
+                children: [
+                  for (final (label, color) in const [
+                    ('Без цвета', 'none'),
+                    ('Синий', '#3565CA'),
+                    ('Зелёный', '#17815C'),
+                    ('Красный', '#C64246'),
+                    ('Фиолетовый', '#7B45A0'),
+                  ])
+                    EditorTool(
+                      label,
+                      color == 'none' ? Icons.format_color_reset : Icons.circle,
+                      onPressed: canEditAppearance
+                          ? () => run(() => editSheet('tab_color', color: color))
+                          : null,
+                    ),
+                ],
+              ),
               EditorTool('Переместить лист влево', Icons.arrow_back,
                 onPressed: canEditSheets && visibleSheets.first != sheetIndex
                     ? () => run(() => editSheet('move', target:
@@ -2715,9 +2761,33 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                                       ? const Color(0xff17815c)
                                       : null,
                                 ),
-                                child: Text(
-                                  sheets[i]['name']?.toString() ??
-                                      tr(context, 'Лист'),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (DocumentColors.explicitRgb(
+                                          sheets[i]['tabColor'],
+                                        )
+                                        case final Color color) ...[
+                                      Container(
+                                        key: ValueKey('grid-sheet-tab-color-$i'),
+                                        width: 8,
+                                        height: 8,
+                                        decoration: BoxDecoration(
+                                          color: color,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Theme.of(context)
+                                                .colorScheme.outline,
+                                            width: .6,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    Text(
+                                      sheets[i]['name']?.toString() ?? tr(context, 'Лист'),
+                                    ),
+                                  ],
                                 ),
                               ),
                           ],

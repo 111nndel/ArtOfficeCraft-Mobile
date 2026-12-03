@@ -64,20 +64,29 @@ class FeaturesBackend implements DocumentBackend {
             .map((b) => b['text'])
             .toList();
       case 'sheet_structure':
-        if (request['operation'] != 'add') {
-          throw UnsupportedError('Sheet actions use real-engine integration tests');
-        }
         if (request['value'] != null) {
           data['sheets'][request['sheet']]['cells'][request['address']] = {
             'input': request['value'], 'display': request['value'],
           };
         }
         final sheets = data['sheets'] as List;
-        sheets.add({
-          'name': request['name'] ?? 'Sheet${sheets.length + 1}',
-          'cells': <String, dynamic>{},
-        });
-        data['activeSheet'] = sheets.length - 1;
+        switch (request['operation']) {
+          case 'add':
+            sheets.add({
+              'name': request['name'] ?? 'Sheet${sheets.length + 1}',
+              'cells': <String, dynamic>{},
+            });
+            data['activeSheet'] = sheets.length - 1;
+          case 'gridlines':
+            data['layout'] = {
+              ...?data['layout'] as Map?,
+              'showGridlines': request['on'],
+            };
+          case 'tab_color':
+            sheets[request['sheet']]['tabColor'] = request['color'];
+          default:
+            throw UnsupportedError('Sheet actions use real-engine integration tests');
+        }
       case 'format_range':
       case 'clear_range':
         final range = GridSelection.parse(request['range'] as String)!;

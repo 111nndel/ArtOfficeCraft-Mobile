@@ -56,6 +56,46 @@ Future<void> historyAction(WidgetTester tester, bool undo) async {
 }
 
 void main() {
+  testWidgets('Worksheet appearance can be edited and undone', (tester) async {
+    final backend = FeaturesBackend({
+      'sheets': [
+        {'name': 'Бюджет', 'cells': <String, dynamic>{}},
+      ],
+    });
+    await setup(
+      tester,
+      const Size(393, 873),
+      1.6,
+      NativeGridScreen(
+        backend: backend,
+        launch: EditorLaunch(bytes: await backend.create()),
+      ),
+    );
+    final panel = find.byType(EditorToolPanel);
+    final sections = tester.widget<EditorToolPanel>(panel).sections;
+    tester.state<EditorToolPanelState>(panel)
+        .openTool(sections.indexWhere((section) => section.label == 'Вид'), []);
+    await tester.pumpAndSettle();
+    await press(tester, 'Скрыть линии сетки');
+    expect(backend.viewed!['layout']['showGridlines'], false);
+    expect(find.text('Показать линии сетки'), findsOneWidget);
+
+    await tool(tester, 'Вид', 'Управление листами');
+    await press(tester, 'Цвет вкладки листа');
+    await press(tester, 'Синий');
+    expect(backend.viewed!['sheets'][0]['tabColor'], '#3565CA');
+    await tester.tap(find.byTooltip('Свернуть инструменты'));
+    await tester.pumpAndSettle();
+    final marker = find.byKey(const ValueKey('grid-sheet-tab-color-0'));
+    expect(marker, findsOneWidget);
+    await historyAction(tester, true);
+    expect(marker, findsNothing);
+    expect(backend.viewed!['layout']['showGridlines'], false);
+    await historyAction(tester, true);
+    expect(backend.viewed!['layout'], isNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Word lazily mounts paragraphs and finds a match near the end', (
     tester,
   ) async {

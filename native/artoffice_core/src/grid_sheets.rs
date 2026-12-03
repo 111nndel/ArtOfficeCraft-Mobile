@@ -1,6 +1,6 @@
 //! Mobile sheet actions reuse GridCraft's reference-aware structural commands.
 use gridcraft_core::CellRef;
-use gridcraft_model::{Visibility, Workbook};
+use gridcraft_model::{Color, Visibility, Workbook};
 use serde_json::{Value as Json, json};
 use std::sync::Arc;
 
@@ -8,9 +8,12 @@ use super::grid::{command_session, put, write};
 
 pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, req: &Json) -> Result<Vec<u8>, String> {
     let active = CellRef::parse(address).ok_or("Invalid A1 reference")?;
-    wb.sheet(sheet).ok_or("Sheet index out of bounds")?;
+    let target = wb.sheet(sheet).ok_or("Sheet index out of bounds")?;
     if wb.protected_structure { return Err("Workbook structure is protected".into()); }
     let op = req["operation"].as_str().ok_or("Missing sheet operation")?;
+    if matches!(op, "gridlines" | "tab_color") && target.protection.is_some() {
+        return Err("Protected sheet appearance cannot be changed".into());
+    }
     let index = |key: &str| req[key].as_u64().and_then(|v| usize::try_from(v).ok())
         .filter(|&i| i < wb.sheets.len()).ok_or_else(|| format!("Invalid sheet {key}"));
     let mut params = json!({"sheet":sheet});
@@ -25,6 +28,17 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, req: &Json) ->
         "delete" => "home.deleteSheet",
         "hide" => "sheet.hide",
         "unhide" => { params["sheet"] = json!(index("target")?); "sheet.unhide" }
+        "gridlines" => {
+            params["on"] = json!(req["on"].as_bool().ok_or("Missing gridlines visibility")?);
+            "view.gridlines"
+        }
+        "tab_color" => {
+            let color = req["color"].as_str()
+                .filter(|color| *color == "none" || Color::from_hex(color).is_some())
+                .ok_or("Invalid tab color")?;
+            params["color"] = json!(color);
+            "sheet.tabColor"
+        }
         _ => return Err("Unknown sheet operation".into()),
     };
     if matches!(op, "add" | "rename") {
@@ -80,6 +94,24 @@ mod tests {
         let data = unsafe { std::slice::from_raw_parts(result.ptr, result.len) }.to_vec();
         let status = result.status; crate::ac_result_free(result);
         if status == 0 { Ok(data) } else { Err(String::from_utf8_lossy(&data).into_owned()) }
+    }
+    #[test]
+    fn appearance_roundtrips_per_sheet_and_keeps_pending_input() {
+        let original = write(&source()).unwrap();
+        let hidden = invoke(&original, json!({"operation":"gridlines","on":false,"value":"17"})).unwrap();
+        let styled = invoke(&hidden, json!({"operation":"tab_color","color":"#3565CA"})).unwrap();
+        let wb = workbook(&styled).unwrap();
+        let source = wb.sheet(0).unwrap();
+        assert!(!source.show_gridlines);
+        assert_eq!(source.tab_color, Color::from_hex("#3565CA"));
+        assert_eq!(source.value(at("A1")), Value::number(17.0));
+        assert_eq!(wb.sheet(1).unwrap().value(at("A1")), Value::number(34.0));
+        assert!(wb.sheet(1).unwrap().show_gridlines);
+        assert!(wb.sheet(1).unwrap().tab_color.is_none());
+
+        let cleared = invoke(&styled, json!({"operation":"tab_color","color":"none"})).unwrap();
+        assert!(workbook(&cleared).unwrap().sheet(0).unwrap().tab_color.is_none());
+        assert!(invoke(&styled, json!({"operation":"tab_color","color":"not a color"})).is_err());
     }
     #[test]
     fn rename_move_and_pending_input_preserve_references_scopes_and_geometry() {

@@ -6,12 +6,18 @@ use super::{Workbook, Json, json};
 pub(super) struct Document {
     pub workbook: Workbook,
     pub warnings: Json,
+    layouts: Box<[OnceLock<Json>]>,
 }
 impl Document {
     pub fn read(bytes: &[u8]) -> Result<Self, String> {
         let (workbook, report) = gridcraft_xlsx::read_xlsx(bytes)
             .map_err(|e| format!("GridCraft XLSX read: {e}"))?;
-        Ok(Self { workbook, warnings: serde_json::to_value(report.warnings).map_err(|e|e.to_string())? })
+        let layouts = (0..workbook.sheets.len()).map(|_| OnceLock::new()).collect();
+        Ok(Self { workbook, warnings: serde_json::to_value(report.warnings).map_err(|e|e.to_string())?, layouts })
+    }
+
+    pub fn layout(&self, sheet: usize) -> &Json {
+        self.layouts[sheet].get_or_init(|| super::sheet_layout(&self.workbook.sheets[sheet]))
     }
 }
 #[derive(Default)]
@@ -42,7 +48,7 @@ pub(super) fn command(bytes: &[u8], req: &Json) -> Result<Vec<u8>, String> {
             if operation == "close" { readers.documents.remove(&id); json!({}) }
             else {
                 let document = readers.documents.get(&id).ok_or("Workbook reader is closed")?;
-                return super::inspect_window(&document.workbook, &document.warnings, &req["view"]);
+                return super::inspect_window(document, &req["view"]);
             }
         }
         _ => return Err("Unknown workbook reader operation".into()),
