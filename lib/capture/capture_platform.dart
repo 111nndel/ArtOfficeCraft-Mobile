@@ -5,9 +5,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
-const captureChannel = MethodChannel('omni/capture');
+const _captureChannel = MethodChannel('omni/capture');
 
-enum CaptureSource { camera, gallery, speech }
+enum CaptureSource { camera, gallery }
 
 Future<Uint8List?> pickCapturePhoto(CaptureSource source) async {
   final selected = await ImagePicker().pickImage(
@@ -81,7 +81,7 @@ Future<Uint8List> readCapturePhoto(XFile file) async {
   } finally {
     if (Platform.isAndroid) {
       try {
-        await captureChannel.invokeMethod<void>('releasePhoto', {
+        await _captureChannel.invokeMethod<void>('releasePhoto', {
           'path': file.path,
         });
       } on PlatformException {

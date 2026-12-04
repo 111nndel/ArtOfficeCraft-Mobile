@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -33,27 +32,22 @@ class CaptureScreen extends StatefulWidget {
   State<CaptureScreen> createState() => _CaptureScreenState();
 }
 
-class _CaptureScreenState extends State<CaptureScreen>
-    with WidgetsBindingObserver {
+class _CaptureScreenState extends State<CaptureScreen> {
   final _text = TextEditingController();
   List<CaptureField> _fields = [];
   Uint8List? _photo;
   String? _status, _error;
-  String _language = 'ru-RU';
   String? _server;
   String? _apiKey;
   String? _automaticText;
-  bool _listening = false;
-  bool get _speech => widget.source == CaptureSource.speech;
   bool get _busy => _status != null;
   bool get _hasResult => _fields.isNotEmpty || _text.text.trim().isNotEmpty;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _speech) return;
+      if (!mounted) return;
       if (widget.recoveredPhoto case final Uint8List photo) {
         _run('Распознаём фото…', () => _recognizePhoto(photo));
       } else {
@@ -63,26 +57,7 @@ class _CaptureScreenState extends State<CaptureScreen>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused && _listening) {
-      unawaited(_cancelSpeech());
-    }
-  }
-
-  Future<void> _cancelSpeech() async {
-    try {
-      await captureChannel.invokeMethod<void>('cancel');
-    } on PlatformException {
-      // The session can already be closed by Android.
-    } on MissingPluginException {
-      // Dictation is available through the Android platform channel only.
-    }
-  }
-
-  @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    if (_listening) unawaited(_cancelSpeech());
     _text.dispose();
     super.dispose();
   }
@@ -99,15 +74,6 @@ class _CaptureScreenState extends State<CaptureScreen>
       if (mounted) {
         setState(
           () => _error = switch (error) {
-            PlatformException(code: 'PERMISSION') =>
-              'Разрешите доступ к микрофону в Android.',
-            PlatformException(code: 'LANGUAGE') =>
-              'Установите офлайн-язык распознавания в Android.',
-            PlatformException(code: 'NO_SPEECH' || 'TIMEOUT') =>
-              'Речь не распознана. Попробуйте ещё раз.',
-            PlatformException(code: 'UNAVAILABLE') ||
-            MissingPluginException() =>
-              'Офлайн-диктовка недоступна на этом устройстве.',
             FormatException(:final message) => message,
             _ => 'Не удалось выполнить действие. Проверьте фото, сервис или разрешения.',
           },
@@ -115,10 +81,7 @@ class _CaptureScreenState extends State<CaptureScreen>
       }
     } finally {
       if (mounted) {
-        setState(() {
-          _status = null;
-          _listening = false;
-        });
+        setState(() => _status = null);
       }
     }
   }
@@ -167,19 +130,6 @@ class _CaptureScreenState extends State<CaptureScreen>
       );
     }
   }
-
-  Future<void> _listen() => _run('Слушаю…', () async {
-    setState(() => _listening = true);
-    final result = await captureChannel.invokeMethod<String>('listen', {
-      'language': _language,
-    });
-    if (mounted && result != null && result.trim().isNotEmpty) {
-      _text.text = [
-        if (_text.text.isNotEmpty) _text.text,
-        result.trim(),
-      ].join('\n');
-    }
-  });
 
   Future<void> _structured() async {
     final photo = _photo;
@@ -285,78 +235,41 @@ class _CaptureScreenState extends State<CaptureScreen>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: UiText(_speech ? 'Диктовка' : 'Сканирование')),
+    appBar: AppBar(title: const UiText('Сканирование')),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (_speech)
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final (locale, label) in [
-                  ('ru-RU', 'Русский'),
-                  ('en-US', 'English'),
-                ])
-                  ChoiceChip(
-                    label: Text(label),
-                    selected: _language == locale,
-                    onSelected: _busy
-                        ? null
-                        : (_) => setState(() => _language = locale),
-                  ),
-                FilledButton.icon(
-                  onPressed: _listening
-                      ? () async {
-                          try {
-                            await captureChannel.invokeMethod<void>('stop');
-                          } on PlatformException {
-                            await _cancelSpeech();
-                          }
-                        }
-                      : _busy
-                      ? null
-                      : _listen,
-                  icon: Icon(_listening ? Icons.stop : Icons.mic_none),
-                  label: UiText(
-                    _listening ? 'Завершить диктовку' : 'Начать диктовку',
-                  ),
-                ),
-              ],
-            )
-          else ...[
-            if (_photo case final Uint8List photo)
-              Image.memory(
-                photo,
-                height: 180,
-                fit: BoxFit.contain,
-                cacheHeight: 480,
-              ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : () => _pick(CaptureSource.camera),
-                  icon: const Icon(Icons.photo_camera_outlined),
-                  label: const UiText('Снять документ'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : () => _pick(CaptureSource.gallery),
-                  icon: const Icon(Icons.photo_library_outlined),
-                  label: const UiText('Выбрать фото'),
-                ),
-                if (_photo != null)
-                  FilledButton.tonalIcon(
-                    onPressed: _busy ? null : _structured,
-                    icon: const Icon(Icons.badge_outlined),
-                    label: const UiText('Поля документов РФ'),
-                  ),
-              ],
+          if (_photo case final Uint8List photo)
+            Image.memory(
+              photo,
+              height: 180,
+              fit: BoxFit.contain,
+              cacheHeight: 480,
             ),
-          ],
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _busy ? null : () => _pick(CaptureSource.camera),
+                icon: const Icon(Icons.photo_camera_outlined),
+                label: const UiText('Снять документ'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : () => _pick(CaptureSource.gallery),
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const UiText('Выбрать фото'),
+              ),
+              if (_photo != null)
+                FilledButton.tonalIcon(
+                  onPressed: _busy ? null : _structured,
+                  icon: const Icon(Icons.badge_outlined),
+                  label: const UiText('Поля документов РФ'),
+                ),
+            ],
+          ),
           if (_status case final String status) ...[
             const SizedBox(height: 12),
             const LinearProgressIndicator(),

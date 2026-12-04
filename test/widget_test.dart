@@ -8,7 +8,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Снять документ'), findsOneWidget);
     expect(find.text('Выбрать фото'), findsOneWidget);
-    expect(find.text('Диктовка'), findsOneWidget);
+    expect(find.text('Диктовка'), findsNothing);
     expect(find.text('Что создадим?'), findsNothing);
   });
 

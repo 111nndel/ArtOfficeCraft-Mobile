@@ -2,6 +2,7 @@ import '../platform/document_files.dart';
 import '../platform/application_storage.dart';
 import '../ai/local_proofreader.dart';
 import '../ai/word_proofreading_dialog.dart';
+import '../dictation/word_dictation_dialog.dart';
 import '../workspace/document_picker.dart';
 import '../workspace/editor_kind.dart';
 import '../l10n/app_strings.dart';
@@ -238,14 +239,25 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
   int? activeBlock;
   bool inlineDirty = false;
   bool operationPending = false;
+  String? _dictationLanguage;
+
+  int? get _dictationTarget {
+    final id = activeBlock ?? selectedBlock;
+    final position = id == null ? null : textIndex.positionOf(id);
+    return position != null && blocks[position]['editable'] == true ? id : null;
+  }
 
   void selectionChanged() {
     if (mounted) setState(() {});
     queueDraft();
   }
 
-  void startInline(Map<String, dynamic> block, {bool focus = true}) {
-    inline.load(block);
+  void startInline(
+    Map<String, dynamic> block, {
+    bool focus = true,
+    TextSelection? selection,
+  }) {
+    inline.load(block, selection: selection);
     setState(() {
       activeBlock = block['block'] as int;
       selectedBlock = activeBlock;
@@ -380,6 +392,85 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         changed = true;
         selectedBlock = id;
       });
+    });
+  }
+
+  static final _afterWord = RegExp(
+    r'[\p{L}\p{M}\p{N}.,!?;:…»)]$',
+    unicode: true,
+  );
+  static final _beforeWord = RegExp(r'^[\p{L}\p{N}]', unicode: true);
+
+  Future<void> dictate() async {
+    final id = _dictationTarget;
+    final sourceDocument = document;
+    if (id == null || sourceDocument == null || busy || operationPending) {
+      return;
+    }
+    final editing = activeBlock == id;
+    final before = editing
+        ? inline.text
+        : blocks[textIndex.positionOf(id)!]['text']?.toString() ?? '';
+    final selection = inline.selection;
+    final start = editing && selection.isValid
+        ? selection.start.clamp(0, before.length)
+        : before.length;
+    final end = editing && selection.isValid
+        ? selection.end.clamp(start, before.length)
+        : start;
+    inlineFocus.unfocus();
+    final dictated = await showDialog<({String text, String language})>(
+      context: context,
+      builder: (_) => WordDictationDialog(
+        language:
+            _dictationLanguage ??
+            (Localizations.localeOf(context).languageCode == 'en'
+                ? 'en-US'
+                : 'ru-RU'),
+      ),
+    );
+    if (!mounted ||
+        dictated == null ||
+        !identical(document, sourceDocument) ||
+        _dictationTarget != id ||
+        (editing && (activeBlock != id || inline.text != before))) {
+      return;
+    }
+    _dictationLanguage = dictated.language;
+    final left = before.substring(0, start);
+    final right = before.substring(end);
+    final words = dictated.text;
+    final prefix = _afterWord.hasMatch(left) && _beforeWord.hasMatch(words)
+        ? ' '
+        : '';
+    final suffix = _afterWord.hasMatch(words) && _beforeWord.hasMatch(right)
+        ? ' '
+        : '';
+    final text = '$left$prefix$words$suffix$right';
+    if (text == before) return;
+    if (utf8.encode(text).length > 65536) {
+      inform('Для диктовки выберите более короткий абзац.');
+      return;
+    }
+    await guarded(() async {
+      final previous = document!;
+      final updated = await engine!.editAndInspect(previous, {
+        'action': 'paragraph',
+        'block': id,
+        'text': text,
+      });
+      await updatePreview(updated.bytes, preview: updated.preview);
+      if (!mounted) return;
+      history.push(previous);
+      setState(() => changed = true);
+      if (!editing) revealBlock(id);
+      startInline(
+        blocks[textIndex.positionOf(id)!],
+        focus: false,
+        selection: TextSelection.collapsed(
+          offset: left.length + prefix.length + words.length + suffix.length,
+        ),
+      );
     });
   }
 
@@ -1143,6 +1234,12 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                   color: const Color(0xff3565ca),
                 ),
                 actions: [
+                  if (_dictationTarget != null)
+                    IconButton(
+                      tooltip: tr(context, 'Диктовка'),
+                      onPressed: busy || operationPending ? null : dictate,
+                      icon: const Icon(Icons.mic_none),
+                    ),
                   EditorFileMenu(
                     commands: [
                       EditorCommand(

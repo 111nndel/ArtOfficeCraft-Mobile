@@ -841,6 +841,8 @@ const english = <String, String>{
   "Диктовка": "Dictation",
   "Начать диктовку": "Start dictation",
   "Завершить диктовку": "Finish dictation",
+  "Вставьте готовый фрагмент и продолжите диктовку.": "Insert this passage to continue dictating.",
+  "Для диктовки выберите более короткий абзац.": "Choose a shorter paragraph for dictation.",
   "Распознанный текст": "Recognized text",
   "Результат распознавания": "Recognition result",
   "Поля документов РФ": "Russian document fields",

@@ -490,7 +490,6 @@ class _HomeScreenState extends State<HomeScreen> {
               for (final (source, icon, label) in const [
                 (CaptureSource.camera, Icons.document_scanner_outlined, 'Снять документ'),
                 (CaptureSource.gallery, Icons.photo_library_outlined, 'Выбрать фото'),
-                (CaptureSource.speech, Icons.mic_none, 'Диктовка'),
               ])
                 ListTile(
                   minTileHeight: 60,
