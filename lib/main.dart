@@ -29,15 +29,15 @@ Future<void> main() async {
   final documentColors = DocumentColorSettings();
   await Future.wait([appearance.load(), documentColors.load()]);
   runApp(
-    ArtOfficeCraftApp(
+    OmnialldocApp(
       themeSettings: appearance,
       documentColorSettings: documentColors,
     ),
   );
 }
 
-class ArtOfficeCraftApp extends StatefulWidget {
-  const ArtOfficeCraftApp({
+class OmnialldocApp extends StatefulWidget {
+  const OmnialldocApp({
     super.key,
     this.initialLanguage,
     this.themeSettings,
@@ -59,10 +59,10 @@ class ArtOfficeCraftApp extends StatefulWidget {
   final ThemeSettings? themeSettings;
   final DocumentColorSettings? documentColorSettings;
   @override
-  State<ArtOfficeCraftApp> createState() => _ArtOfficeCraftAppState();
+  State<OmnialldocApp> createState() => _OmnialldocAppState();
 }
 
-class _ArtOfficeCraftAppState extends State<ArtOfficeCraftApp>
+class _OmnialldocAppState extends State<OmnialldocApp>
     with WidgetsBindingObserver {
   late final appearance =
       widget.themeSettings ?? ThemeSettings(storage: widget.storage);
@@ -160,7 +160,7 @@ class _ArtOfficeCraftAppState extends State<ArtOfficeCraftApp>
           ...GlobalMaterialLocalizations.delegates,
         ],
         debugShowCheckedModeBanner: false,
-        title: 'ArtOfficeCraft Mobile',
+        title: 'Omnialldoc',
         themeMode: appearance.mode,
         theme: OfficeTheme.build(Brightness.light),
         darkTheme: OfficeTheme.build(Brightness.dark),

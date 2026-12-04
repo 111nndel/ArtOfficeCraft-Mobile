@@ -122,7 +122,7 @@ async function openPicker(kind){
   tap(await waitFor('Download'));tap(await waitFor('AOC-QA-018'));tap(await waitFor('Formatted.xlsx'));
   // If the emulator has another handler, select this app and the persistent choice.
   await pause(500);
-  const choice=nodes().find(n=>n.label==='ArtOfficeCraft Mobile');
+  const choice=nodes().find(n=>n.label==='Omnialldoc');
   if(choice){tap(choice);await pause(200);const always=nodes().find(n=>/^Always$/i.test(n.label));if(always)tap(always);}
   await waitFor(n=>n.package===pkg&&n.label.startsWith('Formatted.xlsx'),'Cold external open');
   await waitFor(/Imported merged title/);shot('external-cold-open');

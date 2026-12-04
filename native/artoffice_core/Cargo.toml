@@ -9,8 +9,8 @@ license = "MIT OR Apache-2.0"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-wordcraft-doc = { path = "../../upstream/staged/wordcraft/v0.20.0-72798d3db1b1/crates/doc" }
-wordcraft-docx = { path = "../../upstream/staged/wordcraft/v0.20.0-72798d3db1b1/crates/docx" }
+wordcraft-doc = { path = "../../upstream/staged/wordcraft/v0.20.1-f2e6403b9cf5/crates/doc" }
+wordcraft-docx = { path = "../../upstream/staged/wordcraft/v0.20.1-f2e6403b9cf5/crates/docx" }
 serde_json = "1"
 png = "0.18.1"
 pdfcraft-render = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/render" }

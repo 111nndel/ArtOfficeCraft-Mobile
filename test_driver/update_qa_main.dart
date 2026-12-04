@@ -60,5 +60,5 @@ Future<void> main() async {
     source: GitHubUpdates(client: FixtureClient.new),
   );
   await updates.load();
-  runApp(ArtOfficeCraftApp(initialLanguage: 'en', updates: updates));
+  runApp(OmnialldocApp(initialLanguage: 'en', updates: updates));
 }

@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
 import 'dart:ui' as ui;
 
+import 'package:artofficecraft_mobile/capture/capture_platform.dart';
+import 'package:artofficecraft_mobile/capture/capture_screen.dart';
 import 'package:artofficecraft_mobile/native/document_backend.dart';
 import 'package:artofficecraft_mobile/native/grid_window.dart';
 import 'package:artofficecraft_mobile/native/gridcraft_bridge.dart';
@@ -19,6 +21,7 @@ import 'package:artofficecraft_mobile/ui/page_reading.dart';
 import 'package:artofficecraft_mobile/ui/pdf_viewport.dart';
 import 'package:artofficecraft_mobile/ui/sheet_viewport.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
+import 'package:artofficecraft_mobile/workspace/editor_kind.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -97,7 +100,7 @@ Uint8List pdfObjects(List<List<int>> objects) {
   return pdf.takeBytes();
 }
 
-Future<Uint8List> scanFixture() async {
+Future<ui.Image> drawScanFixture() async {
   const width = 1000, height = 440;
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder)..drawColor(Colors.white, BlendMode.src);
@@ -113,6 +116,12 @@ Future<Uint8List> scanFixture() async {
   final picture = recorder.endRecording();
   final image = await picture.toImage(width, height);
   picture.dispose();
+  return image;
+}
+
+Future<Uint8List> scanFixture() async {
+  final image = await drawScanFixture();
+  final width = image.width, height = image.height;
   final data = (await image.toByteData())!;
   final pixels = data.buffer.asUint8List(
     data.offsetInBytes,
@@ -1055,6 +1064,60 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('A photo is recognized and opens as editable XLSX and DOCX', (
+    tester,
+  ) async {
+    final image = await drawScanFixture();
+    final encoded = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+    image.dispose();
+    final output = <EditorKind, Uint8List>{};
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CaptureScreen(
+          source: CaptureSource.gallery,
+          recoveredPhoto: encoded.buffer.asUint8List(
+            encoded.offsetInBytes,
+            encoded.lengthInBytes,
+          ),
+          storage: const AndroidApplicationStorage(),
+          openFile: (kind, bytes, _) async => output[kind] = bytes,
+        ),
+      ),
+    );
+    final text = find.byKey(const Key('capture-reviewed-text'));
+    await until(
+      tester,
+      () => tester.widget<TextField>(text).controller!.text.contains('OFFLINE TEST'),
+      'local photo OCR',
+    );
+    expect(tester.widget<TextField>(text).controller!.text, contains('ПРОВЕРКА ТЕКСТА'));
+    await tester.enterText(text, '001234\n=1+2');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    for (final (kind, label) in [
+      (EditorKind.excel, 'В Excel'),
+      (EditorKind.word, 'В Word'),
+    ]) {
+      await press(tester, label);
+      await until(tester, () => output.containsKey(kind), 'export $label');
+      await tester.pumpAndSettle();
+    }
+    final grid = NativeDocumentBackend(NativeDocumentKind.grid);
+    final word = NativeDocumentBackend(NativeDocumentKind.word);
+    addTearDown(grid.close);
+    addTearDown(word.close);
+    final book = await grid.inspect(output[EditorKind.excel]!);
+    final cells = book['sheets'][0]['cells'] as Map;
+    expect(cells['A1']['display'], '001234');
+    expect(cells['A2']['display'], '=1+2');
+    expect(cells['A2']['formula'], false);
+    final document = await word.inspect(output[EditorKind.word]!);
+    final paragraphs = (document['paragraphs'] as List).join('\n');
+    expect(paragraphs, contains('001234\n=1+2'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('PDF notes can be edited, deleted and restored after saving', (
     tester,

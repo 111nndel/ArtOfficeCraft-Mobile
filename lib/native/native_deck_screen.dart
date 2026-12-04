@@ -196,27 +196,10 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     final strings = Localizations.of<AppStrings>(context, AppStrings);
     String translated(String value) => strings?.translate(value) ?? value;
     if (!await discard()) return;
-    var bytes = await engine!.create();
-    if (widget.launch?.template == true) {
-      bytes = await engine!.edit(bytes, {
-        'action': 'add_text',
-        'slide': 0,
-        'text': translated('Идея, которая объединяет.'),
-      });
-      bytes = await engine!.edit(bytes, {
-        'action': 'add_slide',
-        'text': translated('От идеи — к действию'),
-      });
-      bytes = await engine!.edit(bytes, {
-        'action': 'add_slide',
-        'text': translated('Следующий шаг'),
-      });
-    }
+    final bytes = await engine!.create();
     await load(
       bytes,
-      name: widget.launch?.template == true
-          ? translated('Презентация идеи.pptx')
-          : translated('Новая презентация.pptx'),
+      name: translated('Новая презентация.pptx'),
       changed: true,
     );
     widget.onDocumentChanged?.call();
@@ -243,7 +226,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     if (!loaded) return;
     if (textDraftDirty) await applyTextDraft();
     final saveName =
-        '${filename.replaceFirst(RegExp(r'\.pptx$', caseSensitive: false), '')}-ArtOfficeCraft.pptx';
+        '${filename.replaceFirst(RegExp(r'\.pptx$', caseSensitive: false), '')}-Omnialldoc.pptx';
     final destination = await widget.files.save(
       kind: EditorKind.slides,
       bytes: data!,

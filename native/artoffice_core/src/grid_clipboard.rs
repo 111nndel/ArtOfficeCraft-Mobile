@@ -144,6 +144,40 @@ pub(super) fn paste_text(wb:Workbook, req:&J)->Result<Vec<u8>,String> {
     write(&s.doc().map_err(|e|e.to_string())?.wb)
 }
 
+/// Import reviewed OCR fields as literal text, in one XLSX write.
+pub(super) fn import_text_rows(
+    mut wb: Workbook, idx: usize, address: &str, req: &J,
+) -> Result<Vec<u8>, String> {
+    let start = CellRef::parse(address).ok_or("Invalid destination cell")?;
+    let rows = req["rows"].as_array().filter(|rows| !rows.is_empty() && rows.len() <= 4096)
+        .ok_or("Invalid recognized rows")?;
+    let rows = rows.iter().map(|row| {
+        row.as_array().filter(|cells| !cells.is_empty() && cells.len() <= 4096)
+            .ok_or("Invalid recognized row")
+    }).collect::<Result<Vec<_>, _>>()?;
+    let columns = rows.iter().map(|row| row.len()).max().unwrap_or(0);
+    let area = footprint(start, rows.len() as u32, columns as u32)?;
+    check_area(&wb, idx, area, true, true)?;
+    let sheet = wb.sheet_mut(idx).ok_or("Sheet index out of bounds")?;
+    if sheet.merges.iter().any(|merge| merge.intersects(&area)) {
+        return Err("Import text into an unmerged range".into());
+    }
+    let mut text_bytes = 0;
+    for (r, row) in rows.into_iter().enumerate() {
+        for (c, cell) in row.iter().enumerate() {
+            let text = cell.as_str().filter(|text| {
+                text.encode_utf16().count() <= 32767 && !text.contains('\0')
+            })
+                .ok_or("Invalid recognized cell text")?;
+            text_bytes += text.len();
+            if text_bytes > MAX_TEXT { return Err("Recognized text exceeds 256 KiB".into()); }
+            sheet.set_value(CellRef::new(start.row + r as u32, start.col + c as u32),
+                gridcraft_core::Value::text(text));
+        }
+    }
+    write(&wb)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,6 +207,19 @@ mod tests {
         sh.set_cell(CellRef::new(0,0),Cell::styled(Value::number(10.0),id));
         sh.set_cell(CellRef::new(0,1),Cell::formula(Formula::new("=A1*2")));
         gridcraft_calc::Calc::new().recalc_all(&mut wb);write(&wb).unwrap()
+    }
+    #[test]
+    fn recognized_rows_keep_identifiers_and_formula_like_values_as_text() {
+        let output = edit(&write(&Workbook::new()).unwrap(), json!({
+            "action":"import_text_rows", "sheet":0, "address":"A1",
+            "rows":[["Поле","Значение"],["Серия","001234"],["Строка","=1+2"]]
+        }));
+        let book = workbook(&output).unwrap();
+        let sheet = book.sheet(0).unwrap();
+        assert_eq!(sheet.value(CellRef::new(1, 1)), Value::text("001234"));
+        let literal = sheet.cell(CellRef::new(2, 1)).unwrap();
+        assert_eq!(literal.value, Value::text("=1+2"));
+        assert!(literal.formula.is_none());
     }
     #[test] fn rich_paste_rebases_formulas_imports_styles_and_recalculates_dependents(){
         let source=sample();let copied=copy(&source,"A1:B1").unwrap();

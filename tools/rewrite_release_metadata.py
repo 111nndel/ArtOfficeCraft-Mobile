@@ -44,9 +44,15 @@ def notes_for(tag):
 def render(tag, old_body, assets):
     notes = notes_for(tag)
     apk_assets = [a["name"] for a in assets if a["name"].lower().endswith(".apk")]
-    if len(apk_assets) != 1:
+    version = tag.removeprefix("v").split("-alpha.")[0]
+    branded = f"Omnialldoc-{version}-arm64-preview.apk"
+    compatibility = f"ArtOfficeCraft-Mobile-{version}-arm64-preview.apk"
+    if sorted(apk_assets) == sorted([compatibility, branded]):
+        apk = branded
+    elif len(apk_assets) == 1:
+        apk = apk_assets[0]
+    else:
         raise ValueError(f"Expected exactly one APK asset for {tag}, got {apk_assets}")
-    apk = apk_assets[0]
     download = (
         "## Download\n\n"
         f"- [Android ARM64 preview APK](https://github.com/{REPO}/releases/download/{tag}/{apk})\n"
@@ -96,8 +102,9 @@ def main():
         # Keep a local copy of the original public description for rollback.
         (args.output / f"{tag}.original.md").write_text(details.get("body", ""), encoding="utf-8")
         if args.apply:
+            brand = "Omnialldoc" if body.startswith("# Omnialldoc ") else "ArtOfficeCraft Mobile"
             gh("release", "edit", tag, "--repo", REPO, "--title",
-               f"ArtOfficeCraft Mobile {tag}", "--notes-file", str(destination))
+               f"{brand} {tag}", "--notes-file", str(destination))
             print(f"Updated: {tag}")
         else:
             print(f"Preview only: {tag} => {destination}")

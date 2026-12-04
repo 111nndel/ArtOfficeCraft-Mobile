@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="{{language}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>{{title}} · Omnialldoc</title>
+  <style>
+    :root { color-scheme: light dark; --ink: #182321; --quiet: #4d635d; --paper: #fff; --surround: #edf3ef; --rule: #cbd9d1; --accent: #13574c; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--surround); color: var(--ink); font: 1rem/1.6 system-ui, sans-serif; }
+    main { max-width: 49rem; margin: clamp(0px, 5vw, 3rem) auto; background: var(--paper); border: 1px solid var(--rule); padding: clamp(1.25rem, 6vw, 3.75rem); }
+    header { border-block-end: 2px solid var(--accent); padding-block-end: 1.15rem; margin-block-end: 1.25rem; }
+    .brand { font-weight: 700; color: var(--accent); letter-spacing: .04em; }
+    h1 { font-size: clamp(1.65rem, 5vw, 2.75rem); line-height: 1.15; margin: .65rem 0 0; }
+    dl { margin: 0; }
+    dl > div { display: grid; grid-template-columns: 1fr 2fr; gap: .5rem 1rem; border-block-end: 1px solid var(--rule); padding-block: .75rem; break-inside: avoid; }
+    dt { color: var(--quiet); font-weight: 600; }
+    dd { margin: 0; }
+    dd, .transcript { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .transcript { margin-block: 1.5rem 0; }
+    @media (max-width: 32rem) { dl > div { grid-template-columns: 1fr; } }
+    @media (prefers-color-scheme: dark) { :root { --ink: #e4efe9; --quiet: #b4c9bf; --paper: #1b2926; --surround: #101916; --rule: #3f5750; --accent: #98dfcf; } }
+    @media print { :root { color-scheme: light; --ink: #000; --quiet: #333; --paper: #fff; --surround: #fff; --rule: #bbb; --accent: #17463e; } main { margin: 0; border: 0; padding: 0; } @page { margin: 16mm; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header><div class="brand">Omnialldoc</div><h1>{{title}}</h1></header>
+    {{fields}}
+    {{text}}
+  </main>
+</body>
+</html>

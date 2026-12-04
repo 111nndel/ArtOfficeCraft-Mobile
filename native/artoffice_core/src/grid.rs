@@ -254,6 +254,9 @@ pub extern "C" fn ac_xlsx_set_cell(data:*const u8,n:usize, request:*const u8,req
         if action == "sheet_structure" {
             return super::grid_sheets::edit(wb, idx, address, &req);
         }
+        if action == "import_text_rows" {
+            return super::grid_clipboard::import_text_rows(wb, idx, address, &req);
+        }
         if !matches!(action,"value"|"format"|"rowHeight"|"columnWidth"|"autosum"|"recalculate"|"format_range"|"clear_range"|"paste_text") {return Err("Unknown cell action".into())}
         if matches!(action,"autosum"|"recalculate") && req.get("value").is_some() {
             return Err("Calculation actions do not accept a cell value".into())

@@ -23,7 +23,7 @@ class AndroidIntentTests(unittest.TestCase):
             self.assertEqual({d.get(key + 'mimeType') for d in filters[0].findall('data')}, expected)
             self.assertEqual([c.get(key + 'name') for c in filters[0].findall('category')], ['android.intent.category.DEFAULT'])
         self.assertEqual({p.get(key + 'name') for p in root.findall('uses-permission')},
-                         {'android.permission.INTERNET', 'android.permission.REQUEST_INSTALL_PACKAGES'})
+                         {'android.permission.INTERNET', 'android.permission.RECORD_AUDIO', 'android.permission.REQUEST_INSTALL_PACKAGES'})
         provider = root.find('application/provider')
         self.assertEqual(provider.get(key + 'exported'), 'false')
         paths = ET.parse(Path(__file__).resolve().parents[1] / 'android/app/src/main/res/xml/update_paths.xml').getroot()

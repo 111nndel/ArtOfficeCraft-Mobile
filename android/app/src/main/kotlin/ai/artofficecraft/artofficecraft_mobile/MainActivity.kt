@@ -11,19 +11,21 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.Executors
 
-/** Android storage, clipboard, incoming URI grants and installer handoff only. */
+/** Android system handoffs for local files, clipboard, updates and capture. */
 class MainActivity : FlutterActivity() {
     private val workspaceChannel = "artofficecraft/workspace"
     private val clipboardChannel = "artofficecraft/grid_clipboard"
     private val worker = Executors.newSingleThreadExecutor()
     private var incomingDocuments: IncomingDocuments? = null
     private var appUpdates: AppUpdates? = null
+    private var capture: CapturePlatform? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         incomingDocuments = IncomingDocuments(this, messenger, worker).also { it.accept(intent) }
         appUpdates = AppUpdates(this, messenger, worker)
+        capture = CapturePlatform(this, messenger)
         MethodChannel(messenger, workspaceChannel)
             .setMethodCallHandler { call, result ->
                 if (call.method == "directory") {
@@ -45,7 +47,7 @@ class MainActivity : FlutterActivity() {
                             val token = call.argument<String>("token")
                             require(text != null && text.length <= 256 * 1024 &&
                                 token != null && token.matches(Regex("[0-9a-f]{32}"))) { "Invalid clipboard data" }
-                            val clip = ClipData.newPlainText("ArtOfficeCraft cells", text)
+                            val clip = ClipData.newPlainText("Omnialldoc", text)
                             clip.description.extras = PersistableBundle().apply { putString("ai.artofficecraft.gridToken", token) }
                             manager.setPrimaryClip(clip)
                             result.success(null)
@@ -83,7 +85,16 @@ class MainActivity : FlutterActivity() {
         incomingDocuments = null
         appUpdates?.close()
         appUpdates = null
+        capture?.close()
+        capture = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        capture?.permissionResult(requestCode, grantResults)
     }
 
     override fun onDestroy() {

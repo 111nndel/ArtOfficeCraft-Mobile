@@ -588,7 +588,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     }
     if (contents == null) return;
     final name =
-        '${filename.replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '')}-ArtOfficeCraft.pdf';
+        '${filename.replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '')}-Omnialldoc.pdf';
     final path = await widget.files.save(
       kind: EditorKind.pdf,
       bytes: contents!,

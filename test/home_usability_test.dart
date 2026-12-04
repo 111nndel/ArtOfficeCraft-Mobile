@@ -32,7 +32,7 @@ void main() {
       'Файлы': Icons.folder_outlined,
       'Избранное': Icons.star_border,
       'Настройки': Icons.settings_outlined,
-      'Создать': Icons.add,
+      'Распознавание': Icons.add,
     };
     void checkIcons(double size) {
       double? center;
@@ -133,12 +133,8 @@ void main() {
     expect(find.byType(TextField), findsNothing);
     await tester.tap(find.byTooltip('Главная'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('План проекта'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('Шаблоны'), findsOneWidget);
+    expect(find.text('Создать файл'), findsOneWidget);
+    expect(find.text('Шаблоны'), findsNothing);
     await tester.tap(find.byTooltip('Файлы'));
     await tester.pumpAndSettle();
     expect(find.text('План проекта'), findsNothing);

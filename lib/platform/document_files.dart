@@ -33,11 +33,17 @@ final class MobileDocumentFiles implements DocumentFiles {
     required EditorKind kind,
     required Uint8List bytes,
     required String name,
+  }) => saveData(bytes: bytes, name: name, mimeType: kind.mimeType);
+
+  static Future<String?> saveData({
+    required Uint8List bytes,
+    required String name,
+    required String mimeType,
   }) => FlutterFileDialog.saveFile(
     params: SaveFileDialogParams(
       data: bytes,
       fileName: name,
-      mimeTypesFilter: [kind.mimeType],
+      mimeTypesFilter: [mimeType],
     ),
   );
 }

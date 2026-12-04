@@ -492,39 +492,10 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     final strings = Localizations.of<AppStrings>(context, AppStrings);
     String translated(String value) => strings?.translate(value) ?? value;
     if (!await askDiscard()) return;
-    var bytes = await bridge!.create();
-    if (widget.launch?.template == true) {
-      const values = {
-        'A1': 'Статья',
-        'B1': 'План',
-        'C1': 'Факт',
-        'D1': 'Разница',
-        'A2': 'Дизайн',
-        'B2': '85000',
-        'C2': '78000',
-        'D2': '=B2-C2',
-        'A3': 'Разработка',
-        'B3': '160000',
-        'C3': '142000',
-        'D3': '=B3-C3',
-        'A5': 'Итого',
-        'B5': '=SUM(B2:B3)',
-        'C5': '=SUM(C2:C3)',
-        'D5': '=SUM(D2:D3)',
-      };
-      for (final entry in values.entries) {
-        bytes = await bridge!.edit(bytes, {
-          'sheet': 0,
-          'address': entry.key,
-          'value': translated(entry.value),
-        });
-      }
-    }
+    final bytes = await bridge!.create();
     await setBook(
       bytes,
-      name: widget.launch?.template == true
-          ? translated('Бюджет команды.xlsx')
-          : translated('Новая книга.xlsx'),
+      name: translated('Новая книга.xlsx'),
       edited: true,
     );
     widget.onDocumentChanged?.call();
@@ -552,7 +523,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     if (book == null) return;
     await flushInput();
     final name =
-        '${filename.replaceFirst(RegExp(r'\.xlsx$', caseSensitive: false), '')}-ArtOfficeCraft.xlsx';
+        '${filename.replaceFirst(RegExp(r'\.xlsx$', caseSensitive: false), '')}-Omnialldoc.xlsx';
     final path = await widget.files.save(
       kind: EditorKind.excel,
       bytes: book!,

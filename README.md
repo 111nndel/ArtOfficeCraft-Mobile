@@ -1,8 +1,8 @@
-# ArtOfficeCraft Mobile
+# Omnialldoc
 
 An independent, experimental offline Android office app using Flutter/Dart and native Rust engines.
 
-**Current preview — alpha 0.75.0.**
+**Current preview — alpha 0.76.0.**
 
 [Download Android previews](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases)
 · [Contribute or fork this app](CONTRIBUTING.md)
@@ -69,7 +69,8 @@ PDF prioritizes visible pages during rapid navigation and reuses cached previews
 PowerPoint can bring selected objects to the front or send them to the back.
 Excel calculates its read-ahead window when it needs to fetch cells.
 PDF text notes support editing and deletion from the comment list.
-See the [0.75.0 release notes and limits](docs/release-0.75.0-alpha.1.md).
+See the [0.76.0 release notes and limits](docs/release-0.76.0-alpha.1.md).
+See [capture and recognition](docs/capture.md) for photo, dictation and export.
 The workflow also runs the editors on an Android 16 emulator hosted by GitHub;
 future tagged publication requires that job to pass. See
 [Android CI coverage and evidence](docs/android-ci.md).
@@ -115,7 +116,7 @@ Android port, rather than a GitHub fork with a single upstream parent:
 
 | Engine | Original source | Pinned version |
 | --- | --- | --- |
-| WordCraft | https://github.com/storytold/wordcraft | v0.20.0 |
+| WordCraft | https://github.com/storytold/wordcraft | v0.20.1 |
 | GridCraft | https://github.com/storytold/gridcraft | v0.20.0 |
 | DeckCraft | https://github.com/storytold/deckcraft | v0.20.0 |
 | PDFCraft | https://github.com/storytold/pdfcraft | v0.23.2 |

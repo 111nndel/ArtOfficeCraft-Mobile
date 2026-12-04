@@ -71,7 +71,7 @@ class DocumentWorker {
       onError: _errors!.sendPort,
       onExit: _exit!.sendPort,
       errorsAreFatal: true,
-      debugName: 'ArtOfficeCraft document',
+      debugName: 'Omnialldoc document',
     ).then(
       (isolate) {
         // Native work stays alive until the ordered close handshake.

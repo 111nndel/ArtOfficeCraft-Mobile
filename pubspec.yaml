@@ -1,7 +1,7 @@
 name: artofficecraft_mobile
-description: "ArtOfficeCraft Mobile - offline office editors powered by Rust engines."
+description: "Omnialldoc — office editors, document recognition and dictation."
 publish_to: 'none'
-version: 0.75.0+83
+version: 0.76.0+84
 
 environment:
   sdk: ^3.13.7
@@ -13,6 +13,7 @@ dependencies:
     sdk: flutter
   ffi: ^2.2.0
   flutter_file_dialog: ^3.3.3
+  image_picker: 1.2.4
 
 dev_dependencies:
   integration_test:
@@ -27,3 +28,4 @@ flutter:
     - assets/branding/artofficecraft.png
     - assets/legal/rust-licenses.json
     - assets/ocr/tessdata/
+    - assets/capture/record.html

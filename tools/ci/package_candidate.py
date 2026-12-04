@@ -53,7 +53,7 @@ def main():
                     versionCode=2000 + int(base), workflowRun=os.environ['GITHUB_RUN_ID'],
                     sha256BeforeSigning=hashlib.sha256(apk.read_bytes()).hexdigest(),
                     engines=pins['engines'], checks=report, updatePermissionsVerified=True,
-                    documentProcessing='local',
+                    documentProcessing='local by default; optional user-configured RussianDocsOCR',
                     flutter='3.47.9', dart='3.13.7', rust='1.99.1', ndk='28.2.13676358')
     (dest / 'build-info.json').write_text(json.dumps(metadata, indent=2) + '\n')
     (dest / 'verification.json').write_text(json.dumps(report, indent=2) + '\n')
@@ -63,7 +63,7 @@ def main():
     from rewrite_release_metadata import notes_for
     current_tag = tag or f'v{name}-alpha.1'
     notes = notes_for(current_tag)
-    apk_name = f'ArtOfficeCraft-Mobile-{name}-arm64-preview.apk'
+    apk_name = f'Omnialldoc-{name}-arm64-preview.apk'
     preview_url = (f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}'
                    f'/releases/download/{current_tag}/{apk_name}')
     download = ('## Download\n\n'

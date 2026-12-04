@@ -192,7 +192,7 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => showLicensePage(
                   context: context,
-                  applicationName: 'ArtOfficeCraft Mobile',
+                  applicationName: 'Omnialldoc',
                   applicationVersion: appBuildName,
                 ),
               ),
@@ -257,7 +257,7 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                               ),
                               onPressed: () => copyBuildInfo(
                                 [
-                                  'ArtOfficeCraft Mobile ${appBuildName ?? 'dev'}',
+                                  'Omnialldoc ${appBuildName ?? 'dev'}',
                                   core,
                                   ...sources,
                                 ].join('\n\n'),

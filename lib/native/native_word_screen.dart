@@ -423,29 +423,10 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     final strings = Localizations.of<AppStrings>(context, AppStrings);
     String translated(String value) => strings?.translate(value) ?? value;
     if (!await confirmReplace()) return;
-    var bytes = await engine!.create(
-      widget.launch?.template == true ? translated('План проекта') : '',
-    );
-    if (widget.launch?.template == true) {
-      for (final text in [
-        'Цель проекта',
-        'Опишите результат, который хотите получить.',
-        'Этапы и сроки',
-        '1. Исследование\n2. Проектирование\n3. Проверка',
-        'Следующий шаг',
-        'Определите ближайшую задачу и ответственного.',
-      ]) {
-        bytes = await engine!.edit(bytes, {
-          'action': 'append',
-          'text': translated(text),
-        });
-      }
-    }
+    final bytes = await engine!.create();
     await updatePreview(bytes, newDocument: true);
     setState(() {
-      filename = widget.launch?.template == true
-          ? translated('План проекта.docx')
-          : translated('Новый документ.docx');
+      filename = translated('Новый документ.docx');
       changed = true;
     });
     widget.onDocumentChanged?.call();
@@ -557,7 +538,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     if (document == null) return;
     final bytes = document!;
     final suggested =
-        '${filename.replaceFirst(RegExp(r'\.docx$', caseSensitive: false), '')}-ArtOfficeCraft.docx';
+        '${filename.replaceFirst(RegExp(r'\.docx$', caseSensitive: false), '')}-Omnialldoc.docx';
     // Android SAF requests a new output destination; original never overwritten.
     final path = await widget.files.save(
       kind: EditorKind.word,

@@ -284,10 +284,10 @@ jobs:
           from pathlib import Path
           permissions = Path('deliver/permissions.txt').read_text()
           names = set(re.findall(r"uses-permission(?:-sdk-23)?: name='(android\.permission\.[^']+)'", permissions))
-          assert names == {'android.permission.INTERNET', 'android.permission.REQUEST_INSTALL_PACKAGES'}
+          assert names == {'android.permission.INTERNET', 'android.permission.RECORD_AUDIO', 'android.permission.REQUEST_INSTALL_PACKAGES'}
           PY
           python - <<'PY'
-          import hashlib, json, os, zipfile
+          import hashlib, json, os, shutil, zipfile
           from pathlib import Path
           j = json.load(open('candidate/build-info.json'))
           apk = next(Path('deliver').glob('*.apk'))
@@ -297,7 +297,11 @@ jobs:
                    signing='existing development certificate', tag=os.environ['RELEASE_TAG'],
                    signingCertificateSha256='4e16cc21d19cdcde840361cd34fbdcfbf901b48c6f8ff66ef473e7ddf4a05005')
           Path('deliver/build-info.json').write_text(json.dumps(j, indent=2) + '\n')
-          Path('deliver/SHA256SUMS.txt').write_text(f'{j["sha256"]}  {apk.name}\n')
+          # The legacy asset name remains readable by installed pre-rename updaters.
+          branded = apk.with_name(f'Omnialldoc-{j["version"]}-arm64-preview.apk')
+          shutil.copyfile(apk, branded)
+          Path('deliver/SHA256SUMS.txt').write_text(
+              ''.join(f'{j["sha256"]}  {name}\n' for name in (branded.name, apk.name)))
           PY
           cp candidate/rust-licenses.json candidate/release-notes.md deliver/
       - name: Publish verified preview
@@ -312,7 +316,7 @@ jobs:
           if gh release view "$RELEASE_TAG" --json isDraft > "$RUNNER_TEMP/release-state.json" 2>/dev/null; then
             python -c 'import json,sys; assert json.load(open(sys.argv[1]))["isDraft"], "Refusing to overwrite a published release"' "$RUNNER_TEMP/release-state.json"
           else
-            gh release create "$RELEASE_TAG" --verify-tag --target "$SOURCE_COMMIT" --draft --prerelease --title "ArtOfficeCraft Mobile $RELEASE_TAG" --notes-file deliver/release-notes.md
+            gh release create "$RELEASE_TAG" --verify-tag --target "$SOURCE_COMMIT" --draft --prerelease --title "Omnialldoc $RELEASE_TAG" --notes-file deliver/release-notes.md
           fi
           gh release upload "$RELEASE_TAG" deliver/*.apk deliver/SHA256SUMS.txt deliver/build-info.json deliver/rust-licenses.json deliver/signature.txt --clobber
           gh release edit "$RELEASE_TAG" --draft=false
