@@ -2,7 +2,7 @@
 
 An independent, experimental offline Android office app using Flutter/Dart and native Rust engines.
 
-**Current preview — alpha 0.72.0.**
+**Current preview — alpha 0.73.0.**
 
 [Download Android previews](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases)
 · [Contribute or fork this app](CONTRIBUTING.md)
@@ -64,7 +64,9 @@ Word also supports page breaks before paragraphs. PowerPoint inserts rectangles,
 rounded rectangles and ovals as editable slide objects.
 Excel saves gridline visibility and tab color per sheet. PDF can remove a selected
 page range in a single undoable edit.
-See the [0.72.0 release notes and limits](docs/release-0.72.0-alpha.1.md).
+Editors show loading progress while reading files opened from the workspace.
+PDF prioritizes visible pages during rapid navigation and reuses cached previews.
+See the [0.73.0 release notes and limits](docs/release-0.73.0-alpha.1.md).
 The workflow also runs the editors on an Android 16 emulator hosted by GitHub;
 future tagged publication requires that job to pass. See
 [Android CI coverage and evidence](docs/android-ci.md).
@@ -110,7 +112,7 @@ Android port, rather than a GitHub fork with a single upstream parent:
 
 | Engine | Original source | Pinned version |
 | --- | --- | --- |
-| WordCraft | https://github.com/storytold/wordcraft | v0.19.1 |
+| WordCraft | https://github.com/storytold/wordcraft | v0.20.0 |
 | GridCraft | https://github.com/storytold/gridcraft | v0.20.0 |
 | DeckCraft | https://github.com/storytold/deckcraft | v0.20.0 |
 | PDFCraft | https://github.com/storytold/pdfcraft | v0.23.2 |

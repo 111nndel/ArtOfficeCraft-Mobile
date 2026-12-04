@@ -30,6 +30,7 @@ import 'imported_filename.dart';
 import 'unsaved_changes_guard.dart';
 
 import 'pdf_page_renderer.dart';
+import 'pdf_page_previews.dart';
 
 class NativePdfScreen extends StatefulWidget {
   const NativePdfScreen({
@@ -297,8 +298,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
   late final PdfPageRenderer _pageRenderer =
       widget.renderer ?? createPdfPageRenderer(storage: widget.storage);
   int? _session;
-  final Map<int, Future<Uint8List>> _thumbnailImages = {};
-  final Map<int, Future<Uint8List>> _pageImages = {};
+  PdfPagePreviews? _previews;
 
   void selectPage(int page) {
     if (busy ||
@@ -316,14 +316,6 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     FocusManager.instance.primaryFocus?.unfocus();
     selectPage(page);
     toolPanel.currentState?.setExpanded(false);
-  }
-
-  Future<Uint8List> raster(int page) {
-    final future =
-        _pageImages.remove(page) ?? _pageRenderer.render(_session!, page);
-    _pageImages[page] = future;
-    if (_pageImages.length > 6) _pageImages.remove(_pageImages.keys.first);
-    return future;
   }
 
   PdfTileRaster? detailRaster(int page) {
@@ -444,8 +436,10 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
       final session = newSession ??= await renderer.open(data);
       if (!mounted) return;
       final previousSession = _session;
+      _previews?.close();
       setState(() {
         _session = session;
+        _previews = PdfPagePreviews(renderer, session);
         contents = data;
         _resetFind();
         pages = nextPages;
@@ -459,8 +453,6 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
         selected = page.clamp(0, pages.length - 1);
         changed = edited;
         placement = null;
-        _thumbnailImages.clear();
-        _pageImages.clear();
         if (name != null) {
           history.clear();
           filename = name;
@@ -489,6 +481,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     insertionText.dispose();
     _findText.dispose();
     reading.dispose();
+    _previews?.close();
     final previous = _session;
     if (previous != null) {
       unawaited(_pageRenderer.close(previous).catchError((Object _) {}));
@@ -908,16 +901,6 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     );
   }
 
-  Future<Uint8List> thumbnailFor(int index) {
-    final future = _thumbnailImages.remove(index) ??
-        _pageRenderer.render(_session!, index, width: 160);
-    _thumbnailImages[index] = future;
-    if (_thumbnailImages.length > 24) {
-      _thumbnailImages.remove(_thumbnailImages.keys.first);
-    }
-    return future;
-  }
-
   Widget pageThumb(int i) {
     final colors = DocumentColors.of(context);
     final p = pages[i];
@@ -940,30 +923,35 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
               child: Container(
                 color: colors.paper,
                 alignment: Alignment.center,
-                child: FutureBuilder<Uint8List>(
-                  future: thumbnailFor(i),
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.done &&
-                        snapshot.hasData) {
-                      return colors.pdfRaster(
-                        Image.memory(snapshot.data!, fit: BoxFit.contain),
+                child: PdfPreviewBuilder(
+                  previews: _previews!,
+                  page: i,
+                  thumbnail: true,
+                  builder: (image) => FutureBuilder<Uint8List?>(
+                    future: image,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.done &&
+                          snapshot.hasData) {
+                        return colors.pdfRaster(
+                          Image.memory(snapshot.data!, fit: BoxFit.contain),
+                        );
+                      }
+                      if (snapshot.hasError) {
+                        return UiText(
+                          (i + 1).toString(),
+                          style: TextStyle(
+                            color: colors.dark ? colors.ink : Colors.black54,
+                            fontSize: 24,
+                          ),
+                        );
+                      }
+                      return const SizedBox(
+                        height: 15,
+                        width: 15,
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       );
-                    }
-                    if (snapshot.hasError) {
-                      return UiText(
-                        (i + 1).toString(),
-                        style: TextStyle(
-                          color: colors.dark ? colors.ink : Colors.black54,
-                          fontSize: 24,
-                        ),
-                      );
-                    }
-                    return const SizedBox(
-                      height: 15,
-                      width: 15,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    );
-                  },
+                    },
+                  ),
                 ),
               ),
             ),
@@ -989,9 +977,12 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     if (request != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (request.bytes != null) {
+        if (request.hasDocument) {
           execute(() async {
-            await load(request.bytes!, name: request.name);
+            final bytes = await request.readDocument();
+            if (!mounted) return;
+            await load(bytes, name: request.name);
+            if (!mounted) return;
             restoreDraft(request.recovery);
             if (request.recovery == null) await rememberCurrent();
           });
@@ -1430,73 +1421,44 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           final Rect rect => (page: selected, fraction: rect.top),
           null => null,
         },
-        pageBuilder: (_, page, view) => _PdfStripPage(
-          key: ValueKey((_session, page)),
-          render: () => raster(page),
-          renderTile: detailRaster(page),
-          view: view,
-          pageSize: pageSizes[page],
-          highlight: _highlightFor(page),
-          onPageTap: placement == null
-              ? null
-              : (point) => placeText(page, point),
+        pageBuilder: (_, page, view) => RepaintBoundary(
+          child: PdfPreviewBuilder(
+            previews: _previews!,
+            page: page,
+            builder: (image) => PdfPageImage(
+              image: image,
+              pageSize: pageSizes[page],
+              view: view,
+              renderTile: detailRaster(page),
+              fit: BoxFit.contain,
+              onPageTap: placement == null
+                  ? null
+                  : (point) => placeText(page, point),
+              highlight: _highlightFor(page),
+            ),
+          ),
         ),
       );
     }
     final page = selected;
     return IgnorePointer(
       ignoring: busy,
-      child: PdfViewport(
-        key: pdfViewport,
-        image: raster(page),
-        renderTile: detailRaster(page),
-        pageWidth: pageSizes[page].width,
-        pageHeight: pageSizes[page].height,
-        pageIdentity: (_viewDocument, page),
-        highlight: _highlightFor(page),
-        turnAxis: reading.value.swipeAxis,
-        onTurn: (delta) => selectPage(selected + delta),
-        onPageTap: placement == null ? null : (point) => placeText(page, point),
+      child: PdfPreviewBuilder(
+        previews: _previews!,
+        page: page,
+        builder: (image) => PdfViewport(
+          key: pdfViewport,
+          image: image,
+          renderTile: detailRaster(page),
+          pageWidth: pageSizes[page].width,
+          pageHeight: pageSizes[page].height,
+          pageIdentity: (_viewDocument, page),
+          highlight: _highlightFor(page),
+          turnAxis: reading.value.swipeAxis,
+          onTurn: (delta) => selectPage(selected + delta),
+          onPageTap: placement == null ? null : (point) => placeText(page, point),
+        ),
       ),
     );
   }
-}
-
-class _PdfStripPage extends StatefulWidget {
-  const _PdfStripPage({
-    super.key,
-    required this.render,
-    required this.view,
-    required this.pageSize,
-    this.renderTile,
-    this.onPageTap,
-    this.highlight,
-  });
-
-  final Future<Uint8List> Function() render;
-  final PdfTileRaster? renderTile;
-  final PageRasterView view;
-  final Size pageSize;
-  final Rect? highlight;
-  final ValueChanged<Offset>? onPageTap;
-
-  @override
-  State<_PdfStripPage> createState() => _PdfStripPageState();
-}
-
-class _PdfStripPageState extends State<_PdfStripPage> {
-  late final image = widget.render();
-
-  @override
-  Widget build(BuildContext context) => RepaintBoundary(
-    child: PdfPageImage(
-      image: image,
-      pageSize: widget.pageSize,
-      view: widget.view,
-      renderTile: widget.renderTile,
-      fit: BoxFit.contain,
-      onPageTap: widget.onPageTap,
-      highlight: widget.highlight,
-    ),
-  );
 }

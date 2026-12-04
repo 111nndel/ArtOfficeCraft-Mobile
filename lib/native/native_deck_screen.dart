@@ -863,9 +863,12 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     if (request != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (request.bytes != null) {
+        if (request.hasDocument) {
           action(() async {
-            await load(request.bytes!, name: request.name);
+            final bytes = await request.readDocument();
+            if (!mounted) return;
+            await load(bytes, name: request.name);
+            if (!mounted) return;
             restoreDraft(request.recovery);
             if (request.recovery == null) await rememberCurrent();
           });

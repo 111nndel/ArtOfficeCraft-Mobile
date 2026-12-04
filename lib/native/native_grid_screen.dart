@@ -2003,9 +2003,12 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     if (request != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (request.bytes != null) {
+        if (request.hasDocument) {
           run(() async {
-            await setBook(request.bytes!, name: request.name);
+            final bytes = await request.readDocument();
+            if (!mounted) return;
+            await setBook(bytes, name: request.name);
+            if (!mounted) return;
             await restoreDraft(request.recovery);
             if (request.recovery == null) await rememberCurrent();
           });

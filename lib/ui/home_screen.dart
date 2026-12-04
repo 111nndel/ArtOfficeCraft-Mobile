@@ -229,7 +229,10 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
       if (entry != null) {
-        launch = EditorLaunch(bytes: await store.read(entry), name: entry.name);
+        launch = EditorLaunch.file(
+          name: entry.name,
+          read: () => store.read(entry),
+        );
       }
       if (!mounted) return;
       final documentSession = WorkspaceDocumentSession(
@@ -434,13 +437,12 @@ class _HomeScreenState extends State<HomeScreen> {
           message('Для этой версии выберите файл до 64 МБ.');
           return;
         }
-        final bytes = await file.readAsBytes();
         if (mounted) {
           await open(
             kind,
-            launch: EditorLaunch(
-              bytes: bytes,
+            launch: EditorLaunch.file(
               name: importedFilename(path, kind.extension),
+              read: file.readAsBytes,
             ),
           );
         }

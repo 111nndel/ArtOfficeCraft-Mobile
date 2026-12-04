@@ -516,22 +516,21 @@ class ContinuousPagesState extends State<ContinuousPages> {
             maxScale: 5,
             alignment: Alignment.topLeft,
             builder: (context, viewport) {
-              final visible = Rect.fromPoints(
-                transform.toScene(Offset.zero),
-                transform.toScene(Offset(_viewport.width, _viewport.height)),
-              );
-              final pixelRatio =
-                  transform.value.getMaxScaleOnAxis() *
-                  MediaQuery.devicePixelRatioOf(context);
               final target = widget.page.clamp(0, _tops.length - 1);
-              final top = _jumpQueued
-                  ? _tops[target] - _margin
-                  : transform.toScene(Offset.zero).dy;
-              final bottom = _jumpQueued
-                  ? top + _viewport.height
-                  : transform.toScene(Offset(0, _viewport.height)).dy;
-              final first = _pageAt(top);
-              final last = _pageAt(bottom);
+              final visible = _jumpQueued
+                  ? Offset(0, _tops[target] - _margin) & _viewport
+                  : Rect.fromLTRB(
+                      viewport.point0.x,
+                      viewport.point0.y,
+                      viewport.point2.x,
+                      viewport.point2.y,
+                    );
+              final scale = _jumpQueued
+                  ? 1.0
+                  : transform.value.getMaxScaleOnAxis();
+              final pixelRatio = scale * MediaQuery.devicePixelRatioOf(context);
+              final first = _pageAt(visible.top);
+              final last = _pageAt(visible.bottom);
               return SizedBox(
                 width: _viewport.width,
                 height: height,

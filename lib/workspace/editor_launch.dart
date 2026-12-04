@@ -8,12 +8,26 @@ class EditorLaunch {
     this.create = false,
     this.template = false,
     this.recovery,
-  });
+  }) : read = null;
+
+  const EditorLaunch.file({
+    required this.name,
+    required Future<Uint8List> Function() this.read,
+  }) : bytes = null,
+       create = false,
+       template = false,
+       recovery = null;
+
+  final Future<Uint8List> Function()? read;
   final Uint8List? bytes;
   final String? name;
   final bool create;
   final bool template;
   final Map<String, dynamic>? recovery;
+
+  bool get hasDocument => bytes != null || read != null;
+
+  Future<Uint8List> readDocument() async => read?.call() ?? bytes!;
 }
 
 typedef RememberFile = Future<void> Function(Uint8List bytes, String filename);

@@ -580,9 +580,12 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     if (request != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (request.bytes != null) {
+        if (request.hasDocument) {
           guarded(() async {
-            await updatePreview(request.bytes!, newDocument: true);
+            final bytes = await request.readDocument();
+            if (!mounted) return;
+            await updatePreview(bytes, newDocument: true);
+            if (!mounted) return;
             setState(() {
               filename = request.name ?? filename;
               changed = false;
