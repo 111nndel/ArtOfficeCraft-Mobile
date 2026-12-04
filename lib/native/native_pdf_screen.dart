@@ -20,6 +20,7 @@ import '../ui/editor_file_title.dart';
 import '../workspace/editor_launch.dart';
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -31,6 +32,14 @@ import 'unsaved_changes_guard.dart';
 
 import 'pdf_page_renderer.dart';
 import 'pdf_page_previews.dart';
+
+typedef _PdfNote = ({
+  int page,
+  String text,
+  int? annotation,
+  bool editable,
+  bool removable,
+});
 
 class NativePdfScreen extends StatefulWidget {
   const NativePdfScreen({
@@ -289,7 +298,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
   Uint8List? contents;
   List<Map<String, dynamic>> pages = [];
   List<PdfBookmark> bookmarks = [];
-  List<({int page, String text})> notes = [];
+  List<_PdfNote> notes = [];
   bool outlineLimited = false;
   List<Size> pageSizes = [];
   String filename = 'Новый документ.pdf';
@@ -364,6 +373,14 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           'На этой странице уже есть текстовый слой.',
         FormatException(message: 'This PDF restricts page organization') =>
           'В этом PDF запрещено менять страницы.',
+        FormatException(message: 'This PDF restricts annotation editing') =>
+          'В этом PDF запрещено изменять заметки.',
+        FormatException(message: 'This PDF note is protected') =>
+          'Эта заметка защищена.',
+        FormatException(
+          message: 'The selected PDF note is unavailable or has changed',
+        ) =>
+          'Заметка изменилась или больше недоступна.',
         FormatException(message: 'Cannot delete all PDF pages') =>
           'В PDF должна остаться хотя бы одна страница.',
         FormatException(message: 'This PDF restricts page extraction') =>
@@ -427,7 +444,13 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
         for (final item in summary['notes'] as List? ?? const [])
           if (item case {'page': int page, 'text': String text}
               when page >= 0 && page < raw.length)
-            (page: page, text: text),
+            (
+              page: page,
+              text: text,
+              annotation: item['annotation'] as int?,
+              editable: item['editable'] == true,
+              removable: item['removable'] == true,
+            ),
       ];
       final nextPages = raw
           .map((item) => Map<String, dynamic>.from(item as Map))
@@ -667,19 +690,22 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     ({int first, int last})? range,
     String? text,
     PdfTextBlock? block,
+    _PdfNote? note,
     ({int page, Offset at, int size})? insertion,
     List<PdfOcrWord>? ocrWords,
   }) => execute(() async {
     final previous = contents, previousPage = selected;
     if (previous == null) return;
-    final operationPage = insertion?.page ?? range?.first ?? previousPage;
-    final updated = await engine!.editAndInspect(previous, {
+    final operationPage =
+        note?.page ?? insertion?.page ?? range?.first ?? previousPage;
+    final request = <String, dynamic>{
       'action': action,
       'page': operationPage,
       'to': ?to,
       'through': ?range?.last,
       'text': ?text,
       if (block != null) ...{'block': block.id, 'original': block.text},
+      if (note != null) ...{'annotation': note.annotation, 'original': note.text},
       if (insertion != null) ...{
         'x': insertion.at.dx,
         'y': insertion.at.dy,
@@ -689,8 +715,23 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
         'words': [
           for (final word in ocrWords) {'text': word.text, 'rect': word.rect},
         ],
-    });
-    var next = action == 'move_to' ? to! : operationPage;
+    };
+    final backend = engine!;
+    final Uint8List bytes;
+    Map<String, dynamic>? preview;
+    if (backend is NativeDocumentBackend &&
+        _pageRenderer is PdfInspectingPageRenderer) {
+      // Opening the new renderer session supplies both the preview and the
+      // retained document, so a separate inspection would parse the PDF twice.
+      bytes = await backend.edit(previous, request);
+    } else {
+      final updated = await backend.editAndInspect(previous, request);
+      bytes = updated.bytes;
+      preview = updated.preview;
+    }
+    if (!mounted) return;
+    var next = note == null ? operationPage : previousPage;
+    if (action == 'move_to') next = to!;
     if (action == 'move_up') next--;
     if (action == 'move_down' ||
         action == 'duplicate' ||
@@ -698,17 +739,21 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
       next++;
     }
     await load(
-      updated.bytes,
-      preview: updated.preview,
+      bytes,
+      preview: preview,
       page: next,
       edited: true,
-      retainViewport: insertion != null || ocrWords != null,
+      retainViewport: note != null || insertion != null || ocrWords != null,
     );
     if (!mounted) return;
     history.push(previous, position: previousPage);
     if (action == 'add_note') {
       noteText.clear();
       tip('Заметка добавлена');
+    } else if (action == 'edit_note') {
+      tip('Заметка изменена');
+    } else if (action == 'delete_note') {
+      tip('Заметка удалена');
     } else if (action == 'replace_text_block') {
       tip('Текст страницы изменён');
     } else if (insertion != null) {
@@ -846,6 +891,73 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     ],
   );
 
+  Future<void> editNote(_PdfNote note) async {
+    final document = contents;
+    var text = note.text;
+    final replacement = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final trimmed = text.trim();
+          final canApply =
+              trimmed.isNotEmpty &&
+              trimmed != note.text &&
+              utf8.encode(trimmed).length <= 4096;
+          return AlertDialog(
+            title: const UiText('Изменить заметку'),
+            content: TextFormField(
+              key: const Key('pdf-edit-note-text'),
+              initialValue: note.text,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 1000,
+              decoration: InputDecoration(labelText: tr(context, 'Текст заметки')),
+              onChanged: (value) => setDialogState(() => text = value),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const UiText('Отмена'),
+              ),
+              FilledButton(
+                onPressed: canApply
+                    ? () => Navigator.pop(context, trimmed)
+                    : null,
+                child: const UiText('Применить'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (mounted && replacement != null && identical(document, contents)) {
+      await edit('edit_note', note: note, text: replacement);
+    }
+  }
+
+  Future<void> deleteNote(_PdfNote note) async {
+    final document = contents;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const UiText('Удалить заметку и ответы к ней?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const UiText('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const UiText('Удалить'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true && identical(document, contents)) {
+      await edit('delete_note', note: note);
+    }
+  }
+
   Widget notesPanel() => notes.isEmpty
       ? const UiText('В этом PDF нет текстовых заметок')
       : SizedBox(
@@ -861,6 +973,27 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                 title: UiText('Страница ${note.page + 1}'),
                 subtitle: Text(note.text),
                 onTap: busy ? null : () => jumpToPage(note.page),
+                trailing: note.annotation != null &&
+                        (note.editable || note.removable)
+                    ? PopupMenuButton<bool>(
+                        tooltip: tr(context, 'Действия с заметкой'),
+                        enabled: !busy,
+                        onSelected: (edit) =>
+                            edit ? editNote(note) : deleteNote(note),
+                        itemBuilder: (_) => [
+                          if (note.editable)
+                            const PopupMenuItem(
+                              value: true,
+                              child: UiText('Изменить заметку'),
+                            ),
+                          if (note.removable)
+                            const PopupMenuItem(
+                              value: false,
+                              child: UiText('Удалить заметку'),
+                            ),
+                        ],
+                      )
+                    : null,
               );
             },
           ),

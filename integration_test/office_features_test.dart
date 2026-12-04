@@ -1056,7 +1056,7 @@ void main() {
     },
   );
 
-  testWidgets('PDF text notes persist with Unicode and are restored by redo', (
+  testWidgets('PDF notes can be edited, deleted and restored after saving', (
     tester,
   ) async {
     final backend = NativeDocumentBackend(NativeDocumentKind.pdf);
@@ -1075,9 +1075,10 @@ void main() {
     await press(tester, 'Добавить заметку');
     await until(tester, () => panel(tester).undo != null, 'note added');
     final saved = await save(tester, 'Сохранить PDF');
-    expect((await backend.inspect(saved))['notes'], [
-      {'page': 0, 'text': note},
-    ]);
+    final originalNotes = (await backend.inspect(saved))['notes'] as List;
+    expect(originalNotes, hasLength(1));
+    expect(originalNotes.single['page'], 0);
+    expect(originalNotes.single['text'], note);
     await history(tester, true);
     expect(
       (await backend.inspect(await save(tester, 'Сохранить PDF')))['notes'],
@@ -1087,6 +1088,38 @@ void main() {
     await tool(tester, 'Комментарии', 'Все комментарии');
     expect(find.text(note), findsOneWidget);
     await capture(tester, 'pdf-note-030');
+    await tester.tap(find.byTooltip('Действия с заметкой'));
+    await tester.pumpAndSettle();
+    await press(tester, 'Изменить заметку');
+    const edited = 'Исправленная заметка ✓';
+    await tester.enterText(find.byKey(const Key('pdf-edit-note-text')), edited);
+    await tester.pumpAndSettle();
+    await press(tester, 'Применить');
+    await until(
+      tester,
+      () => find.text(edited).evaluate().isNotEmpty,
+      'note edited',
+    );
+    final revised = await backend.inspect(await save(tester, 'Сохранить PDF'));
+    expect((revised['notes'] as List).single['text'], edited);
+
+    await tool(tester, 'Комментарии', 'Все комментарии');
+    await tester.tap(find.byTooltip('Действия с заметкой'));
+    await tester.pumpAndSettle();
+    await press(tester, 'Удалить заметку');
+    await press(tester, 'Удалить');
+    await until(
+      tester,
+      () => find.text('В этом PDF нет текстовых заметок').evaluate().isNotEmpty,
+      'note deleted',
+    );
+    expect(
+      (await backend.inspect(await save(tester, 'Сохранить PDF')))['notes'],
+      isEmpty,
+    );
+    await history(tester, true);
+    final restored = await backend.inspect(await save(tester, 'Сохранить PDF'));
+    expect((restored['notes'] as List).single['text'], edited);
   });
 
   testWidgets('PDF page text is rewritten, preserved on export and undoable', (
