@@ -872,7 +872,7 @@ void main() {
   );
 
   testWidgets(
-    'PPTX touch gestures move text and pictures and resize a picture on export',
+    'PPTX moves, resizes and reorders objects while preserving the exported picture',
     (tester) async {
       final backend = NativeDocumentBackend(NativeDocumentKind.deck);
       addTearDown(backend.close);
@@ -933,10 +933,39 @@ void main() {
       );
       await history(tester, true);
       final undo = await save(tester, 'Сохранить копию PPTX');
+      final restored = await backend.inspect(undo);
+      expect(shape(restored, 1, true)['rect'], movedPicture['rect']);
+      List<int> order(Map report) => [
+        for (final object in report['slides'][1]['shapes']) object['id'] as int,
+      ];
+      final originalOrder = order(restored);
+      final id = picture['id'] as int;
+      final toFront = originalOrder.last != id;
+      final reordered = originalOrder.where((other) => other != id).toList();
+      reordered.insert(toFront ? reordered.length : 0, id);
+      await tester.tap(find.byKey(const Key('deck-object-order')));
+      await tester.pumpAndSettle();
+      await press(tester, toFront ? 'На передний план' : 'На задний план');
+      await until(tester, () => panel(tester).redo == null, 'object reordered');
+      final reorderedBytes = await save(tester, 'Сохранить копию PPTX');
+      final reloaded = await backend.inspect(reorderedBytes);
+      expect(order(reloaded), reordered);
+      final reloadedPicture = shape(reloaded, 1, true);
+      expect(reloadedPicture['rect'], movedPicture['rect']);
       expect(
-        shape(await backend.inspect(undo), 1, true)['rect'],
-        movedPicture['rect'],
+        await backend.image(reorderedBytes, 1, reloadedPicture['imageId'] as int),
+        workerMediaPng,
       );
+      await history(tester, true);
+      final undone = await backend.inspect(
+        await save(tester, 'Сохранить копию PPTX'),
+      );
+      expect(order(undone), originalOrder);
+      await history(tester, false);
+      final redone = await backend.inspect(
+        await save(tester, 'Сохранить копию PPTX'),
+      );
+      expect(order(redone), reordered);
     },
   );
 

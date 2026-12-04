@@ -209,7 +209,6 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       rangeSelection = null;
       rangeInput.clear();
       acceptView(parsed, window);
-      wantedWindow = window;
       input.text = currentInput;
     });
     FocusManager.instance.primaryFocus?.unfocus();
@@ -371,7 +370,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
   GridLayout layout = GridLayout.fromJson(null);
   GridSelection? installedFilter;
   GridWindow loadedWindow = const GridWindow(0, 0, 0);
-  GridWindow? wantedWindow, visibleRegion;
+  GridWindow? visibleRegion;
   final viewCache = GridViewCache();
   Timer? viewTimer;
   final _loadingView = ValueNotifier(false);
@@ -459,7 +458,6 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       sheetIndex = window.sheet;
       selected = 'A1';
       acceptView(parsed, window);
-      wantedWindow = window;
       input.text = currentInput;
       if (name != null) filename = name;
       modified = edited;
@@ -625,51 +623,51 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
             columns: region.columns,
           );
     visibleRegion = visible;
-    final cached = viewCache.coveringWindow(visible);
-    if (cached != null) {
-      loadedWindow = wantedWindow = cached;
-      viewTimer?.cancel();
-      if (viewFailed) setState(() => viewFailed = false);
-      return;
-    }
-    wantedWindow = prefetchGridWindow(visible, layout);
     if (viewFailed) setState(() => viewFailed = false);
     scheduleView();
   }
 
   void scheduleView() {
-    if (!mounted || busy || _loadingView.value || viewFailed || book == null) {
+    if (!mounted) return;
+    final visible = visibleRegion;
+    if (visible == null || visible.sheet != sheetIndex) return;
+    final cached = viewCache.coveringWindow(visible);
+    if (cached != null) {
+      loadedWindow = cached;
+      viewTimer?.cancel();
       return;
     }
-    final visible = visibleRegion;
-    if (visible != null && visible.sheet == sheetIndex) {
-      final cached = viewCache.coveringWindow(visible);
-      if (cached != null) {
-        loadedWindow = wantedWindow = cached;
-        return;
-      }
-      wantedWindow = prefetchGridWindow(visible, layout);
-    }
-    final wanted = wantedWindow;
-    if (wanted == null || viewCache.coveringWindow(wanted) != null) return;
     // Throttle/coalesce during a gesture; never postpone every read until the
     // user stops moving. Only one native request is allowed in flight.
-    if (viewTimer?.isActive == true) return;
+    if (busy ||
+        _loadingView.value ||
+        viewFailed ||
+        book == null ||
+        viewTimer?.isActive == true) {
+      return;
+    }
     viewTimer = Timer(const Duration(milliseconds: 32), loadVisibleWindow);
   }
 
   Future<void> loadVisibleWindow() async {
     final bytes = book;
-    final window = wantedWindow;
-    final address = selected;
+    final visible = visibleRegion;
     if (!mounted ||
         busy ||
         _loadingView.value ||
+        viewFailed ||
         bytes == null ||
-        window == null ||
-        viewCache.coveringWindow(visibleRegion ?? window) != null) {
+        visible == null ||
+        visible.sheet != sheetIndex) {
       return;
     }
+    final cached = viewCache.coveringWindow(visible);
+    if (cached != null) {
+      loadedWindow = cached;
+      return;
+    }
+    final window = prefetchGridWindow(visible, layout);
+    final address = selected;
     _loadingView.value = true;
     try {
       final parsed = await bridge!.inspectGrid(bytes, window, address);
@@ -711,7 +709,6 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
         rangeInput.clear();
       }
       sheetIndex = window.sheet;
-      wantedWindow = window;
       acceptView(parsed, window);
       input.text = currentInput;
       modified = true;
@@ -868,7 +865,6 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       rangeInput.clear();
       selected = 'A1';
       acceptView(parsed, window);
-      wantedWindow = window;
       input.text = currentInput;
     });
     gridViewport.currentState?.reset();
@@ -2042,7 +2038,6 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     sheetIndex = sheet;
     selected = address;
     acceptView(parsed, window);
-    wantedWindow = window;
     input.text = state['input'] as String;
     modified = state['modified'] == true;
     restoringDraft = false;

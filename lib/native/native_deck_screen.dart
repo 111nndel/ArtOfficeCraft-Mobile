@@ -402,6 +402,60 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     });
   }
 
+  Future<void> reorderObject(bool front) => action(() async {
+    final id = selectedObject;
+    if (id == null || data == null || objectPreview.value != null) return;
+    await applyPendingText();
+    if (!mounted) return;
+    final previous = data!, slide = index;
+    final update = await engine!.editAndInspect(previous, {
+      'action': 'reorder_shape',
+      'slide': slide,
+      'shape': id,
+      'front': front,
+    });
+    await load(
+      update.bytes,
+      preview: update.preview,
+      selected: slide,
+      changed: true,
+    );
+    if (mounted) history.push(previous, position: slide);
+  });
+
+  Widget objectOrderMenu() {
+    final shapes = slides[index]['shapes'] as List? ?? const [];
+    final position = selectedObject == null
+        ? -1
+        : shapes.indexWhere(
+            (shape) => shape is Map && shape['id'] == selectedObject,
+          );
+    final canOrder =
+        !busy &&
+        slides[index]['truncated'] != true &&
+        position >= 0 &&
+        shapes.length > 1;
+    return PopupMenuButton<bool>(
+      key: const Key('deck-object-order'),
+      icon: const Icon(Icons.layers_outlined),
+      tooltip: tr(context, 'Порядок объектов'),
+      enabled: canOrder,
+      onSelected: reorderObject,
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: true,
+          enabled: position < shapes.length - 1,
+          child: const UiText('На передний план'),
+        ),
+        PopupMenuItem(
+          value: false,
+          enabled: position > 0,
+          child: const UiText('На задний план'),
+        ),
+      ],
+    );
+  }
+
   Rect shapeRect(Map shape) {
     final rect = shape['rect'] as Map;
     double read(String key) => (rect[key] as num?)?.toDouble() ?? 0;
@@ -1221,6 +1275,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                                   style: Theme.of(context).textTheme.bodySmall,
                                 ),
                               ),
+                              if (objectEditing) objectOrderMenu(),
                               if (constraints.maxWidth < 260 * textScale)
                                 IconButton(
                                   key: key,

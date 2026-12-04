@@ -219,6 +219,24 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                 rect.w = w;
                 rect.h = h;
             },
+            "reorder_shape" => {
+                let front = value["front"].as_bool().ok_or("Missing layer direction")?;
+                let id = value["shape"].as_u64().and_then(|n| u32::try_from(n).ok())
+                    .ok_or("Missing shape identifier")?;
+                let slide = value["slide"].as_u64().and_then(|n| usize::try_from(n).ok())
+                    .and_then(|i| p.slides.get_mut(i)).ok_or("Slide index out of bounds")?;
+                if slide.shapes.len() > MAX_PREVIEW_SHAPES {
+                    return Err("Can't reorder objects on a partially previewed slide".into());
+                }
+                let shapes = &mut Arc::make_mut(slide).shapes;
+                let source = shapes.iter().position(|shape| shape.id == ShapeId(id) && movable(shape))
+                    .ok_or("Shape cannot change layers")?;
+                let target = if front { shapes.len() - 1 } else { 0 };
+                if source != target {
+                    let shape = shapes.remove(source);
+                    shapes.insert(target, shape);
+                }
+            },
             "edit_notes" => {
                 let text = value.get("text").and_then(J::as_str).ok_or("Missing notes text")?;
                 let slide = p.slides.get_mut(index).ok_or("Slide index out of bounds")?;
@@ -303,6 +321,28 @@ mod tests {
         let rect = shape.xfrm.as_ref().unwrap();
         assert_eq!(shape.geom.preset_name(), Some("ellipse"));
         assert_eq!((rect.x, rect.y, rect.w, rect.h), (50.0, 65.0, 170.0, 85.0));
+    }
+
+    #[test]
+    fn layer_order_round_trips_without_changing_shape_identifiers() {
+        let original = bytes(ac_pptx_create(std::ptr::null(), 0));
+        let original = edit(&original, json!({"action":"add_text","slide":0,"text":"Text"}));
+        let original = edit(&original, json!({"action":"add_shape","slide":0,"preset":"ellipse"}));
+        let shape_ids = |data: &[u8]| {
+            load(data).unwrap().slides[0].shapes.iter().map(|shape| shape.id.0).collect::<Vec<_>>()
+        };
+        let mut expected = shape_ids(&original);
+        let id = expected.pop().unwrap();
+        let behind = edit(&original, json!({"action":"reorder_shape","slide":0,"shape":id,"front":false}));
+        expected.insert(0, id);
+        assert_eq!(shape_ids(&behind), expected);
+        let front = edit(&behind, json!({"action":"reorder_shape","slide":0,"shape":id,"front":true}));
+        assert_eq!(shape_ids(&front), shape_ids(&original));
+        let reordered = load(&behind).unwrap();
+        assert_eq!(reordered.slides[0].shapes[0].geom.preset_name(), Some("ellipse"));
+        assert!(reordered.slides[0].shapes.iter().any(|shape| {
+            shape.text.as_ref().is_some_and(|text| text.text() == "Text")
+        }));
     }
 
     #[test]
