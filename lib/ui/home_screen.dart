@@ -274,6 +274,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
       final screen = switch (kind) {
         EditorKind.word => NativeWordScreen(
+          storage: widget.storage,
           launch: launch,
           onRemember: remember,
           onDocumentChanged: documentChanged,

@@ -14,6 +14,7 @@ dependencies:
   ffi: ^2.2.0
   flutter_file_dialog: ^3.3.3
   image_picker: 1.2.4
+  llamadart: 0.25.0
 
 dev_dependencies:
   integration_test:
@@ -27,5 +28,17 @@ flutter:
   assets:
     - assets/branding/artofficecraft.png
     - assets/legal/rust-licenses.json
+    - assets/legal/llama-native.txt
     - assets/ocr/tessdata/
     - assets/capture/record.html
+
+hooks:
+  user_defines:
+    llamadart:
+      llamadart_native_runtimes: [llama_cpp]
+      llamadart_native_backends:
+        backends: [cpu]
+        platforms:
+          android-arm64:
+            backends: [cpu]
+            cpu_profile: compact

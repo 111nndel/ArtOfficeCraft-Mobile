@@ -1,10 +1,14 @@
 import '../platform/document_files.dart';
+import '../platform/application_storage.dart';
+import '../ai/local_proofreader.dart';
+import '../ai/word_proofreading_dialog.dart';
 import '../workspace/document_picker.dart';
 import '../workspace/editor_kind.dart';
 import '../l10n/app_strings.dart';
 import '../workspace/draft_store.dart';
 
 import 'dart:async';
+import 'dart:convert';
 
 import '../ui/document_colors.dart';
 import '../ui/office_tool_sections.dart';
@@ -35,6 +39,7 @@ class NativeWordScreen extends StatefulWidget {
     this.draft,
     this.backend,
     this.files = const MobileDocumentFiles(),
+    this.storage = const AndroidApplicationStorage(),
   });
   final EditorLaunch? launch;
   final RememberFile? onRemember;
@@ -42,6 +47,7 @@ class NativeWordScreen extends StatefulWidget {
   final DraftSession? draft;
   final DocumentBackend? backend;
   final DocumentFiles files;
+  final ApplicationStorage storage;
   @override
   State<NativeWordScreen> createState() => _NativeWordScreenState();
 }
@@ -326,6 +332,55 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         'char': {property: !inline.propertyAtSelection(property)},
       },
     );
+  }
+
+  Future<void> proofread() async {
+    final id = activeBlock;
+    if (id == null || busy || operationPending) return;
+    final before = inline.text;
+    final selection = inline.selection;
+    final selected = selection.isValid && !selection.isCollapsed;
+    final start = selected ? selection.start : 0;
+    final end = selected ? selection.end : before.length;
+    final source = before.substring(start, end);
+    if (!isProofreadingInput(source) || utf8.encode(source).length > 1024) {
+      inform('Выделите короткий фрагмент одного абзаца для вычитки.');
+      return;
+    }
+    inlineFocus.unfocus();
+    final proposed = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => WordProofreadingDialog(
+        source: source,
+        proofreader: LocalProofreader(widget.storage),
+      ),
+    );
+    if (!mounted ||
+        proposed == null ||
+        activeBlock != id ||
+        inline.text != before ||
+        !validProofreading(source, proposed)) {
+      return;
+    }
+    await guarded(() async {
+      final previous = document!;
+      final updated = await engine!.editAndInspect(previous, {
+        'action': 'proofread',
+        'block': id,
+        'start': start,
+        'end': end,
+        'find': source,
+        'replacement': proposed,
+      });
+      await updatePreview(updated.bytes, preview: updated.preview);
+      if (!mounted) return;
+      history.push(previous);
+      setState(() {
+        changed = true;
+        selectedBlock = id;
+      });
+    });
   }
 
   @override
@@ -657,6 +712,15 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         'word',
         exclude: {'Шрифт и стиль', 'Ж', 'К', 'Ч'},
         leading: {
+          'Рецензирование': [
+            EditorTool(
+              'Офлайн-вычитка',
+              Icons.spellcheck,
+              onPressed: editing && inline.text.trim().isNotEmpty
+                  ? proofread
+                  : null,
+            ),
+          ],
           'Главная': [
             EditorTool(
               'Стиль',

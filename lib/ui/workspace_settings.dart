@@ -15,8 +15,12 @@ import 'theme_settings.dart';
 import 'transient_notice.dart';
 import 'update_panel.dart';
 
-void registerRustLicenses() {
+void registerNativeLicenses() {
   LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(
+      ['llama.cpp', 'llamadart-native'],
+      await rootBundle.loadString('assets/legal/llama-native.txt'),
+    );
     final entries = jsonDecode(
       await rootBundle.loadString('assets/legal/rust-licenses.json'),
     ) as List;

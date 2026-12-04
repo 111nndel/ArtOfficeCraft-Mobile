@@ -24,7 +24,7 @@ export 'workspace/editor_kind.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  registerRustLicenses();
+  registerNativeLicenses();
   final appearance = ThemeSettings();
   final documentColors = DocumentColorSettings();
   await Future.wait([appearance.load(), documentColors.load()]);
