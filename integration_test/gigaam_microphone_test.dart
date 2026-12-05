@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:artofficecraft_mobile/capture/structured_ocr.dart';
 import 'package:artofficecraft_mobile/dictation/gigaam_dictation.dart';
 import 'package:artofficecraft_mobile/platform/application_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,4 +46,24 @@ void main() {
     input.stop();
     expect(await recording.timeout(const Duration(seconds: 30)), isNotNull);
   }, timeout: const Timeout(Duration(minutes: 7)));
+
+  testWidgets(
+    'RussianDocsOCR reads fields from two synthetic offline documents',
+    (tester) async {
+      final workspace = await const AndroidApplicationStorage()
+          .workspaceDirectory();
+      const fixtures = {
+        '2_SYN_BIRTHCERT_2010.jpg': 'BIRTHCERT_1998',
+        '1_SYN_BIRTHCERT_2020.jpg': 'BIRTHCERT_2018',
+      };
+      for (final fixture in fixtures.entries) {
+        final photo = await File('${workspace.path}/${fixture.key}')
+            .readAsBytes();
+        final document = await readStructuredDocument(photo);
+        expect(document?.type, fixture.value);
+        expect(document!.fields.length, greaterThanOrEqualTo(8));
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 7)),
+  );
 }

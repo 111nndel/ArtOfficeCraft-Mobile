@@ -21,6 +21,7 @@ import urllib.request
 from urllib.parse import unquote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from structured_ocr import BUILD as STRUCTURED_OCR_BUILD, TEST_FIXTURES, verify_apk as verify_structured_ocr
 from verify_android_apk import verify_release_manifest, verify_update_permissions
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -104,6 +105,14 @@ def dictation_check(device, adb, output):
          '--target-platform=android-x64', f'--target={target}'],
         output / 'gigaam-build.log')
     run([*adb, 'install', '-g', '-r', apk], output / 'gigaam-install.log')
+    package = 'ai.artofficecraft.artofficecraft_mobile'
+    capture([*adb, 'shell', 'run-as', package, 'mkdir', '-p', 'files/workspace'])
+    for fixture in TEST_FIXTURES:
+        path = STRUCTURED_OCR_BUILD / 'test-fixtures' / fixture.name
+        with path.open('rb') as image:
+            subprocess.run([*adb, 'shell', '-T',
+                            f"run-as {package} sh -c 'cat > files/workspace/{fixture.name}'"],
+                           stdin=image, check=True, timeout=30)
     # ADB forwarding is available with both device network radios disabled.
     for radio in ('wifi', 'data'):
         capture([*adb, 'shell', 'svc', radio, 'disable'])
@@ -224,6 +233,7 @@ def checks(device, output):
                                         'screenshots': screenshot_names(directory)})
             dictation_check(device, adb, output)
             report['gigaamMicrophone'] = True
+            report['structuredOcrOffline'] = True
             report['offlineModelPreparation'] = True
         # Rebuild from the real application after manifest restoration. This
         # ordinary APK is used only for QA, not for signed release publication.
@@ -242,6 +252,7 @@ def checks(device, output):
         apk = apks / 'app-x86_64-release.apk'
         run([sys.executable, 'tools/verify_android_apk.py', apk],
             output / 'package-verification.json')
+        verify_structured_ocr(apk, 'x86_64')
         build_tools = sdk / 'build-tools/36.0.0'
         permissions = capture([build_tools / 'aapt', 'dump', 'permissions', apk])
         (output / 'permissions.txt').write_text(permissions + '\n')

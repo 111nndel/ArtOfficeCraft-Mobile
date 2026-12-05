@@ -11,6 +11,7 @@ import '../workspace/editor_kind.dart';
 import 'capture_data.dart';
 import 'capture_platform.dart';
 import 'passport_mrz.dart';
+import 'structured_ocr.dart';
 
 class CaptureScreen extends StatefulWidget {
   const CaptureScreen({
@@ -133,11 +134,32 @@ class _CaptureScreenState extends State<CaptureScreen> {
     }
   }
 
-  Future<void> _recognizePassport(Uint8List photo) async {
+  Future<void> _recognizeDocumentFields(Uint8List photo) async {
+    final structured = await readStructuredDocument(photo);
+    if (!mounted) return;
+    if (structured == null) {
+      await _recognizePassport(photo, fromDocumentFields: true);
+      return;
+    }
+    setState(() {
+      _fields = structured.fields;
+      _text.clear();
+    });
+  }
+
+  Future<void> _recognizePassport(
+    Uint8List photo, {
+    bool fromDocumentFields = false,
+  }) async {
     final ocr = bundledPdfImageOcr(widget.storage);
     final fields = await recognizePassportPhoto(photo, ocr.recognizeMrz);
     if (!mounted) return;
     if (fields.isEmpty) {
+      if (fromDocumentFields && !looksLikePassport(_text.text)) {
+        throw const FormatException(
+          'Поля документа не распознаны. Попробуйте снять документ целиком, без бликов.',
+        );
+      }
       throw const FormatException(
         'Машиночитаемая строка паспорта не прошла проверку. Снимите нижние две строки прямо, без бликов.',
       );
@@ -207,10 +229,10 @@ class _CaptureScreenState extends State<CaptureScreen> {
                       ? null
                       : () => _run(
                           'Распознаём поля…',
-                          () => _recognizePassport(photo),
+                          () => _recognizeDocumentFields(photo),
                         ),
                   icon: const Icon(Icons.badge_outlined),
-                  label: const UiText('Поля паспорта'),
+                  label: const UiText('Поля документа'),
                 ),
               ],
             ],

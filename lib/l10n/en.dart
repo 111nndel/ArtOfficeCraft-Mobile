@@ -862,7 +862,9 @@ const english = <String, String>{
   "Для диктовки выберите более короткий абзац.": "Choose a shorter paragraph for dictation.",
   "Распознанный текст": "Recognized text",
   "Результат распознавания": "Recognition result",
-  "Поля паспорта": "Passport fields",
+  "Поля документа не распознаны. Попробуйте снять документ целиком, без бликов.":
+      "Document fields could not be read. Photograph the whole document without glare.",
+  "Поля документа": "Document fields",
   "Действителен до": "Valid until",
   "Государство выдачи": "Issuing state",
   "Машиночитаемая строка паспорта не прошла проверку. Снимите нижние две строки прямо, без бликов.": "The passport scan failed its checks. Photograph the two bottom lines straight on, without glare.",

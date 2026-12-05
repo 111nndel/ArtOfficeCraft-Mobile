@@ -1,7 +1,10 @@
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+val structuredOcr = layout.projectDirectory.dir("build/structured-ocr")
 
 android {
     namespace = "ai.artofficecraft.artofficecraft_mobile"
@@ -23,10 +26,30 @@ android {
     // The Dart bridge loads the C API directly.
     packaging.jniLibs.excludes.add("**/libsherpa-onnx-cxx-api.so")
 
+    sourceSets.named("main") {
+        kotlin.srcDir(structuredOcr.dir("kotlin"))
+        assets.srcDir(structuredOcr.dir("assets"))
+        jniLibs.srcDir(structuredOcr.dir("jniLibs"))
+    }
+
     buildTypes {
         release {
             isDebuggable = false
             // The isolated publication job signs the unsigned release APK.
+        }
+    }
+}
+
+dependencies {
+    implementation(files(structuredOcr.file("onnxruntime-java.jar")))
+    implementation("org.opencv:opencv:4.13.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+}
+
+tasks.named("preBuild") {
+    doFirst {
+        check(structuredOcr.file("assets/structured-ocr/index.json").asFile.isFile) {
+            "Stage Android OCR with python tools/structured_ocr.py"
         }
     }
 }

@@ -5,6 +5,7 @@ The scanner button opens the Recognition menu. Choose **Take document photo** to
 | Input | Recognition | Result |
 | --- | --- | --- |
 | Camera or photo library | Bundled PP-OCRv5 detection and Russian/English text recognition, in the existing image OCR worker | Editable text |
+| Supported Russian identity or civil registration form, using **Document fields** | Local RussianDocsOCR classification, alignment, field detection and recognition | Editable fields, marked for review where required |
 | Russian internal passport or ICAO TD3 passport with readable machine-readable lines | Local cropped OCR and check digits | Editable passport fields |
 | Current PDF page or all pages | PDFCraft extracts the existing text layer. Scanned pages use the bundled Russian and English OCR models. | Copy text or save UTF-8 TXT |
 
@@ -12,7 +13,15 @@ The review screen can copy text or save UTF-8 TXT. In PDF, open the file menu an
 
 ## RussianDocsOCR
 
-The bundled Latin model from [RussianDocsOCR](https://github.com/protei300/RussianDocsOCR) reads the two machine-readable lines on Russian internal and ICAO TD3 passports. Omnialldoc checks the printed digits before displaying document fields. Names and alphanumeric document numbers remain marked for review. Other photos use the bilingual page reader and return editable text. The full RussianDocsOCR form-classification and field-detection pipeline is outside this build.
+On Android, choose **Document fields** after taking a photo. The bundled
+[RussianDocsOCR](https://github.com/protei300/RussianDocsOCR) Kotlin engine can
+align known forms and extract individual fields on the device. PP-OCR remains
+the page-text reader. When the form recognizer yields no fields, the scanner
+tries the Latin passport recognizer and uses the printed MRZ check digits to
+validate its result. Review the extracted fields against the original photo.
+
+The form engine unpacks its verified assets into app-private storage on first use.
+The application and its bundled files work without a network connection.
 
 ## Dictation in Word
 
@@ -29,3 +38,12 @@ The public name is Omnialldoc. The existing GitHub update endpoint, Android pack
 In Android, open **Settings → Offline models** and install a model ZIP from the release assets. You can copy the file to an offline device before importing it. Omnialldoc verifies the signature against its installed application's signer, checks the model format and each file's hash, and activates the pack after validation. The restore button switches the selected feature back to its bundled model. Unused pack revisions are cleaned when the app process next starts.
 
 `python tools/offline_models.py --export-packs build/model-packs` prepares model ZIPs. The release signing job signs each with the same certificate as the APK.
+
+To update the full RussianDocsOCR engine, review the Kotlin port and matching
+reference revisions in `tools/structured_ocr.py`, including the reference
+model lock and license files. Stage the new revisions with
+`python tools/structured_ocr.py --abi arm64-v8a` and run the offline Android
+scenarios before publishing the new APK. The existing RussianDocsOCR ZIP
+updates the Latin recognizer used for passport MRZ only. If the shared ONNX
+Runtime changes, update its source and archive pins and rebuild the JNI bridge
+against the exact version bundled by sherpa-onnx.

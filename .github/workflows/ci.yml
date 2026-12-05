@@ -102,6 +102,7 @@ jobs:
           cp build/native-candidate/libartoffice_core.so android/app/src/main/jniLibs/arm64-v8a/
           cp build/native-candidate/rust-licenses.json assets/legal/rust-licenses.json
           cmp build/native-candidate/engines.lock.json upstream/engines.lock.json
+          python tools/structured_ocr.py --abi arm64-v8a
       - name: Build ordinary release application
         run: flutter build apk --release --split-per-abi --target-platform android-arm64
       - name: Verify and package candidate
@@ -151,6 +152,7 @@ jobs:
           mkdir -p android/app/src/main/jniLibs/x86_64
           cp build/native-candidate/libartoffice_core.so android/app/src/main/jniLibs/x86_64/
           bash tools/ci/install_android.sh 'platforms;android-36' 'build-tools;36.0.0'
+          python tools/structured_ocr.py --abi x86_64 --test-fixtures
       - name: Run real-engine scenarios and ordinary-app checks
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:

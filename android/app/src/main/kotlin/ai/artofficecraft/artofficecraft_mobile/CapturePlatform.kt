@@ -3,11 +3,14 @@ package ai.artofficecraft.artofficecraft_mobile
 import android.app.Activity
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
 
-/** Cleans up app-private image picker copies. */
+/** Local image processing and cleanup of app-private image picker copies. */
 class CapturePlatform(private val activity: Activity, messenger: BinaryMessenger) {
-    private val channel = MethodChannel(messenger, "omni/capture")
+    private val channel = MethodChannel(
+        messenger, "omni/capture", StandardMethodCodec.INSTANCE, messenger.makeBackgroundTaskQueue(),
+    )
 
     init {
         channel.setMethodCallHandler { call, result ->
@@ -22,6 +25,17 @@ class CapturePlatform(private val activity: Activity, messenger: BinaryMessenger
                     }
                     result.success(null)
                 }
+                "structuredOcr" -> {
+                    try {
+                        val photo = requireNotNull(call.arguments as? ByteArray)
+                        result.success(StructuredOcr.read(activity.applicationContext, photo))
+                    } catch (_: Exception) {
+                        result.error("STRUCTURED_OCR", "Document recognition failed", null)
+                    } catch (_: LinkageError) {
+                        result.error("STRUCTURED_OCR", "Document recognition runtime unavailable", null)
+                    }
+                }
+                "structuredOcrLicenses" -> result.success(StructuredOcr.licenses(activity))
                 else -> result.notImplemented()
             }
         }

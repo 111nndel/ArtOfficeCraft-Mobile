@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../capture/structured_ocr.dart';
 import '../l10n/app_strings.dart';
 import '../l10n/language_settings.dart';
 import '../native/native_build_info.dart';
@@ -34,6 +35,9 @@ void registerNativeLicenses() {
       }
     }
     if (Platform.isAndroid) {
+      for (final text in await structuredOcrLicenses()) {
+        yield LicenseEntryWithLineBreaks(['Structured document OCR'], text);
+      }
       final storage = const AndroidApplicationStorage();
       final workspace = await storage.workspaceDirectory();
       for (final kind in offlineModelKinds) {

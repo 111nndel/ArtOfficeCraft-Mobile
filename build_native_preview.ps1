@@ -8,6 +8,8 @@ try{
 if($LASTEXITCODE -ne 0){throw 'Rust license collection failed'}
 & python tools/offline_models.py
 if($LASTEXITCODE -ne 0){throw 'Offline model staging failed'}
+& python tools/structured_ocr.py --abi arm64-v8a
+if($LASTEXITCODE -ne 0){throw 'Structured OCR staging failed'}
 & flutter pub get
 if($LASTEXITCODE -ne 0){throw 'pub get failed'}
 & flutter analyze

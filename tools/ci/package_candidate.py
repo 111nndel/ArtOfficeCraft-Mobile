@@ -13,6 +13,9 @@ from verify_android_apk import verify, verify_release_manifest, verify_update_pe
 from offline_models import LOCK as OFFLINE_MODELS_LOCK, export_packs, verify_apk as verify_models
 
 
+from structured_ocr import verify_apk as verify_structured_ocr
+
+
 def file_sha256(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -41,6 +44,10 @@ def main():
     if not required.issubset(libraries):
         raise ValueError('Missing GigaAM runtime libraries: ' + ', '.join(sorted(required - libraries)))
     verify_models(apk)
+    verify_structured_ocr(apk, 'arm64-v8a')
+    if apk.stat().st_size > 768 * 1024 * 1024:
+        raise ValueError('APK exceeds the app updater limit')
+    report['structuredOcrAssetsVerified'] = True
     report['gigaAmRuntimeVerified'] = True
     report['gigaAmAssetsVerified'] = True
     report['pdfOcrAssetsVerified'] = True
