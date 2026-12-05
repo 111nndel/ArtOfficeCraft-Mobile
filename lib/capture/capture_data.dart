@@ -10,7 +10,7 @@ class CaptureField {
   final double? confidence;
 }
 
-/// Reviewed input common to photo OCR, structured results and dictation.
+/// Reviewed text and fields from document capture.
 class CaptureData {
   const CaptureData({this.text = '', this.fields = const []});
 

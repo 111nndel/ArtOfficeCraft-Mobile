@@ -1,10 +1,10 @@
 import 'dart:async';
+import 'dart:typed_data';
 
-import 'package:artofficecraft_mobile/dictation/android_dictation.dart';
+import 'package:artofficecraft_mobile/dictation/word_dictation_input.dart';
 import 'package:artofficecraft_mobile/native/native_word_screen.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'office_features_backend.dart';
@@ -31,34 +31,55 @@ class _WordBackend extends FeaturesBackend {
   }
 }
 
+class _Dictation implements WordDictationInput {
+  final _result = Completer<String?>();
+  final calls = <String>[];
+  void Function(String)? partial;
+
+  @override
+  Future<bool> installed() async => true;
+
+  @override
+  Future<String?> listen({
+    required void Function() onReady,
+    required void Function(String) onPartial,
+  }) async {
+    calls.add('listen');
+    partial = onPartial;
+    onReady();
+    return _result.future;
+  }
+
+  @override
+  void stop() => _result.complete('new words');
+
+  @override
+  void cancel() {
+    calls.add('cancel');
+    if (!_result.isCompleted) _result.complete(null);
+  }
+
+  @override
+  Future<void> close() async => cancel();
+
+  @override
+  Future<void> install(void Function(double?) onProgress) async {}
+
+  @override
+  Future<void> remove() async {}
+}
+
 void main() {
   testWidgets(
     'Word inserts only the accepted dictation at the selection and can undo it',
     (tester) async {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      final pending = Completer<String?>();
-      int? session;
-      messenger.setMockMethodCallHandler(dictationChannel, (call) async {
-        final args = call.arguments as Map;
-        if (call.method == 'listen') {
-          expect(args['language'], 'en-US');
-          session = args['id'] as int;
-          return pending.future;
-        }
-        expect(args['id'], session);
-        if (call.method == 'stop') pending.complete('new words');
-        return null;
-      });
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(dictationChannel, null),
-      );
-
+      final speech = _Dictation();
       final backend = _WordBackend('Left old Right');
       await tester.pumpWidget(
         MaterialApp(
           home: NativeWordScreen(
             backend: backend,
+            createDictationInput: (_) => speech,
             launch: EditorLaunch(bytes: await backend.create()),
           ),
         ),
@@ -71,28 +92,15 @@ void main() {
           const TextSelection(baseOffset: 5, extentOffset: 8);
       await tester.tap(find.byTooltip('Диктовка'));
       await tester.pumpAndSettle();
-      expect(session, isNull);
-      await tester.tap(find.text('English'));
+      expect(speech.calls, isEmpty);
       await tester.tap(find.text('Начать диктовку'));
       await tester.pumpAndSettle();
-      expect(session, isNotNull);
-
-      Future<void> partial(int id, String text) async {
-        await messenger.handlePlatformMessage(
-          dictationChannel.name,
-          const StandardMethodCodec().encodeMethodCall(
-            MethodCall('partial', {'id': id, 'text': text}),
-          ),
-          (_) {},
-        );
-        await tester.pump();
-      }
-
-      await partial(session! + 1, 'Другой сеанс');
-      expect(find.text('Другой сеанс'), findsNothing);
-      await partial(session!, 'new');
+      expect(speech.calls, ['listen']);
+      speech.partial!('new');
+      await tester.pump();
       expect(find.text('new'), findsOneWidget);
-      await partial(session!, 'new words');
+      speech.partial!('new words');
+      await tester.pump();
       expect(find.text('new'), findsNothing);
       expect(find.text('new words'), findsOneWidget);
       expect(backend.requests, isEmpty);
@@ -124,24 +132,13 @@ void main() {
   testWidgets(
     'Closing Word dictation discards callbacks and leaves the document intact',
     (tester) async {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      final pending = Completer<String?>();
-      final calls = <String>[];
-      messenger.setMockMethodCallHandler(dictationChannel, (call) async {
-        calls.add(call.method);
-        if (call.method == 'listen') return pending.future;
-        if (call.method == 'cancel') pending.complete('late result');
-        return null;
-      });
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(dictationChannel, null),
-      );
+      final speech = _Dictation();
       final backend = _WordBackend('Existing text');
       await tester.pumpWidget(
         MaterialApp(
           home: NativeWordScreen(
             backend: backend,
+            createDictationInput: (_) => speech,
             launch: EditorLaunch(bytes: await backend.create()),
           ),
         ),
@@ -153,7 +150,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Отмена'));
       await tester.pumpAndSettle();
-      expect(calls, ['listen', 'cancel']);
+      expect(speech.calls, ['listen', 'cancel']);
+      speech.partial!('late result');
+      await tester.pump();
       expect(backend.requests, isEmpty);
       expect(find.text('Existing text'), findsOneWidget);
       expect(find.text('late result'), findsNothing);

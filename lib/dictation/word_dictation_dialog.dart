@@ -1,15 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../l10n/app_strings.dart';
-import 'android_dictation.dart';
+import 'word_dictation_input.dart';
 
 class WordDictationDialog extends StatefulWidget {
-  const WordDictationDialog({super.key, required this.language});
+  const WordDictationDialog({super.key, required this.input});
 
-  final String language;
+  final WordDictationInput input;
 
   @override
   State<WordDictationDialog> createState() => _WordDictationDialogState();
@@ -17,42 +16,90 @@ class WordDictationDialog extends StatefulWidget {
 
 class _WordDictationDialogState extends State<WordDictationDialog>
     with WidgetsBindingObserver {
-  final _speech = AndroidDictation();
   final _text = TextEditingController();
-  late String _language = widget.language;
   String? _partial, _error;
-  bool _listening = false, _stopping = false;
+  bool _listening = false, _stopping = false, _readyToSpeak = false;
+  bool _checking = true, _installed = false;
+  int? _downloadProgress;
+
+  bool get _working => _checking || _listening;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_checkModel());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused && _listening) {
-      unawaited(_speech.cancel());
+      widget.input.cancel();
+    }
+  }
+
+  Future<void> _checkModel() async {
+    try {
+      _installed = await widget.input.installed();
+    } catch (_) {
+      _error = 'Не удалось проверить модель GigaAM‑v4.';
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  Future<void> _changeModel({required bool install}) async {
+    if (_working) return;
+    setState(() {
+      _checking = true;
+      _error = null;
+      _downloadProgress = install ? 0 : null;
+    });
+    try {
+      if (install) {
+        await widget.input.install((progress) {
+          final percent = progress == null ? null : (progress * 100).round();
+          if (mounted && _downloadProgress != percent) {
+            setState(() => _downloadProgress = percent);
+          }
+        });
+        _installed = true;
+      } else {
+        await widget.input.remove();
+        _installed = false;
+      }
+    } catch (_) {
+      _error = install
+          ? 'Не удалось загрузить GigaAM‑v4. Проверьте сеть и свободное место.'
+          : 'Не удалось удалить модель GigaAM‑v4.';
+    } finally {
+      if (mounted) setState(() => _checking = false);
     }
   }
 
   Future<void> _listen() async {
-    if (_listening) return;
+    if (_working || !_installed) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _listening = true;
+      _readyToSpeak = false;
       _error = null;
     });
     try {
-      final recognized = await _speech.listen(
-        language: _language,
+      final recognized = await widget.input.listen(
+        onReady: () {
+          if (mounted) setState(() => _readyToSpeak = true);
+        },
         onPartial: (text) {
           if (mounted && _partial != text) setState(() => _partial = text);
         },
       );
       if (!mounted || recognized == null) return;
       final text = recognized.trim();
-      if (text.isEmpty) return;
+      if (text.isEmpty) {
+        setState(() => _error = 'Речь не распознана. Попробуйте ещё раз.');
+        return;
+      }
       final joined = [
         if (_text.text.isNotEmpty) _text.text.trimRight(),
         text,
@@ -71,12 +118,8 @@ class _WordDictationDialogState extends State<WordDictationDialog>
       if (!mounted) return;
       setState(
         () => _error = switch (error) {
-          PlatformException(code: 'PERMISSION') =>
-            'Разрешите доступ к микрофону в Android.',
-          PlatformException(code: 'LANGUAGE') =>
-            'Установите офлайн-язык распознавания в Android.',
-          PlatformException(code: 'NO_SPEECH' || 'TIMEOUT') =>
-            'Речь не распознана. Попробуйте ещё раз.',
+          WordDictationFailure.microphonePermission =>
+            'Разрешите доступ к микрофону.',
           _ => 'Офлайн-диктовка недоступна на этом устройстве.',
         },
       );
@@ -91,22 +134,23 @@ class _WordDictationDialogState extends State<WordDictationDialog>
     }
   }
 
-  Future<void> _stop() async {
-    if (!_listening || _stopping) return;
+  void _stop() {
     setState(() => _stopping = true);
+    widget.input.stop();
+  }
+
+  Future<void> _releaseInput() async {
     try {
-      await _speech.stop();
-    } on PlatformException {
-      await _speech.cancel();
-    } on MissingPluginException {
-      await _speech.cancel();
+      await widget.input.close();
+    } catch (_) {
+      // The recording dialog is already closed.
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    unawaited(_speech.cancel());
+    unawaited(_releaseInput());
     _text.dispose();
     super.dispose();
   }
@@ -120,27 +164,31 @@ class _WordDictationDialogState extends State<WordDictationDialog>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final (locale, label) in [
-                ('ru-RU', 'Русский'),
-                ('en-US', 'English'),
-              ])
-                ChoiceChip(
-                  label: Text(label),
-                  selected: _language == locale,
-                  onSelected: _listening
-                      ? null
-                      : (_) => setState(() => _language = locale),
-                ),
-            ],
-          ),
+          const UiText('GigaAM‑v4 · русский и английский · офлайн'),
+          if (_installed)
+            const UiText('До 25 секунд за один фрагмент.')
+          else
+            const UiText(
+              'Загрузите модель один раз. Размер загрузки — 242 МБ.',
+            ),
+          if (_checking) ...[
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: _downloadProgress == null
+                  ? null
+                  : _downloadProgress! / 100,
+            ),
+          ],
+          if (_installed && !_working)
+            TextButton(
+              onPressed: () => _changeModel(install: false),
+              child: const UiText('Удалить модель диктовки'),
+            ),
           const SizedBox(height: 12),
           TextField(
             key: const Key('word-dictation-text'),
             controller: _text,
-            readOnly: _listening,
+            readOnly: _working,
             minLines: 2,
             maxLines: 6,
             maxLength: 32000,
@@ -162,7 +210,13 @@ class _WordDictationDialogState extends State<WordDictationDialog>
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     )
-                  : const UiText('Слушаю…'),
+                  : UiText(
+                      _stopping
+                          ? 'Завершаем диктовку…'
+                          : _readyToSpeak
+                          ? 'Слушаю…'
+                          : 'Подготавливаем модель и микрофон…',
+                    ),
             ),
           ],
           if (_error case final String error) ...[
@@ -180,22 +234,26 @@ class _WordDictationDialogState extends State<WordDictationDialog>
         onPressed: () => Navigator.pop(context),
         child: const UiText('Отмена'),
       ),
-      TextButton.icon(
-        onPressed: _stopping
-            ? null
-            : _listening
-            ? _stop
-            : _listen,
-        icon: Icon(_listening ? Icons.stop : Icons.mic_none),
-        label: UiText(_listening ? 'Завершить диктовку' : 'Начать диктовку'),
-      ),
+      if (!_installed)
+        FilledButton.tonalIcon(
+          onPressed: _working ? null : () => _changeModel(install: true),
+          icon: const Icon(Icons.download_outlined),
+          label: const UiText('Загрузить модель диктовки'),
+        )
+      else
+        TextButton.icon(
+          onPressed: _checking || _stopping
+              ? null
+              : _listening
+              ? _stop
+              : _listen,
+          icon: Icon(_listening ? Icons.stop : Icons.mic_none),
+          label: UiText(_listening ? 'Завершить диктовку' : 'Начать диктовку'),
+        ),
       FilledButton(
-        onPressed: _listening || _text.text.trim().isEmpty
+        onPressed: _working || _text.text.trim().isEmpty
             ? null
-            : () => Navigator.pop(context, (
-                text: _text.text.trim(),
-                language: _language,
-              )),
+            : () => Navigator.pop(context, _text.text.trim()),
         child: const UiText('Вставить'),
       ),
     ],

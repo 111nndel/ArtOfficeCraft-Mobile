@@ -1,18 +1,26 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../l10n/app_strings.dart';
+import '../platform/document_files.dart';
+import '../ui/plain_text_actions.dart';
 import 'pdf_page_renderer.dart';
+import 'pdf_text_export_dialog.dart' show pdfTextFilename;
 
 class PdfOcrPanel extends StatefulWidget {
   const PdfOcrPanel({
     super.key,
     required this.recognize,
     required this.addLayer,
+    required this.filename,
+    required this.page,
+    required this.saveData,
   });
 
   final Future<PdfOcrResult> Function()? recognize;
   final ValueChanged<List<PdfOcrWord>>? addLayer;
+  final String filename;
+  final int page;
+  final SaveDocumentData saveData;
 
   @override
   State<PdfOcrPanel> createState() => _PdfOcrPanelState();
@@ -73,18 +81,11 @@ class _PdfOcrPanelState extends State<PdfOcrPanel> {
             )
           else
             const UiText('Координаты текста недоступны для сохранения'),
-          OutlinedButton(
-            style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: text));
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: UiText('Распознанный текст скопирован'),
-                ),
-              );
-            },
-            child: const UiText('Скопировать распознанный текст'),
+          PlainTextActions(
+            text: () => text,
+            name: pdfTextFilename(widget.filename, page: widget.page),
+            saveData: widget.saveData,
+            copyLabel: 'Скопировать распознанный текст',
           ),
           SelectableText(text, key: const Key('pdf-ocr-result')),
         ],

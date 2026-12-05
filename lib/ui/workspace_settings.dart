@@ -21,6 +21,10 @@ void registerNativeLicenses() {
       ['llama.cpp', 'llamadart-native'],
       await rootBundle.loadString('assets/legal/llama-native.txt'),
     );
+    yield LicenseEntryWithLineBreaks(
+      ['GigaAM-v4'],
+      await rootBundle.loadString('assets/legal/gigaam-model.txt'),
+    );
     final entries = jsonDecode(
       await rootBundle.loadString('assets/legal/rust-licenses.json'),
     ) as List;

@@ -90,13 +90,6 @@ class MainActivity : FlutterActivity() {
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int, permissions: Array<out String>, grantResults: IntArray,
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        capture?.permissionResult(requestCode, grantResults)
-    }
-
     override fun onDestroy() {
         super.onDestroy()
         worker.shutdown()

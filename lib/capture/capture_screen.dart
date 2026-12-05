@@ -8,6 +8,7 @@ import '../native/document_backend.dart' show NativeDocumentKind;
 import '../platform/application_storage.dart';
 import '../platform/bundled_pdf_image_ocr.dart';
 import '../platform/document_files.dart';
+import '../ui/plain_text_actions.dart';
 import '../workspace/editor_kind.dart';
 import 'capture_data.dart';
 import 'capture_platform.dart';
@@ -20,6 +21,7 @@ class CaptureScreen extends StatefulWidget {
     required this.storage,
     required this.openFile,
     this.recoveredPhoto,
+    this.saveData = MobileDocumentFiles.saveData,
   });
 
   final CaptureSource source;
@@ -27,6 +29,7 @@ class CaptureScreen extends StatefulWidget {
   final Future<void> Function(EditorKind kind, Uint8List bytes, String name)
   openFile;
   final Uint8List? recoveredPhoto;
+  final SaveDocumentData saveData;
 
   @override
   State<CaptureScreen> createState() => _CaptureScreenState();
@@ -225,7 +228,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
       );
       final html = _data.html(template, title: title, language: language);
       if (!mounted) return;
-      await MobileDocumentFiles.saveData(
+      await widget.saveData(
         bytes: Uint8List.fromList(utf8.encode(html)),
         name: '$title.html',
         mimeType: 'text/html',
@@ -321,11 +324,20 @@ class _CaptureScreenState extends State<CaptureScreen> {
               ),
             ),
           const SizedBox(height: 16),
+          if (_hasResult) ...[
+            PlainTextActions(
+              text: () => _data.documentText,
+              name: "${tr(context, 'Результат распознавания')}.txt",
+              saveData: widget.saveData,
+              enabled: !_busy,
+            ),
+            const SizedBox(height: 12),
+          ],
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              FilledButton.icon(
+              OutlinedButton.icon(
                 onPressed: _busy || !_hasResult
                     ? null
                     : () => _openOffice(EditorKind.excel),

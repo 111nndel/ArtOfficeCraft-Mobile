@@ -15,6 +15,8 @@ dependencies:
   flutter_file_dialog: ^3.3.3
   image_picker: 1.2.4
   llamadart: 0.25.0
+  record: 7.2.0
+  sherpa_onnx: 2.0.3
 
 dev_dependencies:
   integration_test:
@@ -29,6 +31,7 @@ flutter:
     - assets/branding/artofficecraft.png
     - assets/legal/rust-licenses.json
     - assets/legal/llama-native.txt
+    - assets/legal/gigaam-model.txt
     - assets/ocr/tessdata/
     - assets/capture/record.html
 

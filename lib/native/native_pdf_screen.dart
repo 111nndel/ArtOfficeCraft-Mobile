@@ -11,6 +11,7 @@ import 'pdf_ocr_panel.dart';
 import 'pdf_outline_panel.dart';
 import 'pdf_page_range_panel.dart';
 import 'pdf_text_panel.dart';
+import 'pdf_text_export_dialog.dart';
 import '../workspace/draft_store.dart';
 import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
@@ -52,6 +53,7 @@ class NativePdfScreen extends StatefulWidget {
     this.files = const MobileDocumentFiles(),
     this.storage = const AndroidApplicationStorage(),
     this.renderer,
+    this.saveData = MobileDocumentFiles.saveData,
   });
   final EditorLaunch? launch;
   final RememberFile? onRemember;
@@ -61,6 +63,7 @@ class NativePdfScreen extends StatefulWidget {
   final DocumentFiles files;
   final ApplicationStorage storage;
   final PdfPageRenderer? renderer;
+  final SaveDocumentData saveData;
   @override
   State<NativePdfScreen> createState() => _NativePdfScreenState();
 }
@@ -1017,11 +1020,34 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     );
   }
 
+  void _exportText() {
+    final renderer = _pageRenderer;
+    final session = _session;
+    if (busy || session == null || renderer is! PdfReadingPageRenderer) return;
+    final reader = renderer as PdfReadingPageRenderer;
+    showDialog<void>(
+      context: context,
+      builder: (_) => PdfTextExportDialog(
+        page: selected,
+        pageCount: pages.length,
+        filename: filename,
+        readPage: (page) => reader.readText(session, page),
+        recognizePage: renderer.supportsOcr
+            ? (page) => renderer.recognize(session, page)
+            : null,
+        saveData: widget.saveData,
+      ),
+    );
+  }
+
   Widget ocrPanel() {
     final session = _session;
     final page = selected;
     return PdfOcrPanel(
       key: ValueKey((session, page)),
+      filename: filename,
+      page: page,
+      saveData: widget.saveData,
       recognize: busy || session == null || !_pageRenderer.supportsOcr
           ? null
           : () => _pageRenderer.recognize(session, page),
@@ -1464,6 +1490,15 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                         'Сохранить PDF',
                         Icons.save_outlined,
                         contents != null && !busy ? save : null,
+                      ),
+                      EditorCommand(
+                        'Извлечь текст',
+                        Icons.subject,
+                        _session != null &&
+                                !busy &&
+                                _pageRenderer is PdfReadingPageRenderer
+                            ? _exportText
+                            : null,
                       ),
                       EditorCommand(
                         'Новый файл',
