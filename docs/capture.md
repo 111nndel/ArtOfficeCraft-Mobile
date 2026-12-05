@@ -12,7 +12,7 @@ The review screen can copy text or save UTF-8 TXT. In PDF, open the file menu an
 
 ## RussianDocsOCR
 
-The bundled Latin model from [RussianDocsOCR](https://github.com/protei300/RussianDocsOCR) reads the two machine-readable lines on Russian internal and ICAO TD3 passports. Omnialldoc checks the printed digits before displaying document fields. Names remain marked for review because their line has no check digit. Other photos use the bilingual page reader and return editable text. The full RussianDocsOCR form-classification and field-detection pipeline is outside this build.
+The bundled Latin model from [RussianDocsOCR](https://github.com/protei300/RussianDocsOCR) reads the two machine-readable lines on Russian internal and ICAO TD3 passports. Omnialldoc checks the printed digits before displaying document fields. Names and alphanumeric document numbers remain marked for review. Other photos use the bilingual page reader and return editable text. The full RussianDocsOCR form-classification and field-detection pipeline is outside this build.
 
 ## Dictation in Word
 

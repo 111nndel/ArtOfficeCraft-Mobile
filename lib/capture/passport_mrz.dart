@@ -78,7 +78,11 @@ List<CaptureField> parsePassportMrz(String text) {
   if (birth == null || expires == null || number.isEmpty) return const [];
   return [
     CaptureField('ФИО', name.join(' '), needsReview: true),
-    CaptureField('Номер', number),
+    CaptureField(
+      'Номер',
+      number,
+      needsReview: RegExp(r'[A-Z]').hasMatch(number),
+    ),
     CaptureField('Дата рождения', birth),
     CaptureField('Действителен до', expires),
     CaptureField('Государство выдачи', headers.single.substring(2, 5)),

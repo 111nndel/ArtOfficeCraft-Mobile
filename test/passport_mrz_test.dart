@@ -86,17 +86,18 @@ void main() {
       },
     );
     expect(fields.first.needsReview, isTrue);
+    expect(
+      fields.singleWhere((field) => field.label == 'Номер').needsReview,
+      isTrue,
+    );
     final mergedFillers = data.replaceFirst(empty, '<<');
     expect(
       parsePassportMrz('$header\n$mergedFillers').map((field) => field.value),
       fields.map((field) => field.value),
     );
     for (final index in [0, 9, 19, 27, 42, 43]) {
-      final damaged = data.replaceRange(
-        index,
-        index + 1,
-        data[index] == '0' ? '1' : '0',
-      );
+      final replacement = index == 0 ? 'B' : (data[index] == '0' ? '1' : '0');
+      final damaged = data.replaceRange(index, index + 1, replacement);
       expect(parsePassportMrz('$header\n$damaged'), isEmpty);
     }
   });

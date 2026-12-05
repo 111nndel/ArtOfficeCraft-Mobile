@@ -98,13 +98,6 @@ void main() {
       UpdateRelease.fromJson({...descriptor(), 'size': 400 * 1024 * 1024}).size,
       400 * 1024 * 1024,
     );
-    expect(
-      () => UpdateRelease.fromJson({
-        ...descriptor(),
-        'size': maxUpdateApkBytes + 1,
-      }),
-      throwsFormatException,
-    );
   });
   Map<String, dynamic> metadata() => {
     'tag': tag,
@@ -143,7 +136,7 @@ void main() {
       {'url': '$url?token=value'},
       {'url': '$url#fragment'},
       {'hash': 'invalid'},
-      {'size': 160 * 1024 * 1024 + 1},
+      {'size': maxUpdateApkBytes + 1},
       {'size': 0},
       {'code': -1},
       {'version': '0.52.0'},
