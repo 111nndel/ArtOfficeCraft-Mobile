@@ -47,7 +47,7 @@ final class NativePdfImageOcr {
         'png': png,
         'library': library,
         'models': directory,
-        if (mrzDirectory != null) 'mrzModels': mrzDirectory,
+        'mrzModels': ?mrzDirectory,
         if (mrz) 'profile': 'mrz',
       }) as Uint8List;
       return parsePdfOcrResult(jsonDecode(utf8.decode(result)));

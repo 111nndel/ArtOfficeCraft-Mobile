@@ -1,5 +1,7 @@
 import hashlib
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -91,3 +93,26 @@ class OfflineModelTest(unittest.TestCase):
                     for item in items:
                         path = item['path']
                         self.assertEqual(archive.read(f'{group}/{Path(path).name}'), self.contents[path])
+
+    @unittest.skipUnless(shutil.which('keytool') and shutil.which('jarsigner'), 'JDK signing tools are unavailable')
+    def test_signing_accepts_an_intact_pack_and_rejects_a_changed_asset(self):
+        destination = self.root / 'packs'
+        models.export_packs(destination, self.root)
+        pack = destination / 'Omnialldoc-paddle-model.zip'
+        key = self.root / 'test.p12'
+        signing_key = ['-keystore', str(key), '-storepass', 'android']
+        subprocess.run([
+            'keytool', '-genkeypair', *signing_key, '-alias', 'test', '-keyalg', 'RSA',
+            '-keysize', '2048', '-validity', '365', '-dname', 'CN=Temporary test key',
+        ], check=True, capture_output=True)
+        subprocess.run([
+            'jarsigner', *signing_key, '-sigalg', 'SHA256withRSA', '-digestalg', 'SHA-256', str(pack), 'test',
+        ], check=True, capture_output=True)
+        check = ['jarsigner', '-verify', '-strict', *signing_key]
+        subprocess.run([*check, str(pack), 'test'], check=True, capture_output=True)
+        damaged = destination / 'changed.zip'
+        with ZipFile(pack) as signed, ZipFile(damaged, 'w') as copy:
+            for entry in signed.namelist():
+                copy.writestr(entry, b'changed' if entry == 'files/det.onnx' else signed.read(entry))
+        result = subprocess.run([*check, str(damaged), 'test'], capture_output=True)
+        self.assertNotEqual(result.returncode, 0)

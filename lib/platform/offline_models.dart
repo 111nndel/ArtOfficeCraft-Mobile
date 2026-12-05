@@ -150,8 +150,9 @@ Future<InstalledOfflineModel?> installedOfflineModel(
     if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(revision)) return null;
     final directory = Directory('$root/$revision');
     final manifest = File('${directory.path}/model-pack.json');
-    if (!await manifest.exists() || await manifest.length() > 16384)
+    if (!await manifest.exists() || await manifest.length() > 16384) {
       return null;
+    }
     final data =
         jsonDecode(await manifest.readAsString()) as Map<String, dynamic>;
     if (data['schema'] != 1 || data['id'] != id) return null;
