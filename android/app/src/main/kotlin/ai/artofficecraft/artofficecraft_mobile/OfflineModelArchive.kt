@@ -141,13 +141,15 @@ internal class OfflineModelArchive(private val context: Context) {
         check(!pointer.exists() || pointer.delete())
     }
 
-    fun collectInactive() = synchronized(lock) {
-        if (collected) return
-        collected = true
-        storage.listFiles()?.filter { it.isDirectory && packId.matches(it.name) }?.forEach { group ->
-            val active = File(group, "active").takeIf { it.isFile && it.length() == 32L }?.readText()
-            group.listFiles()?.filter { it.name != active && it.name != "active" }
-                ?.forEach { it.deleteRecursively() }
+    fun collectInactive() {
+        synchronized(lock) {
+            if (collected) return
+            collected = true
+            storage.listFiles()?.filter { it.isDirectory && packId.matches(it.name) }?.forEach { group ->
+                val active = File(group, "active").takeIf { it.isFile && it.length() == 32L }?.readText()
+                group.listFiles()?.filter { it.name != active && it.name != "active" }
+                    ?.forEach { it.deleteRecursively() }
+            }
         }
     }
 
