@@ -218,6 +218,10 @@ def checks(device, output):
                                  stderr=subprocess.STDOUT)
         manifest = ROOT / 'android/app/src/debug/AndroidManifest.xml'
         with test_manifest(manifest), emulator_onnx_runtime():
+            dictation_check(device, adb, output)
+            report['gigaamMicrophone'] = True
+            report['structuredOcrOffline'] = True
+            report['offlineModelPreparation'] = True
             for suite in SUITES:
                 start = time.monotonic()
                 directory = output / 'screenshots' / suite
@@ -231,10 +235,6 @@ def checks(device, output):
                 report['suites'].append({'name': suite, 'passed': True,
                                         'seconds': round(time.monotonic() - start, 1),
                                         'screenshots': screenshot_names(directory)})
-            dictation_check(device, adb, output)
-            report['gigaamMicrophone'] = True
-            report['structuredOcrOffline'] = True
-            report['offlineModelPreparation'] = True
         # Rebuild from the real application after manifest restoration. This
         # ordinary APK is used only for QA, not for signed release publication.
         # Flutter drive may retain test app data, unlike flutter test. Start the

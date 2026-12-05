@@ -1,6 +1,8 @@
 package ai.artofficecraft.artofficecraft_mobile
 
 import android.app.Activity
+import android.content.pm.ApplicationInfo
+import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
@@ -31,7 +33,10 @@ class CapturePlatform(private val activity: Activity, messenger: BinaryMessenger
                         result.success(StructuredOcr.read(activity.applicationContext, photo))
                     } catch (_: Exception) {
                         result.error("STRUCTURED_OCR", "Document recognition failed", null)
-                    } catch (_: LinkageError) {
+                    } catch (error: LinkageError) {
+                        if (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                            Log.e("OmnialldocOCR", "Native OCR linkage failed", error)
+                        }
                         result.error("STRUCTURED_OCR", "Document recognition runtime unavailable", null)
                     }
                 }
