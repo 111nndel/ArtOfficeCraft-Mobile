@@ -162,8 +162,9 @@ Future<List<CaptureField>> recognizeRussianPassportPhoto(
               results.add(result);
               if (result.any(
                 (field) => field.label == 'ФИО' && field.value.isNotEmpty,
-              ))
+              )) {
                 break;
+              }
             }
           } finally {
             strip.dispose();

@@ -18,34 +18,28 @@ void main() {
   final c = '<' * 7 + extra + digit(extra);
   final line = '${a}RUS${b}M$c${digit(a + b + c)}';
 
-  test(
-    'validated domestic passport becomes separate literal-valued fields',
-    () {
-      final fields = parseRussianPassportMrz('$heading\n$line');
-      expect(
-        {for (final field in fields) field.label: field.value},
-        {
-          'ФИО': 'ТЕСТОВ ИВАН ТЕСТОВИЧ',
-          'Серия': '0017',
-          'Номер': '000123',
-          'Дата рождения': '05.04.01',
-          'Дата выдачи': '12.04.23',
-          'Код подразделения': '111-002',
-        },
-      );
-      expect(fields.first.needsReview, isTrue);
-      final collapsedFillers =
-          line.substring(0, 21) +
-          '<<<<' +
-          line.substring(28, 41) +
-          line.substring(42);
-      expect(
-        parseRussianPassportMrz('$heading\n$collapsedFillers')
-            .map((f) => f.value),
-        fields.map((f) => f.value),
-      );
-    },
-  );
+  test('validated domestic passport becomes separate literal-valued fields', () {
+    final fields = parseRussianPassportMrz('$heading\n$line');
+    expect(
+      {for (final field in fields) field.label: field.value},
+      {
+        'ФИО': 'ТЕСТОВ ИВАН ТЕСТОВИЧ',
+        'Серия': '0017',
+        'Номер': '000123',
+        'Дата рождения': '05.04.01',
+        'Дата выдачи': '12.04.23',
+        'Код подразделения': '111-002',
+      },
+    );
+    expect(fields.first.needsReview, isTrue);
+    final collapsedFillers =
+        '${line.substring(0, 21)}<<<<${line.substring(28, 41)}${line.substring(42)}';
+    expect(
+      parseRussianPassportMrz('$heading\n$collapsedFillers')
+          .map((f) => f.value),
+      fields.map((f) => f.value),
+    );
+  });
 
   test(
     'mixed alphabet noise and altered control digits do not export a passport',
