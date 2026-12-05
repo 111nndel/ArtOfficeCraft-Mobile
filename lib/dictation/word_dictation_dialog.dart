@@ -33,8 +33,8 @@ class _WordDictationDialogState extends State<WordDictationDialog>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused && _listening) {
-      widget.input.cancel();
+    if (state == AppLifecycleState.paused && _readyToSpeak && _listening) {
+      widget.input.stop();
     }
   }
 
@@ -120,6 +120,8 @@ class _WordDictationDialogState extends State<WordDictationDialog>
         () => _error = switch (error) {
           WordDictationFailure.microphonePermission =>
             'Разрешите доступ к микрофону.',
+          WordDictationFailure.microphoneFormat =>
+            'Микрофон вернул неподдерживаемый формат звука.',
           _ => 'Офлайн-диктовка недоступна на этом устройстве.',
         },
       );
@@ -165,9 +167,7 @@ class _WordDictationDialogState extends State<WordDictationDialog>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const UiText('GigaAM‑v4 · русский и английский · офлайн'),
-          if (_installed)
-            const UiText('До 25 секунд за один фрагмент.')
-          else
+          if (!_installed)
             const UiText(
               'Загрузите модель один раз. Размер загрузки — 242 МБ.',
             ),
@@ -205,9 +205,9 @@ class _WordDictationDialogState extends State<WordDictationDialog>
               liveRegion: true,
               child: _partial?.isNotEmpty == true
                   ? Text(
-                      _partial!,
+                      _partial!.characters.takeLast(180).toString(),
                       key: const Key('word-dictation-partial'),
-                      maxLines: 3,
+                      maxLines: 4,
                       overflow: TextOverflow.ellipsis,
                     )
                   : UiText(

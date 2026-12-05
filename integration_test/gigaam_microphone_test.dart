@@ -8,7 +8,7 @@ import 'package:integration_test/integration_test.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('Android microphone supplies PCM to the real GigaAM worker', (
+  testWidgets('Android microphone supplies PCM and GigaAM loads on device', (
     tester,
   ) async {
     final input = GigaAmDictation(const AndroidApplicationStorage());
@@ -24,13 +24,13 @@ void main() {
         if (!preview.isCompleted) preview.complete();
       },
     );
-    // A preview requires microphone samples and a successful native decode.
-    // A headless emulator can feed silence, so the text itself may be empty.
+    // The emulator can supply silence. A preview signal still requires
+    // captured PCM and a loaded native model.
     await Future.any<void>([
       preview.future,
       recording.then((_) {
         if (!preview.isCompleted) {
-          throw StateError('Microphone stopped before the first GigaAM decode');
+          throw StateError('Microphone stopped before it supplied PCM');
         }
       }),
     ]).timeout(const Duration(seconds: 60));

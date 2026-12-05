@@ -85,6 +85,7 @@ api! {
     create: "TessBaseAPICreate" => unsafe extern "C" fn() -> Handle,
     delete: "TessBaseAPIDelete" => unsafe extern "C" fn(Handle),
     init: "TessBaseAPIInit2" => unsafe extern "C" fn(Handle, *const c_char, *const c_char, c_int) -> c_int,
+    variable: "TessBaseAPISetVariable" => unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
     mode: "TessBaseAPISetPageSegMode" => unsafe extern "C" fn(Handle, c_int),
     image: "TessBaseAPISetImage" => unsafe extern "C" fn(Handle, *const u8, c_int, c_int, c_int, c_int),
     recognize: "TessBaseAPIRecognize" => unsafe extern "C" fn(Handle, Handle) -> c_int,
@@ -157,10 +158,31 @@ fn pixels(bytes: &[u8]) -> Result<(Vec<u8>, i32, i32, i32), String> {
     Ok((rgb,w as i32,h as i32,3))
 }
 
+fn stretch_gray(image: Vec<u8>, channels: i32) -> Vec<u8> {
+    let mut gray = if channels == 1 { image } else {
+        image.chunks_exact(3).map(|p| {
+            ((77 * u16::from(p[0]) + 150 * u16::from(p[1]) + 29 * u16::from(p[2])) >> 8) as u8
+        }).collect::<Vec<_>>()
+    };
+    if let (Some(&min), Some(&max)) = (gray.iter().min(), gray.iter().max()) {
+        if min < max {
+            for p in &mut gray {
+                *p = (255 * u16::from(*p - min) / u16::from(max - min)) as u8;
+            }
+        }
+    }
+    gray
+}
+
 fn recognize(bytes: &[u8], request: &Value) -> Result<Vec<u8>, String> {
     let mut runtime = OCR.lock().unwrap_or_else(|p| p.into_inner());
     // Decode and validate before loading native code or initializing OCR models.
-    let (image,w,h,channels) = pixels(bytes)?;
+    let (mut image,w,h,mut channels) = pixels(bytes)?;
+    let mrz = request["profile"].as_str() == Some("mrz");
+    if mrz {
+        image = stretch_gray(image, channels);
+        channels = 1;
+    }
     let path = request["models"].as_str().ok_or("Missing OCR model directory")?;
     if !Path::new(path).is_absolute() { return Err("OCR models require an absolute application path".into()); }
     for (name,size) in [("eng",4113088),("rus",3861738)] {
@@ -177,14 +199,21 @@ fn recognize(bytes: &[u8], request: &Value) -> Result<Vec<u8>, String> {
     let handle = unsafe { (api.create)() };
     if handle.is_null() { return Err("Cannot create OCR engine".into()); }
     let _engine = Engine { handle, api };
-    // OEM_LSTM_ONLY=1; PSM_AUTO=3. Models, mode and languages match the old adapter.
-    if unsafe { (api.init)(handle, models.as_ptr(), c"rus+eng".as_ptr(), 1) } != 0 { return Err("Cannot initialize offline OCR".into()); }
+    let language = if mrz { c"eng" } else { c"rus+eng" };
+    if unsafe { (api.init)(handle, models.as_ptr(), language.as_ptr(), 1) } != 0 { return Err("Cannot initialize offline OCR".into()); }
     unsafe {
-        (api.mode)(handle,3);
+        if mrz && (api.variable)(handle, c"tessedit_char_whitelist".as_ptr(),
+            c"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<".as_ptr()) == 0 {
+            return Err("Cannot configure MRZ alphabet".into());
+        }
+        (api.mode)(handle, if mrz { 11 } else { 3 });
         (api.image)(handle,image.as_ptr(),w,h,channels,w*channels);
         if (api.recognize)(handle,ptr::null_mut()) != 0 { return Err("Cannot recognize image".into()); }
     }
     let text = api.copy_text(unsafe { (api.text)(handle) })?;
+    if mrz {
+        return serde_json::to_vec(&json!({"text":text,"words":[]})).map_err(|e| e.to_string());
+    }
     let mut words = Vec::new();
     let iterator = unsafe { (api.iterator)(handle) };
     if !iterator.is_null() {

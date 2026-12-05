@@ -17,4 +17,7 @@ abstract interface class WordDictationInput {
   Future<void> close();
 }
 
-enum WordDictationFailure implements Exception { microphonePermission }
+enum WordDictationFailure implements Exception {
+  microphonePermission,
+  microphoneFormat,
+}

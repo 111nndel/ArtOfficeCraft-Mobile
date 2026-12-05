@@ -1,13 +1,18 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import '../native/document_backend.dart';
 
 class CaptureField {
-  const CaptureField(this.label, this.value, {this.confidence});
+  const CaptureField(
+    this.label,
+    this.value, {
+    this.confidence,
+    this.needsReview = false,
+  });
 
   final String label, value;
   final double? confidence;
+  final bool needsReview;
 }
 
 /// Reviewed text and fields from document capture.
@@ -31,28 +36,6 @@ class CaptureData {
     for (final line in text.trim().split('\n'))
       if (line.trim().isNotEmpty) [line.trim()],
   ];
-
-  String html(
-    String template, {
-    required String title,
-    required String language,
-  }) {
-    const escape = HtmlEscape();
-    final entries = {
-      'language': language == 'ru' ? 'ru' : 'en',
-      'title': escape.convert(title),
-      'fields': fields.isEmpty
-          ? ''
-          : '<dl>${fields.map((field) => '<div><dt>${escape.convert(field.label)}</dt><dd>${escape.convert(field.value)}</dd></div>').join()}</dl>',
-      'text': text.trim().isEmpty
-          ? ''
-          : '<p class="transcript">${escape.convert(text.trim())}</p>',
-    };
-    return template.replaceAllMapped(
-      RegExp(r'\{\{(\w+)\}\}'),
-      (match) => entries[match[1]]!,
-    );
-  }
 
   Future<Uint8List> createOfficeFile(
     NativeDocumentKind kind, {

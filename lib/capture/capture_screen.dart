@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -12,6 +10,7 @@ import '../ui/plain_text_actions.dart';
 import '../workspace/editor_kind.dart';
 import 'capture_data.dart';
 import 'capture_platform.dart';
+import 'passport_mrz.dart';
 import 'russian_docs_client.dart';
 
 class CaptureScreen extends StatefulWidget {
@@ -43,6 +42,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
   String? _server;
   String? _apiKey;
   String? _automaticText;
+  bool _passportMode = false;
   bool get _busy => _status != null;
   bool get _hasResult => _fields.isNotEmpty || _text.text.trim().isNotEmpty;
 
@@ -121,17 +121,39 @@ class _CaptureScreenState extends State<CaptureScreen> {
       _photo = photo;
       _fields = [];
       _automaticText = null;
+      _passportMode = false;
       _text.clear();
     });
     final result = await bundledPdfImageOcr(widget.storage).recognize(photo);
     if (!mounted) return;
-    _text.text = result.text.trim();
-    _automaticText = _text.text;
+    _automaticText = result.text.trim();
+    if (looksLikeRussianPassport(_automaticText!)) {
+      await _recognizePassport(photo);
+      return;
+    }
+    _text.text = _automaticText!;
     if (_text.text.isEmpty) {
       throw const FormatException(
         'Текст не распознан. Попробуйте фото с лучшим освещением.',
       );
     }
+  }
+
+  Future<void> _recognizePassport(Uint8List photo) async {
+    _passportMode = true;
+    final ocr = bundledPdfImageOcr(widget.storage);
+    final fields = await recognizeRussianPassportPhoto(photo, ocr.recognizeMrz);
+    if (!mounted) return;
+    if (fields.isEmpty) {
+      if (_text.text == _automaticText) _text.clear();
+      throw const FormatException(
+        'Машиночитаемая строка паспорта не прошла проверку. Снимите нижние две строки прямо, без бликов.',
+      );
+    }
+    setState(() {
+      _fields = fields;
+      _text.clear();
+    });
   }
 
   Future<void> _structured() async {
@@ -200,8 +222,13 @@ class _CaptureScreenState extends State<CaptureScreen> {
     });
   }
 
-  CaptureData get _data =>
-      CaptureData(text: _text.text, fields: List.of(_fields));
+  CaptureData get _data => CaptureData(
+    text: _text.text,
+    fields: [
+      for (final field in _fields)
+        CaptureField(tr(context, field.label), field.value),
+    ],
+  );
 
   Future<void> _openOffice(EditorKind kind) {
     final name = '${tr(context, 'Результат распознавания')}.${kind.extension}';
@@ -216,23 +243,6 @@ class _CaptureScreenState extends State<CaptureScreen> {
         valueColumn: value,
       );
       if (mounted) await widget.openFile(kind, bytes, name);
-    });
-  }
-
-  Future<void> _saveHtml() {
-    final language = Localizations.localeOf(context).languageCode;
-    final title = tr(context, 'Результат распознавания');
-    return _run('Создаём файл…', () async {
-      final template = await rootBundle.loadString(
-        'assets/capture/record.html',
-      );
-      final html = _data.html(template, title: title, language: language);
-      if (!mounted) return;
-      await widget.saveData(
-        bytes: Uint8List.fromList(utf8.encode(html)),
-        name: '$title.html',
-        mimeType: 'text/html',
-      );
     });
   }
 
@@ -265,12 +275,22 @@ class _CaptureScreenState extends State<CaptureScreen> {
                 icon: const Icon(Icons.photo_library_outlined),
                 label: const UiText('Выбрать фото'),
               ),
-              if (_photo != null)
+              if (_photo case final Uint8List photo) ...[
                 FilledButton.tonalIcon(
-                  onPressed: _busy ? null : _structured,
+                  onPressed: _busy
+                      ? null
+                      : () => _run(
+                          'Распознаём поля…',
+                          () => _recognizePassport(photo),
+                        ),
                   icon: const Icon(Icons.badge_outlined),
-                  label: const UiText('Поля документов РФ'),
+                  label: const UiText('Паспорт РФ'),
                 ),
+                OutlinedButton(
+                  onPressed: _busy ? null : _structured,
+                  child: const UiText('Поля через RussianDocsOCR'),
+                ),
+              ],
             ],
           ),
           if (_status case final String status) ...[
@@ -286,6 +306,23 @@ class _CaptureScreenState extends State<CaptureScreen> {
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
+          if (_passportMode &&
+              _fields.isEmpty &&
+              _automaticText?.isNotEmpty == true &&
+              !_hasResult)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _error = null;
+                        _passportMode = false;
+                        _text.text = _automaticText!;
+                      }),
+                child: const UiText('Показать обычный текст'),
+              ),
+            ),
           const SizedBox(height: 16),
           for (final (index, field) in _fields.indexed)
             Padding(
@@ -296,8 +333,10 @@ class _CaptureScreenState extends State<CaptureScreen> {
                 readOnly: _busy,
                 maxLength: 4096,
                 decoration: InputDecoration(
-                  labelText: field.label,
-                  helperText: field.confidence != null && field.confidence! < .8
+                  labelText: tr(context, field.label),
+                  helperText:
+                      field.needsReview ||
+                          (field.confidence != null && field.confidence! < .8)
                       ? tr(context, 'Проверьте распознанное поле')
                       : null,
                   border: const OutlineInputBorder(),
@@ -306,10 +345,11 @@ class _CaptureScreenState extends State<CaptureScreen> {
                   field.label,
                   text,
                   confidence: field.confidence,
+                  needsReview: field.needsReview,
                 ),
               ),
             ),
-          if (_fields.isEmpty || _text.text.isNotEmpty)
+          if ((!_passportMode && _fields.isEmpty) || _text.text.isNotEmpty)
             TextField(
               key: const Key('capture-reviewed-text'),
               controller: _text,
@@ -349,10 +389,6 @@ class _CaptureScreenState extends State<CaptureScreen> {
                     ? null
                     : () => _openOffice(EditorKind.word),
                 child: const UiText('В Word'),
-              ),
-              OutlinedButton(
-                onPressed: _busy || !_hasResult ? null : _saveHtml,
-                child: const UiText('Сохранить HTML'),
               ),
             ],
           ),

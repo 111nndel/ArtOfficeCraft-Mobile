@@ -33,7 +33,6 @@ flutter:
     - assets/legal/llama-native.txt
     - assets/legal/gigaam-model.txt
     - assets/ocr/tessdata/
-    - assets/capture/record.html
 
 hooks:
   user_defines:

@@ -5,9 +5,7 @@ import 'dart:typed_data';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 import '../native/document_worker.dart';
-
-const gigaAmSampleRate = 16000;
-const gigaAmMaxSeconds = 25;
+import 'dictation_audio.dart';
 
 class GigaAmModel {
   GigaAmModel({required String model, required String tokens})
@@ -22,7 +20,7 @@ class GigaAmModel {
 
   Future<String> decode(Uint8List pcm) async {
     if (pcm.length < 2) return '';
-    if (pcm.length > gigaAmSampleRate * 2 * gigaAmMaxSeconds) {
+    if (pcm.length > gigaAmSampleRate * 2 * gigaAmWindowSeconds) {
       throw ArgumentError.value(pcm.length, 'pcm');
     }
     return await _worker.request(
@@ -46,6 +44,10 @@ class GigaAmModel {
           sherpa.initBindings();
           engine ??= sherpa.OfflineRecognizer(
             sherpa.OfflineRecognizerConfig(
+              feat: const sherpa.FeatureConfig(
+                sampleRate: gigaAmSampleRate,
+                featureDim: 64,
+              ),
               model: sherpa.OfflineModelConfig(
                 nemoCtc: sherpa.OfflineNemoEncDecCtcModelConfig(
                   model: paths['model']! as String,

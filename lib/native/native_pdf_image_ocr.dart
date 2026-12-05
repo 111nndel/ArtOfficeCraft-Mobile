@@ -28,7 +28,12 @@ final class NativePdfImageOcr {
   final Future<String> Function() models;
   final DocumentWorkerEntry workerEntry;
 
-  Future<PdfOcrResult> recognize(Uint8List png) async {
+  Future<PdfOcrResult> recognize(Uint8List png) => _recognize(png);
+
+  Future<String> recognizeMrz(Uint8List png) async =>
+      (await _recognize(png, mrz: true)).text;
+
+  Future<PdfOcrResult> _recognize(Uint8List png, {bool mrz = false}) async {
     if (png.length < 24 || png.length > 24 * 1024 * 1024) {
       throw const FormatException('Invalid OCR image length');
     }
@@ -39,6 +44,7 @@ final class NativePdfImageOcr {
         'png': png,
         'library': library,
         'models': directory,
+        if (mrz) 'profile': 'mrz',
       }) as Uint8List;
       return parsePdfOcrResult(jsonDecode(utf8.decode(result)));
     } finally {

@@ -6,6 +6,7 @@ import 'package:llamadart/llamadart.dart';
 import 'package:record/record.dart';
 
 import '../platform/application_storage.dart';
+import 'dictation_audio.dart';
 import 'gigaam_model.dart';
 import 'word_dictation_input.dart';
 
@@ -136,58 +137,105 @@ class GigaAmDictation implements WordDictationInput {
     }
     if (recording.finished.isCompleted) return null;
 
-    final pcm = BytesBuilder(copy: false);
-    const bytesPerSecond = 2 * gigaAmSampleRate;
-    const limit = bytesPerSecond * gigaAmMaxSeconds;
-    Future<void>? preview;
-    var previousLength = 0;
-    var previousText = '';
+    final pcm = DictationAudio();
+    final transcript = StringBuffer();
+    Future<void> decoding = Future.value();
+    var waiting = 0, window = 0, captured = 0, previewLength = 0;
+    var previewing = false, failed = false;
+    void publish(String part) {
+      if (recording.finished.isCompleted) return;
+      onPartial(
+        [
+          if (transcript.isNotEmpty) transcript.toString(),
+          if (part.isNotEmpty) part,
+        ].join(' '),
+      );
+    }
+
+    void enqueue(Uint8List data, {required bool finalWindow}) {
+      if (finalWindow) {
+        window++;
+        previewLength = 0;
+        waiting++;
+      } else {
+        previewing = true;
+      }
+      final epoch = window;
+      decoding = decoding.then((_) async {
+        try {
+          if (recording.cancelled ||
+              failed ||
+              (!finalWindow && epoch != window)) {
+            return;
+          }
+          final text = await engine.decode(data);
+          if (recording.cancelled) return;
+          if (finalWindow && text.isNotEmpty) {
+            if (transcript.isNotEmpty) transcript.write(' ');
+            transcript.write(text);
+            if (transcript.length >= 30000) recording.finish();
+          }
+          if (finalWindow || epoch == window) publish(finalWindow ? '' : text);
+        } catch (error, stack) {
+          failed = true;
+          recording.fail(error, stack);
+        } finally {
+          if (finalWindow) {
+            waiting--;
+          } else {
+            previewing = false;
+          }
+        }
+      });
+    }
+
+    var incompatibleFormat = false;
+    if (Platform.isAndroid) {
+      await recorder.setOnConfigChanged((config) {
+        if (config.sampleRate != gigaAmSampleRate ||
+            config.numChannels != 1 ||
+            config.encoder != AudioEncoder.pcm16bits) {
+          incompatibleFormat = true;
+          recording.finish();
+        }
+      });
+    }
     final audio = await recorder.startStream(
       const RecordConfig(
         encoder: AudioEncoder.pcm16bits,
         sampleRate: gigaAmSampleRate,
         numChannels: 1,
+        androidConfig: AndroidRecordConfig(
+          audioSource: AndroidAudioSource.voiceRecognition,
+        ),
       ),
     );
     final subscription = audio.listen(
       (chunk) {
-        final remaining = limit - pcm.length;
-        if (remaining <= 0 || recording.cancelled) return;
-        pcm.add(
-          chunk.length <= remaining
-              ? chunk
-              : Uint8List.sublistView(chunk, 0, remaining),
-        );
-        if (pcm.length >= limit) recording.finish();
+        if (recording.cancelled || failed || incompatibleFormat) return;
+        captured += chunk.length;
+        pcm.add(chunk, (data) {
+          enqueue(data, finalWindow: true);
+          // Keep the captured speech if inference falls behind on this device.
+          if (waiting >= 3) recording.finish();
+        });
       },
       onError: recording.fail,
       onDone: recording.finish,
     );
-    final deadline = Timer(
-      const Duration(seconds: gigaAmMaxSeconds),
-      recording.finish,
-    );
     final updates = Timer.periodic(const Duration(milliseconds: 2200), (_) {
-      if (recording.finished.isCompleted ||
-          preview != null ||
-          pcm.length - previousLength < bytesPerSecond) {
-        return;
+      if (recording.finished.isCompleted || waiting != 0 || previewing) return;
+      if (pcm.hasSpeech && pcm.length - previewLength >= gigaAmSampleRate) {
+        previewLength = pcm.length;
+        enqueue(pcm.preview(), finalWindow: false);
+      } else if (!pcm.hasSpeech && captured >= gigaAmSampleRate * 2) {
+        publish('');
       }
-      final snapshot = pcm.toBytes();
-      preview = engine
-          .decode(snapshot)
-          .then<void>((text) {
-            previousLength = snapshot.length;
-            previousText = text;
-            if (!recording.finished.isCompleted) onPartial(text);
-          }, onError: recording.fail)
-          .whenComplete(() => preview = null);
     });
     try {
       if (!recording.finished.isCompleted) onReady();
       await recording.finished.future;
     } finally {
-      deadline.cancel();
       updates.cancel();
       try {
         if (recording.cancelled) {
@@ -197,14 +245,19 @@ class GigaAmDictation implements WordDictationInput {
         }
       } finally {
         await subscription.cancel();
-        await preview;
+        if (!recording.cancelled && !failed && !incompatibleFormat) {
+          final tail = pcm.finish();
+          if (tail.isNotEmpty) enqueue(tail, finalWindow: true);
+        }
+        await decoding;
       }
     }
     if (recording.cancelled) return null;
-    final text = pcm.length == previousLength
-        ? previousText
-        : await engine.decode(pcm.takeBytes());
-    return recording.cancelled ? null : text;
+    if (incompatibleFormat && transcript.isEmpty) {
+      throw WordDictationFailure.microphoneFormat;
+    }
+    if (failed && transcript.isEmpty) throw StateError('GigaAM decode failed');
+    return transcript.toString();
   }
 
   @override
