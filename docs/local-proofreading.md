@@ -15,7 +15,4 @@ remove the model. Generation opens the local file with the CPU build of
 account or inference service. Suggestions that alter numeric expressions or
 currency symbols are rejected. Names, meaning and punctuation still need review.
 
-The proofreading model handles text. Photo and scanned PDF recognition use the
-existing OCR path. GigaAM-v4 is being evaluated separately for bilingual
-streaming dictation. The upstream [streaming ONNX example](https://github.com/salute-developers/GigaAM#onnx-export-and-inference)
-provides a way to evaluate the model without embedding Python in Android.
+See [document capture and Word dictation](capture.md) for the separate photo, PDF and microphone workflows.

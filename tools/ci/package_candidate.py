@@ -28,6 +28,14 @@ def release_tag(ref, version):
 def main():
     apk = Path('build/app/outputs/flutter-apk/app-arm64-v8a-release.apk')
     report = verify(apk)
+    libraries = {item['path'] for item in report['libraries']}
+    required = {
+        'lib/arm64-v8a/libsherpa-onnx-c-api.so',
+        'lib/arm64-v8a/libonnxruntime.so',
+    }
+    if not required.issubset(libraries):
+        raise ValueError('Missing GigaAM runtime libraries: ' + ', '.join(sorted(required - libraries)))
+    report['gigaAmRuntimeVerified'] = True
     verify_pdf_ocr(apk)
     report['pdfOcrAssetsVerified'] = True
     sdk = Path(os.environ['ANDROID_HOME']) / 'build-tools' / '36.0.0'
