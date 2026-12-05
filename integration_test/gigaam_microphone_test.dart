@@ -35,6 +35,12 @@ void main() {
       }),
     ]).timeout(const Duration(seconds: 60));
     expect(started, isTrue);
+    // Silence can be supplied by an emulator, but the session must survive
+    // beyond one model window until the caller explicitly stops recording.
+    await Future.any<void>([
+      Future<void>.delayed(const Duration(seconds: 30)),
+      recording.then((_) => throw StateError('Dictation stopped by itself')),
+    ]);
     input.stop();
     expect(await recording.timeout(const Duration(seconds: 30)), isNotNull);
   }, timeout: const Timeout(Duration(minutes: 7)));

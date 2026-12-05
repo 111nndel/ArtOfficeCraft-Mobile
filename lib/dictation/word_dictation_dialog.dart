@@ -104,12 +104,6 @@ class _WordDictationDialogState extends State<WordDictationDialog>
         if (_text.text.isNotEmpty) _text.text.trimRight(),
         text,
       ].where((part) => part.isNotEmpty).join(' ');
-      if (joined.length > 32000) {
-        setState(
-          () => _error = 'Вставьте готовый фрагмент и продолжите диктовку.',
-        );
-        return;
-      }
       _text.value = TextEditingValue(
         text: joined,
         selection: TextSelection.collapsed(offset: joined.length),
@@ -191,7 +185,6 @@ class _WordDictationDialogState extends State<WordDictationDialog>
             readOnly: _working,
             minLines: 2,
             maxLines: 6,
-            maxLength: 32000,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: tr(context, 'Распознанный текст'),
@@ -219,6 +212,10 @@ class _WordDictationDialogState extends State<WordDictationDialog>
                     ),
             ),
           ],
+          if (_text.text.length > 32000)
+            const UiText(
+              'Текст слишком длинный для одного абзаца. Скопируйте его или сократите перед вставкой.',
+            ),
           if (_error case final String error) ...[
             const SizedBox(height: 8),
             UiText(
@@ -251,7 +248,8 @@ class _WordDictationDialogState extends State<WordDictationDialog>
           label: UiText(_listening ? 'Завершить диктовку' : 'Начать диктовку'),
         ),
       FilledButton(
-        onPressed: _working || _text.text.trim().isEmpty
+        onPressed:
+            _working || _text.text.trim().isEmpty || _text.text.length > 32000
             ? null
             : () => Navigator.pop(context, _text.text.trim()),
         child: const UiText('Вставить'),

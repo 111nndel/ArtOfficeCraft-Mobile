@@ -513,13 +513,51 @@ fn restore_spaces(
         words.push(word.trim().to_owned());
         left = right;
     }
-    // Isolated recognition confirms the glyphs. A gap alone could be tracking
-    // or kerning, so this pass never edits the recognized characters.
-    Ok(if words.concat() == text {
-        words.join(" ")
-    } else {
-        text.to_owned()
-    })
+    Ok(apply_word_spacing(text, &words).unwrap_or_else(|| text.to_owned()))
+}
+
+fn comparable_glyph(ch: char) -> char {
+    match ch {
+        'А' => 'A',
+        'В' => 'B',
+        'Е' => 'E',
+        'К' => 'K',
+        'М' => 'M',
+        'Н' => 'H',
+        'О' => 'O',
+        'Р' => 'P',
+        'С' => 'C',
+        'Т' => 'T',
+        'Х' => 'X',
+        'а' => 'a',
+        'е' => 'e',
+        'о' => 'o',
+        'р' => 'p',
+        'с' => 'c',
+        'у' => 'y',
+        'х' => 'x',
+        _ => ch,
+    }
+}
+
+fn apply_word_spacing(text: &str, words: &[String]) -> Option<String> {
+    // A standalone word can be decoded in a different script when all of its
+    // glyphs look alike. Keep the exact characters picked in line context.
+    let mut original = text.chars();
+    let mut spaced = String::with_capacity(text.len() + words.len());
+    for word in words {
+        if !spaced.is_empty() {
+            spaced.push(' ');
+        }
+        for recognized in word.chars() {
+            let ch = original.next()?;
+            if comparable_glyph(ch) != comparable_glyph(recognized) {
+                return None;
+            }
+            spaced.push(ch);
+        }
+    }
+    original.next().is_none().then_some(spaced)
 }
 
 fn recognize(bytes: &[u8], request: &Value) -> Result<Vec<u8>, String> {
@@ -633,6 +671,31 @@ mod tests {
                 .unwrap_err()
                 .contains("PNG")
         );
+    }
+
+    #[test]
+    fn word_spacing_preserves_the_original_script() {
+        let words = ["ПРОВЕРКА".to_owned(), "TEKCTA".to_owned()];
+        assert_eq!(
+            apply_word_spacing("ПРОВЕРКАТЕКСТА", &words).as_deref(),
+            Some("ПРОВЕРКА ТЕКСТА"),
+        );
+        assert!(apply_word_spacing("ПРОВЕРКА123", &words).is_none());
+    }
+
+    #[test]
+    fn android_scan_has_a_confirmable_word_boundary() {
+        let image = pixels(include_bytes!("../../../test/fixtures/ocr-android.png")).unwrap();
+        // The DB detector's bounds for the first line of the Android fixture.
+        let region = Region {
+            center: [349.3, 135.5],
+            width: 582.3,
+            height: 63.0,
+            angle: 0.,
+        };
+        let cuts = word_breaks(&image, region);
+        assert_eq!(cuts.len(), 1);
+        assert!((cuts[0] - 0.58).abs() < 0.10);
     }
 
     #[test]

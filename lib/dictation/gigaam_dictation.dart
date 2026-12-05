@@ -6,6 +6,7 @@ import 'package:record/record.dart';
 
 import '../platform/application_storage.dart';
 import 'dictation_audio.dart';
+import 'dictation_spool.dart';
 import 'gigaam_model.dart';
 import 'word_dictation_input.dart';
 
@@ -129,6 +130,32 @@ class GigaAmDictation implements WordDictationInput {
     }
     if (recording.finished.isCompleted) return null;
 
+    final spool = DictationSpool(
+      await Directory.systemTemp.createTemp('omnialldoc-dictation-'),
+    );
+    try {
+      if (recording.finished.isCompleted) return null;
+      return await _record(
+        recording,
+        recorder,
+        engine,
+        spool,
+        onReady,
+        onPartial,
+      );
+    } finally {
+      await spool.close();
+    }
+  }
+
+  Future<String?> _record(
+    _Recording recording,
+    AudioRecorder recorder,
+    GigaAmModel engine,
+    DictationSpool spool,
+    void Function() onReady,
+    void Function(String) onPartial,
+  ) async {
     final pcm = DictationAudio();
     final transcript = StringBuffer();
     Future<void> decoding = Future.value();
@@ -144,7 +171,10 @@ class GigaAmDictation implements WordDictationInput {
       );
     }
 
-    void enqueue(Uint8List data, {required bool finalWindow}) {
+    void enqueue(
+      Future<Uint8List> Function() load, {
+      required bool finalWindow,
+    }) {
       if (finalWindow) {
         window++;
         previewLength = 0;
@@ -160,7 +190,7 @@ class GigaAmDictation implements WordDictationInput {
               (!finalWindow && epoch != window)) {
             return;
           }
-          final text = await engine.decode(data);
+          final text = await engine.decode(await load());
           if (recording.cancelled) return;
           if (finalWindow && text.isNotEmpty) {
             if (transcript.isNotEmpty) transcript.write(' ');
@@ -179,6 +209,13 @@ class GigaAmDictation implements WordDictationInput {
           }
         }
       });
+    }
+
+    void enqueueFinal(Uint8List data) {
+      final load = waiting == 0 && !previewing
+          ? () async => data
+          : spool.stage(data);
+      enqueue(load, finalWindow: true);
     }
 
     var incompatibleFormat = false;
@@ -206,11 +243,7 @@ class GigaAmDictation implements WordDictationInput {
       (chunk) {
         if (recording.cancelled || failed || incompatibleFormat) return;
         captured += chunk.length;
-        pcm.add(chunk, (data) {
-          enqueue(data, finalWindow: true);
-          // Keep the captured speech if inference falls behind on this device.
-          if (waiting >= 3) recording.finish();
-        });
+        pcm.add(chunk, enqueueFinal);
       },
       onError: recording.fail,
       onDone: recording.finish,
@@ -219,7 +252,8 @@ class GigaAmDictation implements WordDictationInput {
       if (recording.finished.isCompleted || waiting != 0 || previewing) return;
       if (pcm.hasSpeech && pcm.length - previewLength >= gigaAmSampleRate) {
         previewLength = pcm.length;
-        enqueue(pcm.preview(), finalWindow: false);
+        final preview = pcm.preview();
+        enqueue(() async => preview, finalWindow: false);
       } else if (!pcm.hasSpeech && captured >= gigaAmSampleRate * 2) {
         publish('');
       }
@@ -239,7 +273,7 @@ class GigaAmDictation implements WordDictationInput {
         await subscription.cancel();
         if (!recording.cancelled && !failed && !incompatibleFormat) {
           final tail = pcm.finish();
-          if (tail.isNotEmpty) enqueue(tail, finalWindow: true);
+          if (tail.isNotEmpty) enqueueFinal(tail);
         }
         await decoding;
       }
