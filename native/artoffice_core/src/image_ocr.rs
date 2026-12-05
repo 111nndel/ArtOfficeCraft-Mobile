@@ -418,6 +418,110 @@ fn recognize_region(
     })
 }
 
+fn word_breaks(image: &Image, region: Region) -> Vec<f32> {
+    // Only infer spacing from pronounced gaps on light paper. Fail closed on
+    // textured backgrounds, dark pages and crops without a distinct wide gap.
+    let height = 48;
+    let width = (region.width * height as f32 / region.height).round() as usize;
+    if !(64..=1536).contains(&width) {
+        return Vec::new();
+    }
+    let sample = |x: usize, y: usize| {
+        let [px, py] = region.point(
+            (x as f32 + 0.5) / width as f32,
+            (y as f32 + 0.5) / height as f32,
+        );
+        let [blue, green, red] = image.bgr(px, py);
+        (77. * red + 150. * green + 29. * blue) / 256.
+    };
+    let border = (0..width)
+        .step_by(4)
+        .map(|x| sample(x, 0).max(sample(x, height - 1)))
+        .sum::<f32>()
+        / width.div_ceil(4) as f32;
+    if border < 180. {
+        return Vec::new();
+    }
+    let mut ink = Vec::with_capacity(width);
+    for x in 0..width {
+        ink.push(
+            (0..height)
+                .filter(|&y| sample(x, y) < border - 60.)
+                .take(2)
+                .count()
+                == 2,
+        );
+    }
+    let mut gaps = Vec::new();
+    let mut start = None;
+    let mut seen_ink = false;
+    for (x, occupied) in ink.into_iter().enumerate() {
+        if occupied {
+            if let Some(left) = start.take() {
+                gaps.push((left, x));
+            }
+            seen_ink = true;
+        } else if seen_ink {
+            start.get_or_insert(x);
+        }
+    }
+    if gaps.len() < 2 {
+        return Vec::new();
+    }
+    let mut widths: Vec<_> = gaps.iter().map(|(a, b)| b - a).collect();
+    // Estimate character spacing from the smaller half of the gaps.
+    widths.sort_unstable();
+    let threshold = (2 * widths[widths.len() / 3] + 2).max(7);
+    let cuts: Vec<_> = gaps
+        .into_iter()
+        .filter(|(a, b)| b - a >= threshold)
+        .map(|(l, r)| (l + r) as f32 / (2 * width) as f32)
+        .collect();
+    if cuts.len() > 8 { Vec::new() } else { cuts }
+}
+
+fn restore_spaces(
+    image: &Image,
+    region: Region,
+    reader: &mut Session,
+    alphabet: &[char],
+    text: String,
+) -> Result<String, String> {
+    let text = text.trim();
+    if text.chars().count() < 6 || text.chars().any(char::is_whitespace) {
+        return Ok(text.to_owned());
+    }
+    let cuts = word_breaks(image, region);
+    if cuts.is_empty() {
+        return Ok(text.to_owned());
+    }
+    let mut words = Vec::with_capacity(cuts.len() + 1);
+    let mut left = 0.;
+    for right in cuts.into_iter().chain([1.]) {
+        let patch = Region {
+            center: region.point((left + right) / 2., 0.5),
+            width: (right - left) * region.width,
+            ..region
+        };
+        if patch.width < region.height * 0.30 {
+            return Ok(text.to_owned());
+        }
+        let word = recognize_region(image, patch, reader, alphabet, false)?;
+        if word.trim().is_empty() || word.trim().chars().any(char::is_whitespace) {
+            return Ok(text.to_owned());
+        }
+        words.push(word.trim().to_owned());
+        left = right;
+    }
+    // Isolated recognition confirms the glyphs. A gap alone could be tracking
+    // or kerning, so this pass never edits the recognized characters.
+    Ok(if words.concat() == text {
+        words.join(" ")
+    } else {
+        text.to_owned()
+    })
+}
+
 fn recognize(bytes: &[u8], request: &Value) -> Result<Vec<u8>, String> {
     let image = pixels(bytes)?;
     let directory = Path::new(
@@ -471,6 +575,11 @@ fn recognize(bytes: &[u8], request: &Value) -> Result<Vec<u8>, String> {
                 .into_iter()
                 .map(|region| {
                     let part = recognize_region(&image, region, reader, alphabet, mrz)?;
+                    let part = if mrz {
+                        part
+                    } else {
+                        restore_spaces(&image, region, reader, alphabet, part)?
+                    };
                     if !mrz && !part.trim().is_empty() {
                         words.push(json!({"text": part.trim(), "rect": region.rect(&image)}));
                     }
@@ -524,6 +633,32 @@ mod tests {
                 .unwrap_err()
                 .contains("PNG")
         );
+    }
+
+    #[test]
+    fn wide_gap_is_a_word_boundary_on_plain_paper() {
+        let mut image = Image {
+            pixels: vec![255; 126 * 48],
+            width: 126,
+            height: 48,
+            channels: 1,
+        };
+        for x in [10, 22, 34, 62, 74, 86, 98] {
+            for y in 8..40 {
+                image.pixels[y * image.width + x..y * image.width + x + 9].fill(12);
+            }
+        }
+        let region = Region {
+            center: [63., 24.],
+            width: 126.,
+            height: 48.,
+            angle: 0.,
+        };
+        let cuts = word_breaks(&image, region);
+        assert_eq!(cuts.len(), 1);
+        assert!((cuts[0] - 52.5 / 126.).abs() < 0.01);
+        image.pixels.fill(65);
+        assert!(word_breaks(&image, region).is_empty());
     }
 
     #[test]
