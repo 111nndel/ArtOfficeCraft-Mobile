@@ -68,6 +68,7 @@ def main():
                     versionCode=2000 + int(base), workflowRun=os.environ['GITHUB_RUN_ID'],
                     sha256BeforeSigning=file_sha256(apk),
                     engines=pins['engines'], offlineModels=models['packs'],
+                    onnxRuntime=models['onnxRuntime'],
                     checks=report, updatePermissionsVerified=True,
                     documentProcessing='on-device image OCR and dictation; bundled models',
                     flutter='3.47.9', dart='3.13.7', rust='1.99.1', ndk='28.2.13676358')

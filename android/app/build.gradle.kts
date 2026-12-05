@@ -20,6 +20,9 @@ android {
         versionName = flutter.versionName
     }
 
+    // The Dart bridge loads the C API directly.
+    packaging.jniLibs.excludes.add("**/libsherpa-onnx-cxx-api.so")
+
     buildTypes {
         release {
             isDebuggable = false

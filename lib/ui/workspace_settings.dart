@@ -23,10 +23,10 @@ void registerNativeLicenses() {
       'llamadart-native',
     ], await rootBundle.loadString('assets/legal/llama-native.txt'));
     final models = await loadOfflineModels();
-    for (final pack in models.packs) {
-      for (final notice in pack.notices) {
+    for (final attribution in models.attributions) {
+      for (final notice in attribution.notices) {
         yield LicenseEntryWithLineBreaks([
-          pack.name,
+          attribution.name,
         ], await rootBundle.loadString(notice));
       }
     }

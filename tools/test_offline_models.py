@@ -18,8 +18,8 @@ class OfflineModelTest(unittest.TestCase):
         self.lock.parent.mkdir()
         self.data = json.loads((models.ROOT / models.LOCK).read_bytes())
         self.contents = {}
-        for pack in self.data['packs'].values():
-            for entry in pack['files'] + pack['notices']:
+        for pack in [*self.data['packs'].values(), self.data['onnxRuntime']]:
+            for entry in pack.get('files', []) + pack['notices']:
                 name = entry['path']
                 content = name.encode()
                 self.contents[name] = content
@@ -61,6 +61,7 @@ class OfflineModelTest(unittest.TestCase):
     def test_legacy_and_undeclared_assets_are_rejected(self):
         for name, error in [
             ('lib/arm64-v8a/libtesseract.so', 'legacy'),
+            ('lib/arm64-v8a/libsherpa-onnx-cxx-api.so', 'unused Sherpa'),
             (models.APK_PREFIX + 'assets/ocr/models/obsolete.onnx', 'undeclared'),
         ]:
             with self.subTest(name=name):

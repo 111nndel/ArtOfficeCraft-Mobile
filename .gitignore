@@ -52,5 +52,6 @@ test/private_*.dart
 assets/ocr/models/*
 !assets/ocr/models/rec.txt
 assets/dictation/gigaam/
+assets/legal/onnxruntime-*.txt
 android/app/ocr_runtime/
 assets/ocr/tessdata/

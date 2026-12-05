@@ -32,10 +32,19 @@ class OfflineModels {
     return name;
   }
 
-  Iterable<OfflineModelPack> get packs =>
-      (_data['packs'] as Map<String, dynamic>).values.map(
-        (value) => OfflineModelPack._(value as Map<String, dynamic>),
+  Iterable<({String name, Iterable<String> notices})> get attributions sync* {
+    for (final component in [
+      ...(_data['packs'] as Map<String, dynamic>).values,
+      _data['onnxRuntime'],
+    ]) {
+      yield (
+        name: component['name'] as String,
+        notices: (component['notices'] as List).map(
+          (entry) => entry['path'] as String,
+        ),
       );
+    }
+  }
 
   OfflineModelPack requirePack(String id, String format) {
     final data = (_data['packs'] as Map<String, dynamic>)[id];
@@ -52,9 +61,6 @@ class OfflineModelPack {
   final Map<String, dynamic> _data;
 
   String get name => _data['name'] as String;
-
-  Iterable<String> get notices =>
-      (_data['notices'] as List).map((entry) => entry['path'] as String);
 
   List<OfflineModelFile> get files => [
     for (final entry in _data['files'] as List)

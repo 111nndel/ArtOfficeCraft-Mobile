@@ -30,18 +30,22 @@ def load_lock(root=ROOT):
         if not re.fullmatch(r'[a-z0-9][a-z0-9-]*', lock[cache]):
             raise ValueError(f'Invalid model cache directory: {cache}')
 
-    entries = {}
-    for key, pack in lock['packs'].items():
+    packs = lock['packs']
+    for key, pack in packs.items():
         model_format, directory, names = PACK_FILES[key]
         if pack['format'] != model_format or {item['path'] for item in pack['files']} != {
             directory + name for name in names
         }:
             raise ValueError(f'Incompatible files or model format: {key}')
-        if not pack['name'] or pack['license'] not in {'MIT', 'Apache-2.0'} or not pack['notices']:
-            raise ValueError(f'Missing or unreviewed license: {key}')
-        if not pack['source'].startswith('https://'):
-            raise ValueError(f'Missing upstream source: {key}')
-        for item in pack['files'] + pack['notices']:
+
+    entries = {}
+    for component in [*packs.values(), lock['onnxRuntime']]:
+        name = component['name']
+        if not name or component['license'] not in {'MIT', 'Apache-2.0'} or not component['notices']:
+            raise ValueError(f'Missing or unreviewed license: {name}')
+        if not component['source'].startswith('https://'):
+            raise ValueError(f'Missing upstream source: {name}')
+        for item in component.get('files', []) + component['notices']:
             path = item['path']
             if (
                 path in entries
@@ -121,6 +125,8 @@ def verify_apk(apk, root=ROOT):
         files = archive.namelist()
         if any('tesseract' in name.lower() or name.endswith('.traineddata') for name in files):
             raise ValueError('APK contains legacy OCR files')
+        if any(name.endswith('/libsherpa-onnx-cxx-api.so') for name in files):
+            raise ValueError('APK contains the unused Sherpa C++ API')
         model_files = [
             name.removeprefix(APK_PREFIX) for name in files
             if name.startswith(tuple(APK_PREFIX + directory for directory in MODEL_DIRECTORIES))

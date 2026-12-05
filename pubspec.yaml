@@ -33,6 +33,8 @@ flutter:
     - assets/legal/rust-licenses.json
     - assets/legal/llama-native.txt
     - assets/legal/gigaam-model.txt
+    - assets/legal/onnxruntime-license.txt
+    - assets/legal/onnxruntime-notices.txt
     - assets/offline-models.json
     - assets/ocr/models/
     - assets/dictation/gigaam/

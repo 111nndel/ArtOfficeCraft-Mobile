@@ -27,6 +27,7 @@ of their license and notice files. The app includes these texts in its licenses.
 | PP-OCRv5 Mobile detection and East Slavic recognition | Apache-2.0, PaddlePaddle's published ONNX exports and the matching alphabet |
 | RussianDocsOCR Latin recognizer and configuration | MIT grant from the copyright holder's pinned source and NOTICE. The same bytes are listed in its model lock under `models-v4`, whose historical tag carries Apache-2.0. |
 | GigaAM-v4 CTC E2E INT8 and tokens | MIT, GigaAM authors' model and ai-babai's pinned ONNX export |
+| ONNX Runtime 1.28.2 in sherpa-onnx 2.0.3 | MIT and upstream third-party notices from revision `33ca9628233dc8f002435e868d4c2e9f82766ca1`, identified by the Android binary's embedded build metadata |
 
 Copies of each upstream NOTICE, LICENSE-MIT, and LICENSE-APACHE from pinned
 revisions are included in licenses/upstream/. Selected crates from all four

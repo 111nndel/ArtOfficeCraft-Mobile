@@ -103,5 +103,24 @@
         }
       ]
     }
+  },
+  "onnxRuntime": {
+    "name": "ONNX Runtime 1.28.2",
+    "license": "MIT",
+    "source": "https://github.com/csukuangfj/onnxruntime/tree/33ca9628233dc8f002435e868d4c2e9f82766ca1",
+    "notices": [
+      {
+        "path": "assets/legal/onnxruntime-license.txt",
+        "size": 1073,
+        "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+        "url": "https://raw.githubusercontent.com/csukuangfj/onnxruntime/33ca9628233dc8f002435e868d4c2e9f82766ca1/LICENSE"
+      },
+      {
+        "path": "assets/legal/onnxruntime-notices.txt",
+        "size": 325054,
+        "sha256": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2",
+        "url": "https://raw.githubusercontent.com/csukuangfj/onnxruntime/33ca9628233dc8f002435e868d4c2e9f82766ca1/ThirdPartyNotices.txt"
+      }
+    ]
   }
 }
