@@ -800,6 +800,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ? WorkspaceSettings(
                           appearance: widget.appearance,
                           updates: widget.updates,
+                          storage: widget.storage,
                         )
                       : CustomScrollView(
                           key: const PageStorageKey('workspace-scroll'),

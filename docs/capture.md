@@ -5,14 +5,14 @@ The scanner button opens the Recognition menu. Choose **Take document photo** to
 | Input | Recognition | Result |
 | --- | --- | --- |
 | Camera or photo library | Bundled PP-OCRv5 detection and Russian/English text recognition, in the existing image OCR worker | Editable text |
-| Russian internal passport with readable machine-readable lines | Local cropped OCR and check digits | Editable passport fields |
+| Russian internal passport or ICAO TD3 passport with readable machine-readable lines | Local cropped OCR and check digits | Editable passport fields |
 | Current PDF page or all pages | PDFCraft extracts the existing text layer. Scanned pages use the bundled Russian and English OCR models. | Copy text or save UTF-8 TXT |
 
 The review screen can copy text or save UTF-8 TXT. In PDF, open the file menu and choose **Extract text**. Excel exports field names and values in two columns, or one line per row for text. Rust writes the values as literal strings in one pass. Word opens an editable document. A passport goes to editable fields after its machine-readable line passes the check digits. Inspect the exported values against the photo.
 
 ## RussianDocsOCR
 
-The bundled Latin model from [RussianDocsOCR](https://github.com/protei300/RussianDocsOCR) reads the two machine-readable lines of an internal Russian passport. Omnialldoc validates their check digits before displaying fields. Other photos use the bilingual page reader and return editable text. The full RussianDocsOCR form-classification and field-detection pipeline is outside this build.
+The bundled Latin model from [RussianDocsOCR](https://github.com/protei300/RussianDocsOCR) reads the two machine-readable lines on Russian internal and ICAO TD3 passports. Omnialldoc checks the printed digits before displaying document fields. Names remain marked for review because their line has no check digit. Other photos use the bilingual page reader and return editable text. The full RussianDocsOCR form-classification and field-detection pipeline is outside this build.
 
 ## Dictation in Word
 
@@ -25,3 +25,7 @@ The public name is Omnialldoc. The existing GitHub update endpoint, Android pack
 ## Updating model assets
 
 `assets/offline-models.json` pins the PP-OCR detector, recognizer and alphabet, the RussianDocsOCR Latin recognizer and its configuration, and the GigaAM dictation model and tokens. To update a compatible pack, edit its source, artifact URLs, byte counts, SHA‑256 digests and attribution together. Update paired files together when the new version changes their layout. `python tools/offline_models.py` stages the files before a build. CI checks the exact manifest and the asset bytes inside the APK. The app validates the unpacked files locally before use. New architectures or tensor contracts require an adapter change and a fresh on-device comparison before release.
+
+In Android, open **Settings → Offline models** and install a model ZIP from the release assets. You can copy the file to an offline device before importing it. Omnialldoc verifies the signature against its installed application's signer, checks the model format and each file's hash, and activates the pack after validation. The restore button switches the selected feature back to its bundled model. Unused pack revisions are cleaned when the app process next starts.
+
+`python tools/offline_models.py --export-packs build/model-packs` prepares model ZIPs. The release signing job signs each with the same certificate as the APK.

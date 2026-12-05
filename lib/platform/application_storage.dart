@@ -15,6 +15,12 @@ final class AndroidApplicationStorage with _ReadingModeFiles {
   const AndroidApplicationStorage();
   static const _workspace = MethodChannel('artofficecraft/workspace');
 
+  Future<String> installModelPack(String path) async => (await _workspace
+      .invokeMethod<String>('installModelPack', {'path': path}))!;
+
+  Future<void> restoreBundledModel(String id) =>
+      _workspace.invokeMethod<void>('restoreBundledModel', {'id': id});
+
   Future<void> unpackDictation(String cache, List<Map<String, Object>> files) =>
       _workspace.invokeMethod<void>('unpackDictation', {
         'cache': cache,

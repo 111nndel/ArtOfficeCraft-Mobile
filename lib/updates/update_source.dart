@@ -7,6 +7,7 @@ import '../platform/app_update_installer.dart';
 const updateRepository = '111nndel/ArtOfficeCraft-Mobile';
 const previewCertificate =
     '4e16cc21d19cdcde840361cd34fbdcfbf901b48c6f8ff66ef473e7ddf4a05005';
+const maxUpdateApkBytes = 768 * 1024 * 1024;
 
 class UpdateRelease {
   UpdateRelease.fromJson(Map<String, dynamic> data)
@@ -21,7 +22,7 @@ class UpdateRelease {
         code < 1 ||
         code > 2100000000 ||
         size < 1 ||
-        size > 160 * 1024 * 1024 ||
+        size > maxUpdateApkBytes ||
         !RegExp(r'^[0-9a-f]{64}$').hasMatch(hash) ||
         uri.scheme != 'https' ||
         uri.host != 'github.com' ||

@@ -9,7 +9,7 @@ import tempfile
 import time
 import urllib.request
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = 'assets/offline-models.json'
@@ -141,11 +141,33 @@ def verify_apk(apk, root=ROOT):
                     raise ValueError(f'Unexpected offline model file in APK: {name}')
 
 
+def export_packs(destination, root=ROOT):
+    entries = load_lock(root)
+    lock = json.loads((root / LOCK).read_bytes())
+    destination.mkdir(parents=True, exist_ok=True)
+    for key, pack in lock['packs'].items():
+        path = destination / f'Omnialldoc-{key}-model.zip'
+        with ZipFile(path, 'w', ZIP_DEFLATED, compresslevel=1) as archive:
+            archive.writestr('model-pack.json', json.dumps({'schema': 1, 'id': key, 'pack': pack}))
+            for group, items in [('files', pack['files']), ('licenses', pack['notices'])]:
+                for item in items:
+                    source = root / item['path']
+                    pinned = entries[item['path']]
+                    with source.open('rb') as stream:
+                        if not matches(stream, pinned['size'], pinned['sha256']):
+                            raise ValueError(f'Model package file changed: {source.name}')
+                    archive.write(source, f'{group}/{source.name}')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--verify-apk', type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--verify-apk', type=Path)
+    mode.add_argument('--export-packs', type=Path)
     args = parser.parse_args()
     if args.verify_apk:
         verify_apk(args.verify_apk)
+    elif args.export_packs:
+        export_packs(args.export_packs)
     else:
         stage()

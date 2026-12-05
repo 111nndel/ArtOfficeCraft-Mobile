@@ -34,14 +34,41 @@ Future<String> preparePdfOcrModels(
 }
 
 NativePdfImageOcr bundledPdfImageOcr(ApplicationStorage storage) {
-  Future<String>? prepared;
+  Future<({String paddle, String? mrz})>? prepared;
+
+  Future<({String paddle, String? mrz})> resolve() async {
+    final catalog = await loadOfflineModels();
+    final root = await storage.workspaceDirectory();
+    final paddle = await installedOfflineModel(
+      root,
+      'paddle',
+      catalog.requirePack('paddle', 'paddle-db-ctc-v5'),
+      verifyModels: true,
+    );
+    final mrz = await installedOfflineModel(
+      root,
+      'russianDocs',
+      catalog.requirePack('russianDocs', 'rdocs-latin-ctc'),
+      verifyModels: true,
+    );
+    final bundled = paddle == null || mrz == null
+        ? await preparePdfOcrModels(storage)
+        : null;
+    return (
+      paddle: paddle?.files.path ?? bundled!,
+      mrz: mrz?.files.path ?? bundled,
+    );
+  }
+
+  Future<({String paddle, String? mrz})> prepare() =>
+      prepared ??= resolve().onError((Object error, StackTrace stack) {
+        prepared = null;
+        Error.throwWithStackTrace(error, stack);
+      });
+
   return NativePdfImageOcr(
     library: 'libonnxruntime.so',
-    models: () =>
-        prepared ??= preparePdfOcrModels(storage)
-            .onError((Object error, StackTrace stack) {
-              prepared = null;
-              Error.throwWithStackTrace(error, stack);
-            }),
+    models: () async => (await prepare()).paddle,
+    mrzModels: () async => (await prepare()).mrz,
   );
 }

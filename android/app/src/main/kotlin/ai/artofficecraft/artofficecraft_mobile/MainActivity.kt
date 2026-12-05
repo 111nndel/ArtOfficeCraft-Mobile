@@ -29,13 +29,24 @@ class MainActivity : FlutterActivity() {
         incomingDocuments = IncomingDocuments(this, messenger, worker).also { it.accept(intent) }
         appUpdates = AppUpdates(this, messenger, worker)
         capture = CapturePlatform(this, messenger)
+        val modelArchives = OfflineModelArchive(this)
         MethodChannel(
             messenger, workspaceChannel, StandardMethodCodec.INSTANCE,
             messenger.makeBackgroundTaskQueue(),
         ).setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
-                    "directory" -> result.success(File(filesDir, "workspace").absolutePath)
+                    "directory" -> {
+                        modelArchives.collectInactive()
+                        result.success(File(filesDir, "workspace").absolutePath)
+                    }
+                    "installModelPack" -> result.success(
+                        modelArchives.install(requireNotNull(call.argument<String>("path")))
+                    )
+                    "restoreBundledModel" -> {
+                        modelArchives.restore(requireNotNull(call.argument<String>("id")))
+                        result.success(null)
+                    }
                     "unpackDictation" -> {
                         unpackDictation(
                             requireNotNull(call.argument<String>("cache")),

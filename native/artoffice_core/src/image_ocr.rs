@@ -17,6 +17,7 @@ static OCR: Mutex<Option<Models>> = Mutex::new(None);
 
 struct Models {
     directory: PathBuf,
+    mrz_directory: PathBuf,
     detector: Session,
     reader: Option<(Session, Vec<char>)>,
     mrz: Option<(Session, Vec<char>)>,
@@ -31,12 +32,13 @@ fn session(path: &Path) -> Result<Session, String> {
 }
 
 impl Models {
-    fn open(directory: &Path, library: &Path) -> Result<Self, String> {
+    fn open(directory: &Path, mrz_directory: &Path, library: &Path) -> Result<Self, String> {
         ort::init_from(library)
             .map_err(|e| format!("Bundled OCR runtime unavailable: {e}"))?
             .commit();
         Ok(Self {
             directory: directory.to_owned(),
+            mrz_directory: mrz_directory.to_owned(),
             detector: session(&directory.join("det.onnx"))?,
             reader: None,
             mrz: None,
@@ -46,11 +48,15 @@ impl Models {
     fn reader(&mut self, mrz: bool) -> Result<&mut (Session, Vec<char>), String> {
         let slot = if mrz { &mut self.mrz } else { &mut self.reader };
         if slot.is_none() {
-            let name = if mrz { "mrz" } else { "rec" };
+            let (directory, name) = if mrz {
+                (&self.mrz_directory, "mrz")
+            } else {
+                (&self.directory, "rec")
+            };
             let alphabet = match mrz {
                 true => {
-                    let bytes = std::fs::read(self.directory.join("mrz.json"))
-                        .map_err(|e| e.to_string())?;
+                    let bytes =
+                        std::fs::read(directory.join("mrz.json")).map_err(|e| e.to_string())?;
                     let config: Value =
                         serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
                     config["Outputs"][0]["Alphabet"]
@@ -60,7 +66,7 @@ impl Models {
                         .collect()
                 }
                 false => {
-                    let config = std::fs::read_to_string(self.directory.join("rec.txt"))
+                    let config = std::fs::read_to_string(directory.join("rec.txt"))
                         .map_err(|e| e.to_string())?;
                     let mut alphabet = config
                         .lines()
@@ -77,10 +83,7 @@ impl Models {
                     alphabet
                 }
             };
-            *slot = Some((
-                session(&self.directory.join(format!("{name}.onnx")))?,
-                alphabet,
-            ));
+            *slot = Some((session(&directory.join(format!("{name}.onnx")))?, alphabet));
         }
         slot.as_mut()
             .ok_or_else(|| "OCR model is unavailable".into())
@@ -572,7 +575,12 @@ fn recognize(bytes: &[u8], request: &Value) -> Result<Vec<u8>, String> {
             .as_str()
             .ok_or("Missing bundled OCR runtime")?,
     );
+    let mrz_directory = request["mrzModels"]
+        .as_str()
+        .map(Path::new)
+        .unwrap_or(directory);
     if !directory.is_absolute()
+        || !mrz_directory.is_absolute()
         || !(library.is_absolute()
             || (cfg!(target_os = "android") && library == Path::new("libonnxruntime.so")))
     {
@@ -582,9 +590,9 @@ fn recognize(bytes: &[u8], request: &Value) -> Result<Vec<u8>, String> {
     let mut runtime = OCR.lock().unwrap_or_else(|p| p.into_inner());
     if runtime
         .as_ref()
-        .is_none_or(|models| models.directory != directory)
+        .is_none_or(|models| models.directory != directory || models.mrz_directory != mrz_directory)
     {
-        *runtime = Some(Models::open(directory, library)?);
+        *runtime = Some(Models::open(directory, mrz_directory, library)?);
     }
     let models = runtime.as_mut().ok_or("OCR models unavailable")?;
     let mut regions = detect(&image, &mut models.detector, mrz)?;

@@ -79,3 +79,15 @@ class OfflineModelTest(unittest.TestCase):
         self.write_lock()
         with self.assertRaisesRegex(ValueError, 'license'):
             models.load_lock(self.root)
+
+    def test_exports_each_model_with_its_contract_and_notices(self):
+        destination = self.root / 'packs'
+        models.export_packs(destination, self.root)
+        for key, pack in self.data['packs'].items():
+            with ZipFile(destination / f'Omnialldoc-{key}-model.zip') as archive:
+                descriptor = json.loads(archive.read('model-pack.json'))
+                self.assertEqual(descriptor, {'schema': 1, 'id': key, 'pack': pack})
+                for group, items in [('files', pack['files']), ('licenses', pack['notices'])]:
+                    for item in items:
+                        path = item['path']
+                        self.assertEqual(archive.read(f'{group}/{Path(path).name}'), self.contents[path])

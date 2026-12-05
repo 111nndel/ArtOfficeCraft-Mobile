@@ -93,6 +93,19 @@ void main() {
     'hash': 'a' * 64,
     'url': url,
   };
+  test('accepts APKs with offline models within the download budget', () {
+    expect(
+      UpdateRelease.fromJson({...descriptor(), 'size': 400 * 1024 * 1024}).size,
+      400 * 1024 * 1024,
+    );
+    expect(
+      () => UpdateRelease.fromJson({
+        ...descriptor(),
+        'size': maxUpdateApkBytes + 1,
+      }),
+      throwsFormatException,
+    );
+  });
   Map<String, dynamic> metadata() => {
     'tag': tag,
     'version': version,

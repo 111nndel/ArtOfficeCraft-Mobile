@@ -21,17 +21,23 @@ class GigaAmDictation implements WordDictationInput {
   _Recording? _recording;
   Future<String?>? _active;
   bool _closed = false;
-  bool _verified = false;
+  String? _verifiedCache;
 
-  Future<({Directory cache, String cacheName, OfflineModelPack pack})>
-  _bundled() async {
+  Future<
+    ({Directory cache, String cacheName, OfflineModelPack pack, bool imported})
+  >
+  _selected() async {
     final models = await loadOfflineModels();
     final pack = models.requirePack('dictation', 'sherpa-nemo-ctc-16k-64');
     final workspace = await storage.workspaceDirectory();
+    final installed = await installedOfflineModel(workspace, 'dictation', pack);
     return (
-      cache: Directory('${workspace.path}/${models.dictationCache}'),
+      cache:
+          installed?.files ??
+          Directory('${workspace.path}/${models.dictationCache}'),
       cacheName: models.dictationCache,
-      pack: pack,
+      pack: installed?.pack ?? pack,
+      imported: installed != null,
     );
   }
 
@@ -43,18 +49,19 @@ class GigaAmDictation implements WordDictationInput {
       final target = file.inDirectory(cache);
       if (!await target.exists() ||
           await target.length() != file.size ||
-          (!_verified && !await file.matches(cache))) {
-        _verified = false;
+          (_verifiedCache != cache.path && !await file.matches(cache))) {
+        _verifiedCache = null;
         return false;
       }
     }
-    _verified = true;
+    _verifiedCache = cache.path;
     return true;
   }
 
   @override
   Future<({String modelName, int modelBytes, bool installed})> status() async {
-    final (:cache, :pack, cacheName: _) = await _bundled();
+    final selected = await _selected();
+    final (:cache, :pack, cacheName: _, imported: _) = selected;
     final files = pack.files;
     return (
       modelName: pack.name,
@@ -66,10 +73,14 @@ class GigaAmDictation implements WordDictationInput {
   @override
   Future<void> install(void Function(double?) onProgress) async {
     onProgress(null);
-    _verified = false;
-    final (:cache, :cacheName, :pack) = await _bundled();
+    _verifiedCache = null;
+    final (:cache, :cacheName, :pack, :imported) = await _selected();
     final files = pack.files;
-    if (storage case final AndroidApplicationStorage android) {
+    if (imported) {
+      if (!await _isInstalled(cache, files)) {
+        throw const FormatException('Invalid imported dictation model');
+      }
+    } else if (storage case final AndroidApplicationStorage android) {
       await android.unpackDictation(
         cacheName,
         files.map((file) => file.toPlatformArguments()).toList(),
@@ -80,7 +91,7 @@ class GigaAmDictation implements WordDictationInput {
         await file.unpack(cache);
       }
     }
-    _verified = true;
+    _verifiedCache = cache.path;
     onProgress(1);
   }
 
@@ -88,9 +99,14 @@ class GigaAmDictation implements WordDictationInput {
   Future<void> remove() async {
     await _engine?.close();
     _engine = null;
-    _verified = false;
-    final (:cache, pack: _, cacheName: _) = await _bundled();
-    if (await cache.exists()) await cache.delete(recursive: true);
+    _verifiedCache = null;
+    final selected = await _selected();
+    if (storage case final AndroidApplicationStorage android
+        when selected.imported) {
+      await android.restoreBundledModel('dictation');
+    } else if (await selected.cache.exists()) {
+      await selected.cache.delete(recursive: true);
+    }
   }
 
   @override
@@ -115,7 +131,7 @@ class GigaAmDictation implements WordDictationInput {
     void Function() onReady,
     void Function(String) onPartial,
   ) async {
-    final (:cache, :pack, cacheName: _) = await _bundled();
+    final (:cache, :pack, cacheName: _, imported: _) = await _selected();
     final installed = await _isInstalled(cache, pack.files);
     if (recording.finished.isCompleted) return null;
     if (!installed) throw StateError('Dictation model files are missing');

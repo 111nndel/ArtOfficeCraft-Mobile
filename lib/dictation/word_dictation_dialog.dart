@@ -70,7 +70,10 @@ class _WordDictationDialogState extends State<WordDictationDialog>
         _installed = true;
       } else {
         await widget.input.remove();
-        _installed = false;
+        final status = await widget.input.status();
+        _modelName = status.modelName;
+        _modelBytes = status.modelBytes;
+        _installed = status.installed;
       }
     } catch (_) {
       _error = install

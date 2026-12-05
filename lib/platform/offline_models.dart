@@ -61,9 +61,19 @@ class OfflineModelPack {
   final Map<String, dynamic> _data;
 
   String get name => _data['name'] as String;
+  String get format => _data['format'] as String;
 
   List<OfflineModelFile> get files => [
     for (final entry in _data['files'] as List)
+      OfflineModelFile._(
+        entry['path'] as String,
+        entry['size'] as int,
+        entry['sha256'] as String,
+      ),
+  ];
+
+  List<OfflineModelFile> get notices => [
+    for (final entry in _data['notices'] as List)
       OfflineModelFile._(
         entry['path'] as String,
         entry['size'] as int,
@@ -114,4 +124,69 @@ class OfflineModelFile {
     'size': size,
     'sha256': digest,
   };
+}
+
+/// All paths refer to data imported and verified by the Android platform.
+class InstalledOfflineModel {
+  const InstalledOfflineModel._(this.directory, this.pack);
+
+  final Directory directory;
+  final OfflineModelPack pack;
+  Directory get files => Directory('${directory.path}/files');
+  Directory get licenses => Directory('${directory.path}/licenses');
+}
+
+Future<InstalledOfflineModel?> installedOfflineModel(
+  Directory workspace,
+  String id,
+  OfflineModelPack bundled, {
+  bool verifyModels = false,
+}) async {
+  final root = '${workspace.path}/model-packs/$id';
+  try {
+    final pointer = File('$root/active');
+    if (!await pointer.exists() || await pointer.length() != 32) return null;
+    final revision = await pointer.readAsString();
+    if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(revision)) return null;
+    final directory = Directory('$root/$revision');
+    final manifest = File('${directory.path}/model-pack.json');
+    if (!await manifest.exists() || await manifest.length() > 16384)
+      return null;
+    final data =
+        jsonDecode(await manifest.readAsString()) as Map<String, dynamic>;
+    if (data['schema'] != 1 || data['id'] != id) return null;
+    final pack = OfflineModelPack._(data['pack'] as Map<String, dynamic>);
+    if (pack.format != bundled.format) return null;
+    final installed = InstalledOfflineModel._(directory, pack);
+    final expected = bundled.files.map((file) => file.name).toSet();
+    final names = pack.files.map((file) => file.name).toSet();
+    if (pack.files.length != expected.length ||
+        !names.containsAll(expected) ||
+        pack.notices.isEmpty) {
+      return null;
+    }
+    for (final (directory, files) in [
+      (installed.files, pack.files),
+      (installed.licenses, pack.notices),
+    ]) {
+      for (final file in files) {
+        final target = file.inDirectory(directory);
+        if (!await target.exists() || await target.length() != file.size) {
+          return null;
+        }
+      }
+    }
+    if (verifyModels) {
+      for (final file in pack.files) {
+        if (!await file.matches(installed.files)) return null;
+      }
+    }
+    return installed;
+  } on FileSystemException {
+    return null;
+  } on FormatException {
+    return null;
+  } on TypeError {
+    return null;
+  }
 }

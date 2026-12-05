@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from verify_android_apk import verify, verify_release_manifest, verify_update_permissions
-from offline_models import LOCK as OFFLINE_MODELS_LOCK, verify_apk as verify_models
+from offline_models import LOCK as OFFLINE_MODELS_LOCK, export_packs, verify_apk as verify_models
 
 
 def file_sha256(path):
@@ -60,6 +60,7 @@ def main():
     tag = release_tag(os.environ.get('GITHUB_REF', ''), name)
     dest = Path('build/apk-candidate')
     dest.mkdir(parents=True, exist_ok=True)
+    export_packs(dest)
     shutil.copy2(apk, dest / apk.name)
     shutil.copy2('assets/legal/rust-licenses.json', dest / 'rust-licenses.json')
     pins = json.loads(Path('upstream/engines.lock.json').read_text())

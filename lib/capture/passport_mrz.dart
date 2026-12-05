@@ -10,6 +10,11 @@ final _numberLine = RegExp(
 );
 final _letters = RegExp(r'^[' + _cler + r'<]+$');
 final _separator = RegExp(r'<+');
+final _td3Header = RegExp(r'^P[A-Z<][A-Z]{3}([A-Z<]{3,39})$');
+final _td3Data = RegExp(
+  r'^([A-Z0-9<]{9})([0-9])([A-Z]{3})([0-9]{6})([0-9])[MFX<]'
+  r'([0-9]{6})([0-9])([A-Z0-9<]{14})([0-9<])([0-9])$',
+);
 const _cler = 'ABVGDE2JZIQKLMNOPRSTUFHC34WXY9678';
 const _cyrillic = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ';
 
@@ -19,6 +24,65 @@ bool looksLikeRussianPassport(String text) {
   return _heading.hasMatch(compact) ||
       (RegExp(r'<{4,}').hasMatch(compact) &&
           RegExp(r'\d{8,}').hasMatch(compact));
+}
+
+bool looksLikePassport(String text) =>
+    looksLikeRussianPassport(text) ||
+    RegExp(r'[PР]<[A-ZА-Я]{3}[A-ZА-Я]{2,}<<')
+        .hasMatch(text.toUpperCase().replaceAll(RegExp(r'\s+'), ''));
+
+List<CaptureField> parsePassportMrz(String text) {
+  final russian = parseRussianPassportMrz(text);
+  if (russian.isNotEmpty) return russian;
+
+  final lines = text
+      .toUpperCase()
+      .split('\n')
+      .map((line) => line.replaceAll(RegExp(r'\s+'), ''));
+  final headers = lines.where(_td3Header.hasMatch).toSet();
+  if (headers.length != 1) return const [];
+  final header = _td3Header.firstMatch(headers.single)!;
+  final name = header[1]!.split(_separator).where((part) => part.isNotEmpty);
+  if (name.isEmpty) return const [];
+  final data = lines
+      .map((line) {
+        // Consecutive empty personal-number characters can merge during OCR.
+        final emptyTail = RegExp(r'^(.{28})(<{1,14})([0<][0-9])$')
+            .firstMatch(line);
+        return emptyTail == null
+            ? line
+            : '${emptyTail[1]}${'<' * 14}${emptyTail[3]}';
+      })
+      .map(_td3Data.firstMatch)
+      .nonNulls
+      .where((row) {
+        final optional = row[8]!;
+        return _check(row[1]!, row[2]!) &&
+            _check(row[4]!, row[5]!) &&
+            _check(row[6]!, row[7]!) &&
+            (row[9] == '<'
+                ? optional == '<' * 14
+                : _check(optional, row[9]!)) &&
+            _check(
+              '${row[1]}${row[2]}${row[4]}${row[5]}${row[6]}${row[7]}${row[8]}${row[9]}',
+              row[10]!,
+            );
+      })
+      .map((row) => row.group(0)!)
+      .toSet();
+  if (data.length != 1) return const [];
+  final row = _td3Data.firstMatch(data.single)!;
+  final birth = _date(row[4]!);
+  final expires = _date(row[6]!);
+  final number = row[1]!.replaceAll('<', '');
+  if (birth == null || expires == null || number.isEmpty) return const [];
+  return [
+    CaptureField('ФИО', name.join(' '), needsReview: true),
+    CaptureField('Номер', number),
+    CaptureField('Дата рождения', birth),
+    CaptureField('Действителен до', expires),
+    CaptureField('Государство выдачи', headers.single.substring(2, 5)),
+  ];
 }
 
 /// The lower line of the domestic passport is accepted only when all of
@@ -80,7 +144,12 @@ bool _check(String data, String digit) {
   const weights = [7, 3, 1];
   var sum = 0;
   for (final (index, value) in data.codeUnits.indexed) {
-    sum += (value == 60 ? 0 : value - 48) * weights[index % 3];
+    final number = value == 60
+        ? 0
+        : value >= 65
+        ? value - 55
+        : value - 48;
+    sum += number * weights[index % 3];
   }
   return sum % 10 == int.parse(digit);
 }
@@ -114,7 +183,7 @@ String? _name(String data) {
 
 /// Try the lower strip of a portrait photo from a full spread or a close-up.
 /// The app's OCR adapter owns the models and never sends this crop to a server.
-Future<List<CaptureField>> recognizeRussianPassportPhoto(
+Future<List<CaptureField>> recognizePassportPhoto(
   Uint8List png,
   Future<String> Function(Uint8List) recognize,
 ) async {
@@ -150,7 +219,7 @@ Future<List<CaptureField>> recognizeRussianPassportPhoto(
               format: ui.ImageByteFormat.png,
             );
             if (bytes == null) continue;
-            final result = parseRussianPassportMrz(
+            final result = parsePassportMrz(
               await recognize(
                 bytes.buffer.asUint8List(
                   bytes.offsetInBytes,

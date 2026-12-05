@@ -122,7 +122,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
     if (!mounted) return;
     final text = result.text.trim();
     _text.text = text;
-    if (looksLikeRussianPassport(text)) {
+    if (looksLikePassport(text)) {
       await _recognizePassport(photo);
       return;
     }
@@ -135,7 +135,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
 
   Future<void> _recognizePassport(Uint8List photo) async {
     final ocr = bundledPdfImageOcr(widget.storage);
-    final fields = await recognizeRussianPassportPhoto(photo, ocr.recognizeMrz);
+    final fields = await recognizePassportPhoto(photo, ocr.recognizeMrz);
     if (!mounted) return;
     if (fields.isEmpty) {
       throw const FormatException(
@@ -210,7 +210,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
                           () => _recognizePassport(photo),
                         ),
                   icon: const Icon(Icons.badge_outlined),
-                  label: const UiText('Паспорт РФ'),
+                  label: const UiText('Поля паспорта'),
                 ),
               ],
             ],

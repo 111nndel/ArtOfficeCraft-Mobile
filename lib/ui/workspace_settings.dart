@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -8,10 +9,12 @@ import 'package:flutter/services.dart';
 import '../l10n/app_strings.dart';
 import '../l10n/language_settings.dart';
 import '../native/native_build_info.dart';
+import '../platform/application_storage.dart';
 import '../platform/offline_models.dart';
 import '../updates/app_updates.dart';
 import 'document_color_settings.dart';
 import 'office_theme.dart';
+import 'offline_model_panel.dart';
 import 'theme_settings.dart';
 import 'transient_notice.dart';
 import 'update_panel.dart';
@@ -30,6 +33,24 @@ void registerNativeLicenses() {
         ], await rootBundle.loadString(notice));
       }
     }
+    if (Platform.isAndroid) {
+      final storage = const AndroidApplicationStorage();
+      final workspace = await storage.workspaceDirectory();
+      for (final kind in offlineModelKinds) {
+        final bundled = models.requirePack(kind.id, kind.format);
+        final installed = await installedOfflineModel(
+          workspace,
+          kind.id,
+          bundled,
+        );
+        if (installed == null) continue;
+        for (final notice in installed.pack.notices) {
+          yield LicenseEntryWithLineBreaks([
+            installed.pack.name,
+          ], await notice.inDirectory(installed.licenses).readAsString());
+        }
+      }
+    }
     final entries = jsonDecode(
       await rootBundle.loadString('assets/legal/rust-licenses.json'),
     ) as List;
@@ -43,9 +64,15 @@ void registerNativeLicenses() {
 }
 
 class WorkspaceSettings extends StatefulWidget {
-  const WorkspaceSettings({super.key, this.appearance, this.updates});
+  const WorkspaceSettings({
+    super.key,
+    this.appearance,
+    this.updates,
+    this.storage,
+  });
   final ThemeSettings? appearance;
   final AppUpdates? updates;
+  final ApplicationStorage? storage;
 
   @override
   State<WorkspaceSettings> createState() => _WorkspaceSettingsState();
@@ -193,6 +220,13 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
           title: 'Обновления приложения',
           child: UpdatePanel(updates: updates),
         ),
+        if (widget.storage case final AndroidApplicationStorage storage) ...[
+          const SizedBox(height: 20),
+          _SettingsSection(
+            title: 'Офлайн-модели',
+            child: OfflineModelPanel(storage: storage),
+          ),
+        ],
         const SizedBox(height: 20),
         _SettingsSection(
           title: 'О проекте',
