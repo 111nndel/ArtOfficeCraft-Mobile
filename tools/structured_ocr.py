@@ -225,9 +225,10 @@ def build_jni(build, ndk, archive, ort, abis):
         # An argument file also keeps Windows builds below the command length limit.
         args = work / 'javac.args'
         args.write_text('\n'.join(f'"{path.as_posix()}"' for path in sources), encoding='utf-8')
+        # Use upstream's Java 8 API signatures, including Buffer.rewind() on Android.
         subprocess.run([
             'java', '-m', 'jdk.compiler/com.sun.tools.javac.Main',
-            '--release', '17', '-g:none', '-h', headers, '-d', classes, '@' + str(args),
+            '--release', '8', '-g:none', '-h', headers, '-d', classes, '@' + str(args),
         ], check=True)
         library = build / 'onnxruntime-java.jar'
         subprocess.run(['java', '-m', 'jdk.jartool/sun.tools.jar.Main', '--create',

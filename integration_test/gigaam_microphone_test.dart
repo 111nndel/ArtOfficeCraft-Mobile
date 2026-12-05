@@ -53,15 +53,24 @@ void main() {
       final workspace = await const AndroidApplicationStorage()
           .workspaceDirectory();
       const fixtures = {
-        '2_SYN_BIRTHCERT_2010.jpg': 'BIRTHCERT_1998',
-        '1_SYN_BIRTHCERT_2020.jpg': 'BIRTHCERT_2018',
+        '2_SYN_BIRTHCERT_2010.jpg': (
+          'BIRTHCERT_1998',
+          ['БОРИСОВА', 'АНАСТАСИЯ АЛЕКСЕЕВНА', '22.06.2010'],
+        ),
+        '1_SYN_BIRTHCERT_2020.jpg': (
+          'BIRTHCERT_2018',
+          ['КАЗАКОВ', 'ЛЕОНИД ВАДИМОВИЧ', '15.10.2020'],
+        ),
       };
       for (final fixture in fixtures.entries) {
         final photo = await File('${workspace.path}/${fixture.key}')
             .readAsBytes();
         final document = await readStructuredDocument(photo);
-        expect(document?.type, fixture.value);
-        expect(document!.fields.length, greaterThanOrEqualTo(8));
+        final (type, expected) = fixture.value;
+        expect(document?.type, type);
+        final values = document!.fields.map((field) => field.value);
+        expect(values, containsAll(expected));
+        expect(values.length, greaterThanOrEqualTo(8));
       }
     },
     timeout: const Timeout(Duration(minutes: 7)),

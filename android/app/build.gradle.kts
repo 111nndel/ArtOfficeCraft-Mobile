@@ -11,6 +11,7 @@ android {
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -41,6 +42,7 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation(files(structuredOcr.file("onnxruntime-java.jar")))
     implementation("org.opencv:opencv:4.13.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
