@@ -28,8 +28,9 @@ Future<({String type, List<CaptureField> fields})?> readStructuredDocument(
 }
 
 Future<void> closeStructuredOcr() async {
-  if (Platform.isAndroid)
+  if (Platform.isAndroid) {
     await _capture.invokeMethod<void>('closeStructuredOcr');
+  }
 }
 
 Future<List<String>> structuredOcrLicenses() async {
