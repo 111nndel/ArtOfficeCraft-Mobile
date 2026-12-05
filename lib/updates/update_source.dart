@@ -229,15 +229,14 @@ class GitHubUpdates implements UpdateSource {
         // Keep disk writes bounded without flushing for every network packet.
         if (buffer.length >= writeSize) {
           await output.writeFrom(buffer.takeBytes());
-          progress(received);
         }
+        progress(received);
       }
       if (received != release.size) {
         throw const FormatException('Incomplete APK');
       }
       if (buffer.isNotEmpty) {
         await output.writeFrom(buffer.takeBytes());
-        progress(received);
       }
     } finally {
       await output.close();
