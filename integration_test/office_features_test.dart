@@ -1065,13 +1065,14 @@ void main() {
     },
   );
 
-  testWidgets('A photo is recognized and opens as editable XLSX and DOCX', (
+  testWidgets('A photo is recognized and exports TXT, XLSX and DOCX', (
     tester,
   ) async {
     final image = await drawScanFixture();
     final encoded = (await image.toByteData(format: ui.ImageByteFormat.png))!;
     image.dispose();
     final output = <EditorKind, Uint8List>{};
+    String? exportedText;
     await tester.pumpWidget(
       MaterialApp(
         home: CaptureScreen(
@@ -1082,6 +1083,12 @@ void main() {
           ),
           storage: const AndroidApplicationStorage(),
           openFile: (kind, bytes, _) async => output[kind] = bytes,
+          saveData: ({required bytes, required name, required mimeType}) async {
+            expect(name, endsWith('.txt'));
+            expect(mimeType, 'text/plain');
+            exportedText = utf8.decode(bytes);
+            return name;
+          },
         ),
       ),
     );
@@ -1095,6 +1102,9 @@ void main() {
     await tester.enterText(text, '001234\n=1+2');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
+    await press(tester, 'Сохранить TXT');
+    await until(tester, () => exportedText != null, 'photo TXT export');
+    expect(exportedText, '001234\n=1+2');
     for (final (kind, label) in [
       (EditorKind.excel, 'В Excel'),
       (EditorKind.word, 'В Word'),
@@ -1488,6 +1498,17 @@ void main() {
       );
       final after = (tester.widget<Image>(raster).image as MemoryImage).bytes;
       expect(after, originalImage);
+      await collapse(tester);
+      await tester.tap(find.byTooltip('Меню файла'));
+      await tester.pumpAndSettle();
+      await press(tester, 'Извлечь текст');
+      await tester.pumpAndSettle();
+      await press(tester, 'Получить текст');
+      final plainText = find.byKey(const Key('pdf-plain-text'));
+      await until(tester, () => plainText.evaluate().isNotEmpty, 'PDF text export');
+      expect(tester.widget<SelectableText>(plainText).data, contains('OFFLINE TEST'));
+      await press(tester, 'Закрыть');
+      await tester.pumpAndSettle();
       final saved = await save(tester, 'Сохранить PDF');
       expect(saved, isNot(equals(bytes)));
       expect((await backend.pdfTextBlocks(saved, 0)).blocks, isEmpty);

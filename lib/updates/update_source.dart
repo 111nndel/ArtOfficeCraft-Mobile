@@ -215,7 +215,9 @@ class GitHubUpdates implements UpdateSource {
     if (response.contentLength >= 0 && response.contentLength != release.size) {
       throw const FormatException('APK length mismatch');
     }
-    final output = destination.openWrite();
+    const writeSize = 256 * 1024;
+    final output = await destination.open(mode: FileMode.write);
+    final buffer = BytesBuilder(copy: false);
     var received = 0;
     try {
       await for (final chunk in response.timeout(const Duration(seconds: 30))) {
@@ -223,14 +225,19 @@ class GitHubUpdates implements UpdateSource {
         if (received > release.size) {
           throw const FormatException('APK exceeds expected size');
         }
-        output.add(chunk);
-        progress(received);
-        // Apply backpressure instead of buffering a whole APK on a slow device.
-        await output.flush();
+        buffer.add(chunk);
+        // Keep disk writes bounded without flushing for every network packet.
+        if (buffer.length >= writeSize) {
+          await output.writeFrom(buffer.takeBytes());
+          progress(received);
+        }
       }
-      await output.flush();
       if (received != release.size) {
         throw const FormatException('Incomplete APK');
+      }
+      if (buffer.isNotEmpty) {
+        await output.writeFrom(buffer.takeBytes());
+        progress(received);
       }
     } finally {
       await output.close();

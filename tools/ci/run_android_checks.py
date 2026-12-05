@@ -18,6 +18,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 import urllib.request
+from urllib.parse import unquote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from verify_android_apk import verify_release_manifest, verify_update_permissions
@@ -74,6 +75,41 @@ def screenshot_names(directory):
     if not paths or any(not p.read_bytes().startswith(PNG) for p in paths):
         raise RuntimeError(f'Missing or invalid screenshots in {directory}')
     return [p.name for p in paths]
+
+
+@contextmanager
+def dictation_runtime():
+    config = json.loads((ROOT / '.dart_tool/package_config.json').read_text())
+    package = next(p for p in config['packages'] if p['name'] == 'sherpa_onnx_android_x86_64')
+    source = Path(unquote(urlparse(package['rootUri']).path)) / 'android/src/main/jniLibs/x86_64'
+    destination = ROOT / 'android/app/src/debug/jniLibs/x86_64'
+    destination.mkdir(parents=True, exist_ok=True)
+    added = []
+    try:
+        for name in ('libonnxruntime.so', 'libsherpa-onnx-c-api.so'):
+            target = destination / name
+            with (source / name).open('rb') as original, target.open('xb') as staged:
+                added.append(target)
+                shutil.copyfileobj(original, staged)
+        yield
+    finally:
+        for target in added:
+            target.unlink()
+
+
+def dictation_check(device, adb, output):
+    target = 'integration_test/gigaam_microphone_test.dart'
+    apk = ROOT / 'build/app/outputs/flutter-apk/app-debug.apk'
+    with dictation_runtime():
+        run(['flutter', 'build', 'apk', '--debug', '--no-pub',
+             '--target-platform=android-x64', f'--target={target}'],
+            output / 'gigaam-build.log')
+        run([*adb, 'install', '-g', '-r', apk], output / 'gigaam-install.log')
+        run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds',
+             '--driver=test_driver/ci_integration.dart', f'--target={target}',
+             f'--use-application-binary={apk}', '-d', device],
+            output / 'gigaam-microphone.log')
+
 
 
 def update_checks(device, apks, private, key, build_tools, output):
@@ -180,6 +216,8 @@ def checks(device, output):
                 report['suites'].append({'name': suite, 'passed': True,
                                         'seconds': round(time.monotonic() - start, 1),
                                         'screenshots': screenshot_names(directory)})
+            dictation_check(device, adb, output)
+            report['gigaamMicrophone'] = True
         # Rebuild from the real application after manifest restoration. This
         # ordinary APK is used only for QA, not for signed release publication.
         # Flutter drive may retain test app data, unlike flutter test. Start the
