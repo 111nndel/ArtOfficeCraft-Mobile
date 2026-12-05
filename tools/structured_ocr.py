@@ -29,14 +29,23 @@ RDOCS_PORT = 'https://github.com/protei300/RussianDocsOCR-ports.git'
 RDOCS_PORT_COMMIT = '5b6dbc3d9cdd247ceeb4452c78e9a22792bc344f'
 RDOCS_REFERENCE = 'https://github.com/protei300/RussianDocsOCR.git'
 RDOCS_REFERENCE_COMMIT = '3defe0046159e856daac90c667fcd949d14334d0'
+DESUGAR_SOURCE = 'https://raw.githubusercontent.com/google/desugar_jdk_libs/73170c345e6a762fc6a1f0301bb15218850023ef'
 LICENSES = {
+    'Desugar-JDK-LICENSE.txt': {
+        'url': f'{DESUGAR_SOURCE}/LICENSE',
+        'size': 19274, 'sha256': '4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726',
+    },
+    'Desugar-JDK-ADDITIONAL-LICENSE-INFO.txt': {
+        'url': f'{DESUGAR_SOURCE}/ADDITIONAL_LICENSE_INFO',
+        'size': 2114, 'sha256': 'a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916',
+    },
+    'Desugar-JDK-ASSEMBLY-EXCEPTION.txt': {
+        'url': f'{DESUGAR_SOURCE}/ASSEMBLY_EXCEPTION',
+        'size': 1522, 'sha256': 'a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb',
+    },
     'OpenCV-LICENSE.txt': {
         'url': 'https://raw.githubusercontent.com/opencv/opencv/4.13.0/LICENSE',
         'size': 11358, 'sha256': 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30',
-    },
-    'OpenCV-THIRDPARTY.txt': {
-        'url': 'https://raw.githubusercontent.com/opencv/opencv/4.13.0/3rdparty/readme.txt',
-        'size': 6278, 'sha256': 'b30b065be8aeefef3822be8af5eee0025238af758e2005aa3b5e8702b952bed2',
     },
     'Kotlinx-Serialization-LICENSE.txt': {
         'url': 'https://raw.githubusercontent.com/Kotlin/kotlinx.serialization/v1.11.0/LICENSE.txt',
@@ -169,30 +178,56 @@ def stage_document_models(build, reference, port, local_model_dir):
         copy_verified(source, assets / path)
         files.append({'path': path.as_posix(), 'size': source.stat().st_size,
                       'sha256': digest_file(source)})
-    (assets / 'index.json').write_text(json.dumps(files, separators=(',', ':')), encoding='utf-8')
-    for name, source in (
+    notices = (
         ('RussianDocsOCR-LICENSE.txt', reference / 'LICENSE'),
         ('RussianDocsOCR-NOTICE.txt', reference / 'NOTICE'),
         ('RussianDocsOCR-JVM-LICENSE.txt', port / 'LICENSE'),
         ('RussianDocsOCR-JVM-NOTICE.txt', port / 'NOTICE'),
-    ):
+        *((name, ROOT / 'licenses/third-party/opencv-4.13.0' / name) for name in (
+            'OpenCV-ARM-and-libcxx.txt', 'OpenCV-Codecs.txt',
+            'OpenCV-Core.txt', 'OpenCV-Intel-x86.txt',
+        )),
+    )
+    for name, source in notices:
         copy_verified(source, assets / 'licenses' / name)
-
     for name, spec in LICENSES.items():
         verified_file(assets / 'licenses' / name, spec)
 
+    current = {assets / item['path'] for item in files}
+    current.update(assets / 'licenses' / name for name, _ in notices)
+    current.update(assets / 'licenses' / name for name in LICENSES)
+    index = assets / 'index.json'
+    for path in assets.rglob('*'):
+        if path.is_file() and path != index and path not in current:
+            path.unlink()
+
     # The upstream CLI probes its working directory; Android supplies its private model root.
     kotlin = build / 'kotlin'
+    if kotlin.exists():
+        shutil.rmtree(kotlin)
     shutil.copytree(port / 'java/docproc/src/main/kotlin', kotlin,
-                    ignore=shutil.ignore_patterns('NativeLibraries.kt'), dirs_exist_ok=True)
-    paths = kotlin / 'net/russiandocs/docproc/config/ModelPaths.kt'
-    text = paths.read_text(encoding='utf-8')
-    old = 'val configured = System.getenv("RDOCS_MODELS_ROOT")'
-    replacement = 'val configured = System.getProperty("omnialldoc.russiandocs.root") ?: System.getenv("RDOCS_MODELS_ROOT")'
-    if text.count(old) != 1:
-        raise ValueError('Update the Android model-root override for the pinned Kotlin port')
-    paths.write_text(text.replace(old, replacement), encoding='utf-8')
+                    ignore=shutil.ignore_patterns('NativeLibraries.kt'))
+    source_root = kotlin / 'net/russiandocs/docproc'
+    patch_upstream(
+        source_root / 'config/ModelPaths.kt',
+        'val configured = System.getenv("RDOCS_MODELS_ROOT")',
+        'val configured = System.getProperty("omnialldoc.russiandocs.root") ?: System.getenv("RDOCS_MODELS_ROOT")',
+    )
+    # Several sessions share the mobile heap. Release temporary CPU buffers after each model runs.
+    patch_upstream(
+        source_root / 'inference/Session.kt',
+        'val options = OrtSession.SessionOptions()',
+        'val options = OrtSession.SessionOptions()\n        if (device == Device.CPU) options.setCPUArenaAllocator(false)',
+    )
+    index.write_text(json.dumps(files, separators=(',', ':')), encoding='utf-8')
     print(f'RussianDocsOCR {lock["models_version"]}: {len(files)} verified Android model inputs')
+
+
+def patch_upstream(path, original, replacement):
+    text = path.read_text(encoding='utf-8')
+    if text.count(original) != 1:
+        raise ValueError(f'Update the Android compatibility patch for {path.name}')
+    path.write_text(text.replace(original, replacement), encoding='utf-8')
 
 
 def ndk_tools(ndk):

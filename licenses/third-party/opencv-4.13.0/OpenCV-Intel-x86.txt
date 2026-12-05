@@ -1,0 +1,492 @@
+OpenCV 4.13.0 Android SDK third-party notices
+https://github.com/opencv/opencv/releases/download/4.13.0/opencv-4.13.0-android-sdk.zip
+
+ippicv-EULA.txt
+OpenCV-android-sdk/sdk/etc/licenses/ippicv-EULA.txt
+
+Intel Simplified Software License (Version October 2022)
+
+Intel(R) Integrated Performance Primitives (Intel(R) IPP) : Copyright (C) 1997 Intel Corporation
+
+Use and Redistribution. You may use and redistribute the software, which is
+provided in binary form only, (the "Software"), without modification,
+provided the following conditions are met:
+
+* Redistributions must reproduce the above copyright notice and these
+  terms of use in the Software and in the documentation and/or other materials
+  provided with the distribution.
+* Neither the name of Intel nor the names of its suppliers may be used to
+  endorse or promote products derived from this Software without specific
+  prior written permission.
+* No reverse engineering, decompilation, or disassembly of the Software is
+  permitted, nor any modification or alteration of the Software or its operation
+  at any time, including during execution.
+
+No other licenses. Except as provided in the preceding section, Intel grants no
+licenses or other rights by implication, estoppel or otherwise to, patent,
+copyright, trademark, trade name, service mark or other intellectual property
+licenses or rights of Intel.
+
+Third party software.  "Third Party Software" means the files (if any) listed
+in the "third-party-software.txt" or other similarly-named text file that may
+be included with the Software. Third Party Software, even if included with the
+distribution of the Software, may be governed by separate license terms, including
+without limitation, third party license terms, open source software notices and
+terms, and/or other Intel software license terms. These separate license terms
+solely govern Your use of the Third Party Software.
+
+DISCLAIMER. THIS SOFTWARE IS PROVIDED "AS IS" AND ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT ARE
+DISCLAIMED. THIS SOFTWARE IS NOT INTENDED FOR USE IN SYSTEMS OR APPLICATIONS
+WHERE FAILURE OF THE SOFTWARE MAY CAUSE PERSONAL INJURY OR DEATH AND YOU AGREE
+THAT YOU ARE FULLY RESPONSIBLE FOR ANY CLAIMS, COSTS, DAMAGES, EXPENSES, AND
+ATTORNEYS' FEES ARISING OUT OF ANY SUCH USE, EVEN IF ANY CLAIM ALLEGES THAT
+INTEL WAS NEGLIGENT REGARDING THE DESIGN OR MANUFACTURE OF THE SOFTWARE.
+
+LIMITATION OF LIABILITY. IN NO EVENT WILL INTEL BE LIABLE FOR ANY DIRECT,
+INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
+ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+No support. Intel may make changes to the Software, at any time without notice,
+and is not obligated to support, update or provide training for the Software.
+
+Termination. Your right to use the Software is terminated in the event of your
+breach of this license.
+
+Feedback. Should you provide Intel with comments, modifications, corrections,
+enhancements or other input ("Feedback") related to the Software, Intel will be
+free to use, disclose, reproduce, license or otherwise distribute or exploit the
+Feedback in its sole discretion without any obligations or restrictions of any
+kind, including without limitation, intellectual property rights or licensing
+obligations.
+
+Compliance with laws. You agree to comply with all relevant laws and regulations
+governing your use, transfer, import or export (or prohibition thereof) of the
+Software.
+
+Governing law. All disputes will be governed by the laws of the United States of
+America and the State of Delaware without reference to conflict of law
+principles and subject to the exclusive jurisdiction of the state or federal
+courts sitting in the State of Delaware, and each party agrees that it submits
+to the personal jurisdiction and venue of those courts and waives any
+objections. THE UNITED NATIONS CONVENTION ON CONTRACTS FOR THE INTERNATIONAL
+SALE OF GOODS (1980) IS SPECIFICALLY EXCLUDED AND WILL NOT APPLY TO THE SOFTWARE.
+
+ippicv-readme.htm
+OpenCV-android-sdk/sdk/etc/licenses/ippicv-readme.htm
+
+<html>
+<head>
+<meta http-equiv=Content-Type content="text/html; charset=UTF-8">
+<title>Intel&reg; Integrated Performance Primitives (Intel&reg; IPP) Library for OpenCV*</title>
+<style>
+body {
+	color:#333333;
+	background-color:#ffffff;
+	font-family: Verdana, Arial, sans-serif;
+	font-size: 10pt;
+	margin-left: 30px;
+}
+p {
+	font-size: inherit;
+	line-height: 120%;
+	margin-top: 0;
+	margin-bottom: 5pt;
+	margin-left: 0;
+}
+p.Note {
+	margin-top:0;
+	margin-left:25px;
+	margin-bottom:10pt;
+}
+p.twoColumnListHead {
+	color:#000000;
+/*	padding:4px; */
+/*	text-align:left; */
+/*	width:auto; */
+	margin-top:0;
+	margin-bottom:0;
+/*	margin-left:0; */
+	font-weight:bold;
+}
+p.pRelatedLink {
+	margin-top: 0px;
+	margin-bottom: 0px;
+}
+table {
+	margin-bottom:5pt;
+	border-collapse:collapse;
+	margin-top:0.3em;
+	font-size: 10pt;
+}
+td {
+	border: 1px #bababa solid;
+	vertical-align: top;
+	font-size: inherit;
+	margin-bottom: 0px;
+}
+td, P.TableCell, td p, td h3 {
+	margin-top: 0;
+	margin-left: 0;
+	padding: 4px;
+	text-align: left;
+	font-size: inherit;
+	line-height: 120%;
+}
+td p.TableCell, td p, td h3{
+	padding:0;
+}
+tr {
+	vertical-align:top;
+}
+td.noBorder {
+	border:0px none;
+}
+th {
+	padding: 4px;
+	text-align: left;
+	background-color: #555555;
+	font-weight: bold;
+	margin-top: 0;
+	margin-bottom: 0;
+	color: #FFFFFF;
+	font-size: 11pt;
+}
+th {
+	border:1px #bababa solid;
+}
+th h3.TableHead, th h3 {
+	padding:0;
+}
+h3.TableHead{
+	padding: 4px;
+	text-align: left;
+	background-color: #555555;
+	font-weight: bold;
+	margin-top: 0;
+	margin-bottom: 0;
+	color: #FFFFFF;
+	font-size: 11pt;
+}
+h1 {
+	color: #0860a8;
+	font-size: 15pt;
+	padding-bottom: 1px;
+	margin-left: 0pt;
+	margin-bottom: 0px;
+	border-bottom: 1px solid #0860A8;
+	font-weight: normal;
+}
+h1.title {
+	border-bottom:0 none;
+	margin-left:0;
+	font-weight: normal;
+}
+h2 {
+	color: #0860a8;
+	font-weight: lighter;
+	margin-top: 5pt;
+	margin-bottom: 0;
+	font-size: 13pt;
+}
+h3 {
+	color: #333333;
+	font-weight: bold;
+	margin-top: 5pt;
+	margin-bottom: 0;
+	font-size: 10.5pt;
+}
+h3.NoteTipHead {
+	color:#006699;
+	margin-top:11pt;
+	padding-bottom:0;
+	line-height: 18px;
+	text-transform: uppercase;
+}
+h3.NoteTipHead img {
+	vertical-align: middle;
+}
+ul {
+	margin-bottom: 1em;
+	font-size: inherit;
+	margin-top: 0px;
+	line-height: 100%;
+}
+ul ol {
+	margin-bottom: 0em;
+	font-size: inherit;
+	list-style-type: decimal;
+}
+ul ul {
+	margin-bottom:0px;
+	font-size:inherit;
+}
+ul.Note {
+	margin-left:25px;
+}
+td ul {
+	font-size:inherit;
+}
+ol {
+	margin-bottom: 1em;
+	font-size: inherit;
+	margin-top: 0px;
+	line-height: 100%;
+	list-style-type: decimal;
+}
+ol ol {
+	list-style: lower-alpha;
+	margin-bottom: 0em;
+	font-size: inherit;
+}
+ol.Note {
+	margin-left:25px;
+}
+td ol {
+	font-size:inherit;
+}
+ol ul {
+	margin-bottom:0px;
+	font-size:inherit;
+}
+li {
+	font-size: inherit;
+	margin-top: 0px;
+	line-height: 130%;
+}
+li p, ol p, ul p {
+	margin-bottom:0.2em;
+	margin-top:0.2em;
+	margin-left:0;
+	padding-left:0;
+	font-size:inherit;
+}
+li table, td table, dd table {
+	margin-left:0;
+}
+
+P.Preformatted, pre {
+	x-text-tab-stops: repeat 1in;
+	margin-top:0;
+	margin-bottom:0;
+	font-size: 10pt;
+	font-family: "Courier New", Courier, monospace;
+	background-color: #eeeeee;
+}
+td P.Preformatted, td pre {
+	/* line-height: 90%; */
+	x-text-tab-stops: repeat 1in;
+	margin-top:0;
+	margin-bottom:0;
+	margin-left: 0px;
+	font-size: 10pt;
+	font-family: "Courier New", Courier, monospace;
+	background-color: #eeeeee;
+}
+SPAN.Code, span.aCode, .Code {
+	font-family: "Courier New", Courier, monospace;
+}
+var, span.Variable {
+	font-family: Courier, monospace;
+	font-style: italic;
+}
+blockquote {
+	margin-top: 0;
+	margin-bottom: 0;
+}
+HR {
+	color: #555555;
+	border: 0;
+	background: #555555;
+	height: 1px;
+	margin-left: 0;
+}
+SPAN.Big {
+	font-weight:bold;
+	font-size:105%;
+}
+.welcomeImg {
+	padding-left: 0px;
+	padding-bottom: 0px;
+	margin-left: 0px;
+}
+.IntelExt {
+	color:#008080;
+}
+dl {
+	margin-bottom: 1em;
+	font-size: inherit;
+	margin-top: 0px;
+
+}
+dt {
+	font-weight: bold;
+	margin-top: 1em;
+}
+dd {
+	font-size: inherit;
+/*	margin-top: -1.2em; */
+	margin-top: 0;
+
+}
+dd p {
+	margin-bottom: 0.2em;
+	margin-top: 0.2em;
+	font-size: inherit;
+}
+.link_buttons {
+	background-color: #EEEEEE;
+	border-color: #EEEEEE;
+	border-width: 1px;
+	padding: 4px;
+}
+a:link {
+	color: #0860a8;
+	text-decoration: none;
+}
+a:visited {
+	color:#0860a8;
+	text-decoration: none;
+}
+a:active {
+	color: #0860a8;
+	text-decoration: underline;
+}
+a:hover {
+	color: #0860a8;
+	text-decoration: underline;
+}
+sup {
+	font-size: 80%;
+	vertical-align: top;
+}
+
+</style>
+</head>
+<body>
+<h1>Intel&reg; Integrated Performance Primitives (Intel&reg; IPP) Library for OpenCV*</h1>
+<p>Intel&reg; Integrated Performance Primitives (Intel&reg; IPP) library for OpenCV* is a subset of Intel IPP functions for image processing and computer vision.
+<p>For detailed descriptions of Intel IPP functions and interfaces, refer to the Intel IPP Developer Reference available from the Intel IPP documentation web page at <a href="https://www.intel.com/content/www/us/en/developer/tools/oneapi/ipp-documentation.html">https://www.intel.com/content/www/us/en/developer/tools/oneapi/ipp-documentation.html</a>. Note that not all functions described in the Developer Reference are included in the Intel IPP library for OpenCV.
+
+<h2><a name="legal"></a>Legal Information</h2>
+
+<p>
+No license (express or implied, by estoppel or otherwise) to any intellectual property rights is granted by this document.
+<p>
+Intel disclaims all express and implied warranties, including without limitation, the implied warranties of merchantability, fitness for a particular purpose, and non-infringement, as well as any warranty arising from course of performance, course of dealing, or usage in trade.
+<p>
+This document contains information on products, services and/or processes in development.  All information provided here is subject to change without notice. Contact your Intel representative to obtain the latest forecast, schedule, specifications and roadmaps.
+<p>
+The products and services described may contain defects or errors known as errata which may cause deviations from published specifications. Current characterized errata are available on request.
+<p>
+Intel and the Intel logo are trademarks of Intel Corporation or its subsidiaries in the U.S. and/or other countries.
+<p>
+*Other names and brands may be claimed as the property of others
+<p>
+&copy; Intel Corporation.
+
+</body>
+</html>
+
+ippicv-third-party-programs.txt
+OpenCV-android-sdk/sdk/etc/licenses/ippicv-third-party-programs.txt
+
+This third-party-programs.txt file applies to the Intel(R) Integrated Performance Primitives 2021 Update 10 Patch 1
+There are not any Third Party Programs (as defined in the Agreement) included in this version of the Intel(R) Integrated Performance Primitives.
+
+ippiw-EULA.txt
+OpenCV-android-sdk/sdk/etc/licenses/ippiw-EULA.txt
+
+Intel Simplified Software License (Version October 2022)
+
+Intel(R) Integrated Performance Primitives (Intel(R) IPP) : Copyright (C) 1997 Intel Corporation
+
+Use and Redistribution. You may use and redistribute the software, which is
+provided in binary form only, (the "Software"), without modification,
+provided the following conditions are met:
+
+* Redistributions must reproduce the above copyright notice and these
+  terms of use in the Software and in the documentation and/or other materials
+  provided with the distribution.
+* Neither the name of Intel nor the names of its suppliers may be used to
+  endorse or promote products derived from this Software without specific
+  prior written permission.
+* No reverse engineering, decompilation, or disassembly of the Software is
+  permitted, nor any modification or alteration of the Software or its operation
+  at any time, including during execution.
+
+No other licenses. Except as provided in the preceding section, Intel grants no
+licenses or other rights by implication, estoppel or otherwise to, patent,
+copyright, trademark, trade name, service mark or other intellectual property
+licenses or rights of Intel.
+
+Third party software.  "Third Party Software" means the files (if any) listed
+in the "third-party-software.txt" or other similarly-named text file that may
+be included with the Software. Third Party Software, even if included with the
+distribution of the Software, may be governed by separate license terms, including
+without limitation, third party license terms, open source software notices and
+terms, and/or other Intel software license terms. These separate license terms
+solely govern Your use of the Third Party Software.
+
+DISCLAIMER. THIS SOFTWARE IS PROVIDED "AS IS" AND ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT ARE
+DISCLAIMED. THIS SOFTWARE IS NOT INTENDED FOR USE IN SYSTEMS OR APPLICATIONS
+WHERE FAILURE OF THE SOFTWARE MAY CAUSE PERSONAL INJURY OR DEATH AND YOU AGREE
+THAT YOU ARE FULLY RESPONSIBLE FOR ANY CLAIMS, COSTS, DAMAGES, EXPENSES, AND
+ATTORNEYS' FEES ARISING OUT OF ANY SUCH USE, EVEN IF ANY CLAIM ALLEGES THAT
+INTEL WAS NEGLIGENT REGARDING THE DESIGN OR MANUFACTURE OF THE SOFTWARE.
+
+LIMITATION OF LIABILITY. IN NO EVENT WILL INTEL BE LIABLE FOR ANY DIRECT,
+INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
+ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+No support. Intel may make changes to the Software, at any time without notice,
+and is not obligated to support, update or provide training for the Software.
+
+Termination. Your right to use the Software is terminated in the event of your
+breach of this license.
+
+Feedback. Should you provide Intel with comments, modifications, corrections,
+enhancements or other input ("Feedback") related to the Software, Intel will be
+free to use, disclose, reproduce, license or otherwise distribute or exploit the
+Feedback in its sole discretion without any obligations or restrictions of any
+kind, including without limitation, intellectual property rights or licensing
+obligations.
+
+Compliance with laws. You agree to comply with all relevant laws and regulations
+governing your use, transfer, import or export (or prohibition thereof) of the
+Software.
+
+Governing law. All disputes will be governed by the laws of the United States of
+America and the State of Delaware without reference to conflict of law
+principles and subject to the exclusive jurisdiction of the state or federal
+courts sitting in the State of Delaware, and each party agrees that it submits
+to the personal jurisdiction and venue of those courts and waives any
+objections. THE UNITED NATIONS CONVENTION ON CONTRACTS FOR THE INTERNATIONAL
+SALE OF GOODS (1980) IS SPECIFICALLY EXCLUDED AND WILL NOT APPLY TO THE SOFTWARE.
+
+ippiw-support.txt
+OpenCV-android-sdk/sdk/etc/licenses/ippiw-support.txt
+
+Please use the following information when submitting customer support requests:
+
+Package ID: ippicv_2021.10.1_lnx_ia32_20231206_general
+Package Contents: Intel(R) Integrated Performance Primitives for OpenCV 2021 Update 10 Patch 1
+
+Please direct customer support requests through http://www.intel.com/software/products/support
+
+ippiw-third-party-programs.txt
+OpenCV-android-sdk/sdk/etc/licenses/ippiw-third-party-programs.txt
+
+This third-party-programs.txt file applies to the Intel(R) Integrated Performance Primitives 2021 Update 10 Patch 1
+There are not any Third Party Programs (as defined in the Agreement) included in this version of the Intel(R) Integrated Performance Primitives.

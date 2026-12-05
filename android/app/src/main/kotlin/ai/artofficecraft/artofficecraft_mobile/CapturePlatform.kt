@@ -40,6 +40,14 @@ class CapturePlatform(private val activity: Activity, messenger: BinaryMessenger
                         result.error("STRUCTURED_OCR", "Document recognition runtime unavailable", null)
                     }
                 }
+                "closeStructuredOcr" -> {
+                    try {
+                        StructuredOcr.close()
+                        result.success(null)
+                    } catch (_: Exception) {
+                        result.error("STRUCTURED_OCR", "Cannot close document recognition", null)
+                    }
+                }
                 "structuredOcrLicenses" -> result.success(StructuredOcr.licenses(activity))
                 else -> result.notImplemented()
             }

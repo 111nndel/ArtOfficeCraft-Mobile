@@ -50,6 +50,7 @@ void main() {
   testWidgets(
     'RussianDocsOCR reads fields from two synthetic offline documents',
     (tester) async {
+      addTearDown(closeStructuredOcr);
       final workspace = await const AndroidApplicationStorage()
           .workspaceDirectory();
       const fixtures = {

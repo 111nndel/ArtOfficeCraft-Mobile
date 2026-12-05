@@ -57,6 +57,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
 
   @override
   void dispose() {
+    closeStructuredOcr().ignore();
     _text.dispose();
     super.dispose();
   }

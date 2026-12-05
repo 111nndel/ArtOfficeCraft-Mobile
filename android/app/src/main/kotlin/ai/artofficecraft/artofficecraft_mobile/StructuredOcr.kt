@@ -50,6 +50,13 @@ internal object StructuredOcr {
         }
     }
 
+    @Synchronized
+    fun close() {
+        val engine = recognizer
+        recognizer = null
+        engine?.close()
+    }
+
     fun licenses(context: Context): List<String> =
         context.assets.list("$ASSET_ROOT/licenses").orEmpty().sorted().map { name ->
             context.assets.open("$ASSET_ROOT/licenses/$name").bufferedReader().use { it.readText() }
