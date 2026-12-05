@@ -485,19 +485,18 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                child: UiText('Распознавание', style: Theme.of(context).textTheme.headlineSmall),
-              ),
-              for (final (source, icon, label) in const [
-                (CaptureSource.camera, Icons.document_scanner_outlined, 'Снять документ'),
-                (CaptureSource.gallery, Icons.photo_library_outlined, 'Выбрать фото'),
-              ])
-                ListTile(
-                  minTileHeight: 60,
-                  leading: Icon(icon),
-                  title: UiText(label),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.pop(context, source),
+                child: UiText(
+                  'Распознавание',
+                  style: Theme.of(context).textTheme.headlineSmall,
                 ),
+              ),
+              ListTile(
+                minTileHeight: 60,
+                leading: const Icon(Icons.document_scanner_outlined),
+                title: const UiText('Снять документ'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.pop(context, CaptureSource.camera),
+              ),
             ],
           ),
         ),
@@ -784,10 +783,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       const SizedBox(height: 12),
                       FilledButton.icon(
-                        onPressed: opening
-                            ? null
-                            : chooseCapture,
-                        icon: const Icon(Icons.add),
+                        onPressed: opening ? null : chooseCapture,
+                        icon: const Icon(Icons.document_scanner_outlined),
                         label: const UiText('Распознавание'),
                       ),
                     ],
@@ -1241,9 +1238,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Center(
                       child: IconButton.filled(
                         tooltip: tr(context, 'Распознавание'),
-                        onPressed: opening
-                            ? null
-                            : chooseCapture,
+                        onPressed: opening ? null : chooseCapture,
                         style:
                             IconButton.styleFrom(
                               backgroundColor: OfficeTheme.primary,
@@ -1260,7 +1255,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 Colors.white,
                               ),
                             ),
-                        icon: const Icon(Icons.add),
+                        icon: const Icon(Icons.document_scanner_outlined),
                       ),
                     ),
                   ),

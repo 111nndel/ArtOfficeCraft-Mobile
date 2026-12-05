@@ -10,6 +10,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /** Android system handoffs for local files, clipboard, updates and capture. */
@@ -35,7 +37,10 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "directory" -> result.success(File(filesDir, "workspace").absolutePath)
                     "unpackDictation" -> {
-                        unpackDictation()
+                        unpackDictation(
+                            requireNotNull(call.argument<String>("cache")),
+                            requireNotNull(call.argument<List<Map<String, Any>>>("files")),
+                        )
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -78,18 +83,28 @@ class MainActivity : FlutterActivity() {
             }
     }
 
-    private fun unpackDictation() {
-        val directory = File(filesDir, "workspace/gigaam-v4-d39e2a20")
+    private fun unpackDictation(cache: String, files: List<Map<String, Any>>) {
+        require(cache.matches(Regex("[a-z0-9][a-z0-9-]*")))
+        val directory = File(filesDir, "workspace/$cache")
         check(directory.isDirectory || directory.mkdirs())
-        for ((name, size) in mapOf("model.int8.onnx" to 242080937L, "tokens.txt" to 843L)) {
+        for (file in files) {
+            val asset = file["asset"] as String
+            val size = (file["size"] as Number).toLong()
+            val expected = file["sha256"] as String
+            require(asset.matches(Regex("assets/dictation/gigaam/[a-zA-Z0-9][a-zA-Z0-9._-]*")))
+            require(size > 0 && expected.matches(Regex("[0-9a-f]{64}")))
+            val name = asset.substringAfterLast('/')
             val target = File(directory, name)
-            if (target.isFile && target.length() == size) continue
             val temporary = File.createTempFile(name, ".pending", directory)
+            val digest = MessageDigest.getInstance("SHA-256")
             try {
-                assets.open("flutter_assets/assets/dictation/gigaam/$name").use { input ->
-                    temporary.outputStream().buffered().use { output -> input.copyTo(output) }
+                DigestInputStream(assets.open("flutter_assets/$asset"), digest).use { input ->
+                    temporary.outputStream().buffered().use { output ->
+                        check(input.copyTo(output) == size)
+                    }
                 }
-                check(temporary.length() == size && temporary.renameTo(target))
+                check(digest.digest().joinToString("") { "%02x".format(it) } == expected)
+                check(temporary.renameTo(target))
             } finally {
                 temporary.delete()
             }

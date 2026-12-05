@@ -4,42 +4,25 @@ import 'package:flutter/services.dart';
 
 import '../native/native_pdf_image_ocr.dart';
 import 'application_storage.dart';
+import 'offline_models.dart';
 
 Future<void> _modelWrites = Future.value();
 
-/// Models ship in Flutter assets. Only this app-owned directory is writable;
-/// recognition receives a path to local ONNX models.
+/// Recognition receives paths to verified, app-local ONNX assets.
 Future<String> preparePdfOcrModels(
   ApplicationStorage storage, {
   AssetBundle? assets,
 }) {
   final result = _modelWrites.then((_) async {
+    final models = await loadOfflineModels(assets);
     final root = await storage.workspaceDirectory();
-    final directory = await Directory('${root.path}/ocr-paddle-v5-rdocs-v4')
+    final directory = await Directory('${root.path}/${models.ocrCache}')
         .create(recursive: true);
-    for (final (name, size) in [
-      ('det.onnx', 4826518),
-      ('rec.onnx', 7887627),
-      ('rec.txt', 1663),
-      ('mrz.onnx', 21630958),
-      ('mrz.json', 725),
+    for (final file in [
+      ...models.requirePack('paddle', 'paddle-db-ctc-v5').files,
+      ...models.requirePack('russianDocs', 'rdocs-latin-ctc').files,
     ]) {
-      final target = File('${directory.path}/$name');
-      if (await target.exists() && await target.length() == size) continue;
-      final data = await (assets ?? rootBundle).load('assets/ocr/models/$name');
-      if (data.lengthInBytes != size) {
-        throw const FormatException('Invalid bundled OCR model');
-      }
-      final temporary = File('${target.path}.pending');
-      try {
-        await temporary.writeAsBytes(
-          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-          flush: true,
-        );
-        await temporary.rename(target.path);
-      } finally {
-        if (await temporary.exists()) await temporary.delete();
-      }
+      await file.unpack(directory, assets: assets);
     }
     return directory.path;
   });
@@ -50,8 +33,15 @@ Future<String> preparePdfOcrModels(
   return result;
 }
 
-NativePdfImageOcr bundledPdfImageOcr(ApplicationStorage storage) =>
-    NativePdfImageOcr(
-      library: 'libonnxruntime.so',
-      models: () => preparePdfOcrModels(storage),
-    );
+NativePdfImageOcr bundledPdfImageOcr(ApplicationStorage storage) {
+  Future<String>? prepared;
+  return NativePdfImageOcr(
+    library: 'libonnxruntime.so',
+    models: () =>
+        prepared ??= preparePdfOcrModels(storage)
+            .onError((Object error, StackTrace stack) {
+              prepared = null;
+              Error.throwWithStackTrace(error, stack);
+            }),
+  );
+}

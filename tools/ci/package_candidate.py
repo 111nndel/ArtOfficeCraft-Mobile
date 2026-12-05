@@ -10,8 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from verify_android_apk import verify, verify_release_manifest, verify_update_permissions
-from stage_gigaam import verify_apk as verify_dictation
-from stage_pdf_ocr import verify_apk as verify_pdf_ocr
+from offline_models import LOCK as OFFLINE_MODELS_LOCK, verify_apk as verify_models
 
 
 def file_sha256(path):
@@ -41,10 +40,9 @@ def main():
     }
     if not required.issubset(libraries):
         raise ValueError('Missing GigaAM runtime libraries: ' + ', '.join(sorted(required - libraries)))
-    verify_dictation(apk)
+    verify_models(apk)
     report['gigaAmRuntimeVerified'] = True
     report['gigaAmAssetsVerified'] = True
-    verify_pdf_ocr(apk)
     report['pdfOcrAssetsVerified'] = True
     sdk = Path(os.environ['ANDROID_HOME']) / 'build-tools' / '36.0.0'
     permissions = subprocess.check_output([str(sdk / 'aapt'), 'dump', 'permissions', str(apk)], text=True)
@@ -65,10 +63,12 @@ def main():
     shutil.copy2(apk, dest / apk.name)
     shutil.copy2('assets/legal/rust-licenses.json', dest / 'rust-licenses.json')
     pins = json.loads(Path('upstream/engines.lock.json').read_text())
+    models = json.loads(Path(OFFLINE_MODELS_LOCK).read_bytes())
     metadata = dict(sourceCommit=os.environ['GITHUB_SHA'], version=name,
                     versionCode=2000 + int(base), workflowRun=os.environ['GITHUB_RUN_ID'],
                     sha256BeforeSigning=file_sha256(apk),
-                    engines=pins['engines'], checks=report, updatePermissionsVerified=True,
+                    engines=pins['engines'], offlineModels=models['packs'],
+                    checks=report, updatePermissionsVerified=True,
                     documentProcessing='on-device image OCR and dictation; bundled models',
                     flutter='3.47.9', dart='3.13.7', rust='1.99.1', ndk='28.2.13676358')
     (dest / 'build-info.json').write_text(json.dumps(metadata, indent=2) + '\n')

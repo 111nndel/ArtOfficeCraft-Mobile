@@ -7,6 +7,7 @@ environment:
   sdk: ^3.13.7
 
 dependencies:
+  crypto: ^3.0.8
   flutter_localizations:
     sdk: flutter
   flutter:
@@ -32,6 +33,7 @@ flutter:
     - assets/legal/rust-licenses.json
     - assets/legal/llama-native.txt
     - assets/legal/gigaam-model.txt
+    - assets/offline-models.json
     - assets/ocr/models/
     - assets/dictation/gigaam/
 

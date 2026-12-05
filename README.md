@@ -154,7 +154,7 @@ Then from a PowerShell prompt in this repository:
 
 The native build verifies locked source commits and refuses modified upstream checkouts. ANDROID_HOME should point to Android SDK; ANDROID_NDK_HOME is optional if Android NDK is installed under SDK/ndk.
 
-Before a manual Flutter build, run `python tools/stage_pdf_ocr.py` and `python tools/stage_gigaam.py` to prepare the pinned offline model assets.
+Before a manual Flutter build, run `python tools/offline_models.py` to prepare the pinned offline model assets.
 
 For one-command Windows debug build: run build_native_preview.ps1. Debug APK is a development preview, not for production release. Release signing is deliberately not configured.
 

@@ -15,8 +15,11 @@ final class AndroidApplicationStorage with _ReadingModeFiles {
   const AndroidApplicationStorage();
   static const _workspace = MethodChannel('artofficecraft/workspace');
 
-  Future<void> unpackDictation() =>
-      _workspace.invokeMethod<void>('unpackDictation');
+  Future<void> unpackDictation(String cache, List<Map<String, Object>> files) =>
+      _workspace.invokeMethod<void>('unpackDictation', {
+        'cache': cache,
+        'files': files,
+      });
 
   @override
   Future<Directory> workspaceDirectory() async {

@@ -1,19 +1,15 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:flutter/services.dart';
 import 'package:record/record.dart';
 
 import '../platform/application_storage.dart';
+import '../platform/offline_models.dart';
 import 'dictation_audio.dart';
 import 'dictation_spool.dart';
 import 'gigaam_model.dart';
 import 'word_dictation_input.dart';
-
-const _files = [
-  (name: 'model.int8.onnx', bytes: 242080937),
-  (name: 'tokens.txt', bytes: 843),
-];
 
 /// Owns one microphone and one GigaAM worker for the Word dialog.
 class GigaAmDictation implements WordDictationInput {
@@ -25,55 +21,66 @@ class GigaAmDictation implements WordDictationInput {
   _Recording? _recording;
   Future<String?>? _active;
   bool _closed = false;
+  bool _verified = false;
 
-  Future<Directory> _cache() async => Directory(
-    '${(await storage.workspaceDirectory()).path}/gigaam-v4-d39e2a20',
-  );
+  Future<({Directory cache, String cacheName, OfflineModelPack pack})>
+  _bundled() async {
+    final models = await loadOfflineModels();
+    final pack = models.requirePack('dictation', 'sherpa-nemo-ctc-16k-64');
+    final workspace = await storage.workspaceDirectory();
+    return (
+      cache: Directory('${workspace.path}/${models.dictationCache}'),
+      cacheName: models.dictationCache,
+      pack: pack,
+    );
+  }
 
-  Future<({String model, String tokens})?> _installed() async {
-    final cache = await _cache();
-    for (final file in _files) {
-      final target = File('${cache.path}/${file.name}');
-      if (!await target.exists() || await target.length() != file.bytes) {
-        return null;
+  Future<bool> _isInstalled(
+    Directory cache,
+    List<OfflineModelFile> files,
+  ) async {
+    for (final file in files) {
+      final target = file.inDirectory(cache);
+      if (!await target.exists() ||
+          await target.length() != file.size ||
+          (!_verified && !await file.matches(cache))) {
+        _verified = false;
+        return false;
       }
     }
+    _verified = true;
+    return true;
+  }
+
+  @override
+  Future<({String modelName, int modelBytes, bool installed})> status() async {
+    final (:cache, :pack, cacheName: _) = await _bundled();
+    final files = pack.files;
     return (
-      model: '${cache.path}/${_files[0].name}',
-      tokens: '${cache.path}/${_files[1].name}',
+      modelName: pack.name,
+      modelBytes: files.fold(0, (bytes, file) => bytes + file.size),
+      installed: await _isInstalled(cache, files),
     );
   }
 
   @override
-  Future<bool> installed() async => await _installed() != null;
-
-  @override
   Future<void> install(void Function(double?) onProgress) async {
     onProgress(null);
+    _verified = false;
+    final (:cache, :cacheName, :pack) = await _bundled();
+    final files = pack.files;
     if (storage case final AndroidApplicationStorage android) {
-      await android.unpackDictation();
+      await android.unpackDictation(
+        cacheName,
+        files.map((file) => file.toPlatformArguments()).toList(),
+      );
     } else {
-      final cache = await (await _cache()).create(recursive: true);
-      for (final file in _files) {
-        final data = await rootBundle.load(
-          'assets/dictation/gigaam/${file.name}',
-        );
-        if (data.lengthInBytes != file.bytes) {
-          throw const FormatException('Invalid bundled speech model');
-        }
-        final target = File('${cache.path}/${file.name}');
-        final temporary = File('${target.path}.pending');
-        try {
-          await temporary.writeAsBytes(
-            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-            flush: true,
-          );
-          await temporary.rename(target.path);
-        } finally {
-          if (await temporary.exists()) await temporary.delete();
-        }
+      await cache.create(recursive: true);
+      for (final file in files) {
+        await file.unpack(cache);
       }
     }
+    _verified = true;
     onProgress(1);
   }
 
@@ -81,7 +88,8 @@ class GigaAmDictation implements WordDictationInput {
   Future<void> remove() async {
     await _engine?.close();
     _engine = null;
-    final cache = await _cache();
+    _verified = false;
+    final (:cache, pack: _, cacheName: _) = await _bundled();
     if (await cache.exists()) await cache.delete(recursive: true);
   }
 
@@ -107,9 +115,10 @@ class GigaAmDictation implements WordDictationInput {
     void Function() onReady,
     void Function(String) onPartial,
   ) async {
-    final files = await _installed();
+    final (:cache, :pack, cacheName: _) = await _bundled();
+    final installed = await _isInstalled(cache, pack.files);
     if (recording.finished.isCompleted) return null;
-    if (files == null) throw StateError('GigaAM model files are missing');
+    if (!installed) throw StateError('Dictation model files are missing');
     final recorder = _recorder ??= AudioRecorder();
     if (!await recorder.hasPermission()) {
       if (recording.cancelled) return null;
@@ -118,8 +127,8 @@ class GigaAmDictation implements WordDictationInput {
     if (recording.finished.isCompleted) return null;
 
     final engine = _engine ??= GigaAmModel(
-      model: files.model,
-      tokens: files.tokens,
+      model: '${cache.path}/model.int8.onnx',
+      tokens: '${cache.path}/tokens.txt',
     );
     try {
       await engine.prepare();

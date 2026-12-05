@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "ocrCache": "ocr-paddle-v5-rdocs-v4",
+  "dictationCache": "gigaam-v4-d39e2a20",
+  "packs": {
+    "paddle": {
+      "name": "PP-OCRv5 Mobile",
+      "format": "paddle-db-ctc-v5",
+      "license": "Apache-2.0",
+      "source": "https://github.com/PaddlePaddle/PaddleOCR/tree/v3.3.2",
+      "files": [
+        {
+          "path": "assets/ocr/models/det.onnx",
+          "size": 4826518,
+          "sha256": "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d",
+          "url": "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx"
+        },
+        {
+          "path": "assets/ocr/models/rec.onnx",
+          "size": 7887627,
+          "sha256": "b3018ef2b09a0250b6e0c8e871c927098363e5fd4df890cc68e8358eb0aaf1bd",
+          "url": "https://huggingface.co/PaddlePaddle/eslav_PP-OCRv5_mobile_rec_onnx/resolve/9a32171fc5718746875e1a261818884517975013/inference.onnx"
+        },
+        {
+          "path": "assets/ocr/models/rec.txt",
+          "size": 1663,
+          "sha256": "3e95f1581557162870cacdba5af91a4c6be2890710d395b0c3c7578e7ee5e6eb"
+        }
+      ],
+      "notices": [
+        {
+          "path": "assets/ocr/models/PaddleOCR.txt",
+          "size": 11376,
+          "sha256": "3840c5c0c61c294264d2dd77b8777be6ddd90121ef4e0e64abcd22edea581d6e",
+          "url": "https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/v3.3.2/LICENSE"
+        }
+      ]
+    },
+    "russianDocs": {
+      "name": "RussianDocsOCR — Latin OCR (models-v4)",
+      "format": "rdocs-latin-ctc",
+      "license": "MIT",
+      "source": "https://github.com/protei300/RussianDocsOCR/tree/8dcd35a0406dd94d3ea2f1a54a60398ddec07025",
+      "files": [
+        {
+          "path": "assets/ocr/models/mrz.onnx",
+          "size": 21630958,
+          "sha256": "b496bff0c31535e91bab5c718f74e05ea4704ababea7208ce948dc272d4d865e",
+          "url": "https://github.com/protei300/RussianDocsOCR/releases/download/models-v4/OCR__latin_accurate__ONNX__model.onnx"
+        },
+        {
+          "path": "assets/ocr/models/mrz.json",
+          "size": 725,
+          "sha256": "383713c6cc317a50f2d8116237666d1e99a84303f3c0f64597a991b101c86c9a",
+          "url": "https://github.com/protei300/RussianDocsOCR/releases/download/models-v4/OCR__latin_accurate__ONNX__model.json"
+        }
+      ],
+      "notices": [
+        {
+          "path": "assets/ocr/models/RussianDocsOCR.txt",
+          "size": 1128,
+          "sha256": "c74056b49fd0093c819e4e6e3322fc86621cff04a86fe18443801d2ec56575a1",
+          "url": "https://raw.githubusercontent.com/protei300/RussianDocsOCR/8dcd35a0406dd94d3ea2f1a54a60398ddec07025/LICENSE"
+        },
+        {
+          "path": "assets/ocr/models/RussianDocsOCR-NOTICE.txt",
+          "size": 4071,
+          "sha256": "cbe11f2682cacafb267b927e4058edfd0ec74af0b4ceae1824506cd29e0ab3a3",
+          "url": "https://raw.githubusercontent.com/protei300/RussianDocsOCR/8dcd35a0406dd94d3ea2f1a54a60398ddec07025/NOTICE"
+        },
+        {
+          "path": "assets/ocr/models/RussianDocsOCR-APACHE-2.0.txt",
+          "size": 11357,
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "url": "https://raw.githubusercontent.com/protei300/RussianDocsOCR/ec6f473b569233ba68125c07cebac10d0c615d99/LICENSE"
+        }
+      ]
+    },
+    "dictation": {
+      "name": "GigaAM-v4 CTC E2E INT8",
+      "format": "sherpa-nemo-ctc-16k-64",
+      "license": "MIT",
+      "source": "https://github.com/salute-developers/GigaAM/tree/e9bbf2e773eedd217c6f0d3b89b9728c41332b7d",
+      "files": [
+        {
+          "path": "assets/dictation/gigaam/model.int8.onnx",
+          "size": 242080937,
+          "sha256": "0f61ec8ca69517cb68e24531c5000053b80ab84cf7071cc294571edfae493462",
+          "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/d39e2a200f596315acef7003d246b65a73e9a327/ctc-e2e/model.int8.onnx"
+        },
+        {
+          "path": "assets/dictation/gigaam/tokens.txt",
+          "size": 843,
+          "sha256": "c6a37fab667d53c37e66835c90083808daa116c3993c5e93ce518b5a3896de6e",
+          "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/d39e2a200f596315acef7003d246b65a73e9a327/ctc-e2e/tokens.txt"
+        }
+      ],
+      "notices": [
+        {
+          "path": "assets/legal/gigaam-model.txt",
+          "size": 1061,
+          "sha256": "d02ed0afc408cb4ed5eb34b233096ad8c3db8b6751cd9385276a6725dbf92925"
+        }
+      ]
+    }
+  }
+}

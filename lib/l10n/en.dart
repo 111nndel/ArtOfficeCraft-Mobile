@@ -881,13 +881,13 @@ const english = <String, String>{
   "Распознаём поля…": "Reading fields…",
   "Разрешите доступ к микрофону.": "Allow microphone access.",
   "Микрофон вернул неподдерживаемый формат звука.": "The microphone returned an unsupported audio format.",
-  "GigaAM‑v4 · русский и английский · офлайн": "GigaAM‑v4 · Russian and English · offline",
-  "Модель встроена. Для подготовки требуется 242 МБ свободного места.":
-      "The model is included. Preparing it requires 242 MB of free space.",
-  "Не удалось проверить модель GigaAM‑v4.": "Could not check the GigaAM‑v4 model.",
-  "Не удалось подготовить GigaAM‑v4. Проверьте свободное место.":
-      "Could not prepare GigaAM‑v4. Check your free space.",
-  "Не удалось удалить модель GigaAM‑v4.": "Could not remove the GigaAM‑v4 model.",
+  "{0} · офлайн": "{0} · offline",
+  "Для подготовки требуется {0} МБ свободного места.":
+      "Preparing the model requires {0} MB of free space.",
+  "Не удалось проверить модель диктовки.": "Could not check the dictation model.",
+  "Не удалось подготовить модель диктовки. Проверьте свободное место.":
+      "Could not prepare the dictation model. Check your free space.",
+  "Не удалось удалить модель диктовки.": "Could not remove the dictation model.",
   "Освободить место диктовки": "Free dictation storage",
   "Подготовить диктовку": "Prepare dictation",
   "Подготавливаем модель и микрофон…": "Preparing the model and microphone…",

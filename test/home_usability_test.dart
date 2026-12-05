@@ -32,7 +32,7 @@ void main() {
       'Файлы': Icons.folder_outlined,
       'Избранное': Icons.star_border,
       'Настройки': Icons.settings_outlined,
-      'Распознавание': Icons.add,
+      'Распознавание': Icons.document_scanner_outlined,
     };
     void checkIcons(double size) {
       double? center;

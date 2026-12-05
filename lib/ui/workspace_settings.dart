@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../l10n/app_strings.dart';
 import '../l10n/language_settings.dart';
 import '../native/native_build_info.dart';
+import '../platform/offline_models.dart';
 import '../updates/app_updates.dart';
 import 'document_color_settings.dart';
 import 'office_theme.dart';
@@ -17,18 +18,17 @@ import 'update_panel.dart';
 
 void registerNativeLicenses() {
   LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks(
-      ['llama.cpp', 'llamadart-native'],
-      await rootBundle.loadString('assets/legal/llama-native.txt'),
-    );
-    yield LicenseEntryWithLineBreaks(
-      ['GigaAM-v4'],
-      await rootBundle.loadString('assets/legal/gigaam-model.txt'),
-    );
-    for (final name in ['PaddleOCR', 'RussianDocsOCR']) {
-      yield LicenseEntryWithLineBreaks([
-        name,
-      ], await rootBundle.loadString('assets/ocr/models/$name.txt'));
+    yield LicenseEntryWithLineBreaks([
+      'llama.cpp',
+      'llamadart-native',
+    ], await rootBundle.loadString('assets/legal/llama-native.txt'));
+    final models = await loadOfflineModels();
+    for (final pack in models.packs) {
+      for (final notice in pack.notices) {
+        yield LicenseEntryWithLineBreaks([
+          pack.name,
+        ], await rootBundle.loadString(notice));
+      }
     }
     final entries = jsonDecode(
       await rootBundle.loadString('assets/legal/rust-licenses.json'),

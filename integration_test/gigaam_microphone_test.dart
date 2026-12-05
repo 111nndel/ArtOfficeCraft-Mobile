@@ -14,7 +14,7 @@ void main() {
     final input = GigaAmDictation(const AndroidApplicationStorage());
     addTearDown(input.close);
     await input.install((_) {});
-    expect(await input.installed(), isTrue);
+    expect((await input.status()).installed, isTrue);
 
     var started = false;
     final preview = Completer<void>();

@@ -37,7 +37,8 @@ class _Dictation implements WordDictationInput {
   void Function(String)? partial;
 
   @override
-  Future<bool> installed() async => true;
+  Future<({String modelName, int modelBytes, bool installed})> status() async =>
+      (modelName: 'Test speech model', modelBytes: 14, installed: true);
 
   @override
   Future<String?> listen({

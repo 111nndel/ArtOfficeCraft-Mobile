@@ -20,7 +20,8 @@ class _WordDictationDialogState extends State<WordDictationDialog>
   String? _partial, _error;
   bool _listening = false, _stopping = false, _readyToSpeak = false;
   bool _checking = true, _installed = false;
-  int? _downloadProgress;
+  String? _modelName;
+  int? _modelBytes, _preparationProgress;
 
   bool get _working => _checking || _listening;
 
@@ -40,9 +41,12 @@ class _WordDictationDialogState extends State<WordDictationDialog>
 
   Future<void> _checkModel() async {
     try {
-      _installed = await widget.input.installed();
+      final status = await widget.input.status();
+      _modelName = status.modelName;
+      _modelBytes = status.modelBytes;
+      _installed = status.installed;
     } catch (_) {
-      _error = 'Не удалось проверить модель GigaAM‑v4.';
+      _error = 'Не удалось проверить модель диктовки.';
     } finally {
       if (mounted) setState(() => _checking = false);
     }
@@ -53,14 +57,14 @@ class _WordDictationDialogState extends State<WordDictationDialog>
     setState(() {
       _checking = true;
       _error = null;
-      _downloadProgress = install ? 0 : null;
+      _preparationProgress = install ? 0 : null;
     });
     try {
       if (install) {
         await widget.input.install((progress) {
           final percent = progress == null ? null : (progress * 100).round();
-          if (mounted && _downloadProgress != percent) {
-            setState(() => _downloadProgress = percent);
+          if (mounted && _preparationProgress != percent) {
+            setState(() => _preparationProgress = percent);
           }
         });
         _installed = true;
@@ -70,8 +74,8 @@ class _WordDictationDialogState extends State<WordDictationDialog>
       }
     } catch (_) {
       _error = install
-          ? 'Не удалось подготовить GigaAM‑v4. Проверьте свободное место.'
-          : 'Не удалось удалить модель GigaAM‑v4.';
+          ? 'Не удалось подготовить модель диктовки. Проверьте свободное место.'
+          : 'Не удалось удалить модель диктовки.';
     } finally {
       if (mounted) setState(() => _checking = false);
     }
@@ -160,17 +164,17 @@ class _WordDictationDialogState extends State<WordDictationDialog>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const UiText('GigaAM‑v4 · русский и английский · офлайн'),
-          if (!_installed)
-            const UiText(
-              'Модель встроена. Для подготовки требуется 242 МБ свободного места.',
+          if (_modelName case final String name) UiText('$name · офлайн'),
+          if (!_installed && _modelBytes != null)
+            UiText(
+              'Для подготовки требуется ${(_modelBytes! / 1000000).ceil()} МБ свободного места.',
             ),
           if (_checking) ...[
             const SizedBox(height: 8),
             LinearProgressIndicator(
-              value: _downloadProgress == null
+              value: _preparationProgress == null
                   ? null
-                  : _downloadProgress! / 100,
+                  : _preparationProgress! / 100,
             ),
           ],
           if (_installed && !_working)

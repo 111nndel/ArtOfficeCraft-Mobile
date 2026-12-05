@@ -18,6 +18,16 @@ directly from their original public repositories.
 
 Exact revisions are recorded in upstream/engines.lock.json.
 
+The offline OCR and dictation artifacts are pinned in
+`assets/offline-models.json`, including their upstream origins and the digests
+of their license and notice files. The app includes these texts in its licenses.
+
+| Bundled artifact | Terms and provenance |
+| --- | --- |
+| PP-OCRv5 Mobile detection and East Slavic recognition | Apache-2.0, PaddlePaddle's published ONNX exports and the matching alphabet |
+| RussianDocsOCR Latin recognizer and configuration | MIT grant from the copyright holder's pinned source and NOTICE. The same bytes are listed in its model lock under `models-v4`, whose historical tag carries Apache-2.0. |
+| GigaAM-v4 CTC E2E INT8 and tokens | MIT, GigaAM authors' model and ai-babai's pinned ONNX export |
+
 Copies of each upstream NOTICE, LICENSE-MIT, and LICENSE-APACHE from pinned
 revisions are included in licenses/upstream/. Selected crates from all four
 engines are compiled into Android binaries. A binary release must include all required license

@@ -5,7 +5,7 @@ typedef CreateWordDictationInput = WordDictationInput Function(
 );
 
 abstract interface class WordDictationInput {
-  Future<bool> installed();
+  Future<({String modelName, int modelBytes, bool installed})> status();
   Future<void> install(void Function(double? progress) onProgress);
   Future<void> remove();
   Future<String?> listen({
