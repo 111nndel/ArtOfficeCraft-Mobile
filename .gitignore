@@ -13,7 +13,6 @@ android/.gradle/
 android/.kotlin/
 android/local.properties
 android/key.properties
-android/app/ocr_runtime/
 native/**/target/
 upstream/staged/
 upstream/reports/
@@ -50,4 +49,8 @@ integration_test/private_*.dart
 test/private_*.dart
 
 # Immutable OCR model inputs are staged and hash-checked before Flutter builds.
+assets/ocr/models/*
+!assets/ocr/models/rec.txt
+assets/dictation/gigaam/
+android/app/ocr_runtime/
 assets/ocr/tessdata/

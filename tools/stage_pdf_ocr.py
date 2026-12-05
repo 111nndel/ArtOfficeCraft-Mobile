@@ -1,4 +1,4 @@
-"""Stage immutable OCR inputs for Android builds; the app never fetches them."""
+"""Stage and check the immutable assets for on-device image OCR."""
 
 import hashlib
 import os
@@ -9,33 +9,25 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "android" / "app" / "ocr_runtime"
-LIBRARIES = ("libtesseract.so", "libleptonica.so", "libjpeg.so", "libpngx.so")
-ABIS = ("arm64-v8a", "x86_64")
-MODELS = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/65727574dfcd264acbb0c3e07860e4e9e9b22185"
-WRAPPER = "https://raw.githubusercontent.com/adaptech-cz/Tesseract4Android/15c534717b1cb58261b58d4e4c1200c7f81f668c"
-CPP = f"{WRAPPER}/tesseract4android/src/main/cpp"
-AAR = "https://jitpack.io/cz/adaptech/tesseract4android/tesseract4android/4.9.0/tesseract4android-4.9.0.aar"
+PADDLE = 'https://huggingface.co/PaddlePaddle'
+RDOCS = 'https://github.com/protei300/RussianDocsOCR/releases/download/models-v4'
 
-# Path, origin, exact size, SHA-256.
+# APK paths below are relative to the Flutter asset directory.
 FILES = (
-    ("tesseract4android-4.9.0.aar", AAR, 12848454,
-     "bce5d6413a1a5ae3d7240033fbbc851ba3217d0a08d9769400e17a077f42cb2a"),
-    ("assets/ocr/tessdata/eng.traineddata", f"{MODELS}/eng.traineddata", 4113088,
-     "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"),
-    ("assets/ocr/tessdata/rus.traineddata", f"{MODELS}/rus.traineddata", 3861738,
-     "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225"),
-    ("assets/ocr/licenses/Tesseract4Android.txt", f"{WRAPPER}/LICENSE", 11357,
-     "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"),
-    ("assets/ocr/licenses/Tesseract-and-models.txt", f"{MODELS}/LICENSE", 11358,
-     "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"),
-    ("assets/ocr/licenses/Leptonica.txt", f"{CPP}/leptonica/src/leptonica-license.txt", 1521,
-     "87829abb5bbb00b55a107365da89e9a33f86c4250169e5a1e5588505be7d5806"),
-    ("assets/ocr/licenses/libpng.txt", f"{CPP}/libpng/src/LICENSE", 5345,
-     "16d9daaafbf63a31a5bdc91d4600972548fef5aaa1244202393288dbd079c49a"),
-    ("assets/ocr/licenses/IJG-libjpeg.txt", f"{CPP}/libjpeg/src/README", 18719,
-     "7c25493a9f64fed34d01445467341bda77bc1cdbeccbe33558659ef173fb9ff2"),
+    ('det.onnx', f'{PADDLE}/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx', 4826518,
+     'a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d'),
+    ('rec.onnx', f'{PADDLE}/eslav_PP-OCRv5_mobile_rec_onnx/resolve/9a32171fc5718746875e1a261818884517975013/inference.onnx', 7887627,
+     'b3018ef2b09a0250b6e0c8e871c927098363e5fd4df890cc68e8358eb0aaf1bd'),
+    ('mrz.onnx', f'{RDOCS}/OCR__latin_accurate__ONNX__model.onnx', 21630958,
+     'b496bff0c31535e91bab5c718f74e05ea4704ababea7208ce948dc272d4d865e'),
+    ('mrz.json', f'{RDOCS}/OCR__latin_accurate__ONNX__model.json', 725,
+     '383713c6cc317a50f2d8116237666d1e99a84303f3c0f64597a991b101c86c9a'),
+    ('PaddleOCR.txt', 'https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/v3.3.2/LICENSE', 11376,
+     '3840c5c0c61c294264d2dd77b8777be6ddd90121ef4e0e64abcd22edea581d6e'),
+    ('RussianDocsOCR.txt', 'https://raw.githubusercontent.com/protei300/RussianDocsOCR/8dcd35a0406dd94d3ea2f1a54a60398ddec07025/LICENSE', 1128,
+     'c74056b49fd0093c819e4e6e3322fc86621cff04a86fe18443801d2ec56575a1'),
 )
+ALPHABET_DIGEST = '3e95f1581557162870cacdba5af91a4c6be2890710d395b0c3c7578e7ee5e6eb'
 
 
 def checked(data, size, digest):
@@ -54,66 +46,41 @@ def fetch(name, url, size, digest):
                 raise
         if attempt < 2:
             time.sleep(2 ** attempt)
-    raise ValueError(f"OCR input failed hash or size verification: {name}")
-
-
-def destination(name):
-    return ROOT / name if name.startswith('assets/ocr/tessdata/') else OUTPUT / name
+    raise ValueError(f'OCR input failed hash or size verification: {name}')
 
 
 def stage():
+    directory = ROOT / 'assets/ocr/models'
+    directory.mkdir(parents=True, exist_ok=True)
     for name, url, size, digest in FILES:
-        path = destination(name)
+        path = directory / name
         if path.is_file() and path.stat().st_size == size:
             if checked(path.read_bytes(), size, digest):
                 continue
         data = fetch(name, url, size, digest)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as out:
             pending = Path(out.name)
             out.write(data)
         try:
             os.replace(pending, path)
         finally:
             pending.unlink(missing_ok=True)
-    # Remove only obsolete generated model copies from pre-Flutter-asset builds.
-    for name, _, _, _ in FILES:
-        if name.startswith('assets/ocr/tessdata/'):
-            (OUTPUT / name).unlink(missing_ok=True)
-    # Keep this owned generated folder free of stale/extra libraries.
-    native = OUTPUT / 'jni'
-    allowed = {native / abi / library for abi in ABIS for library in LIBRARIES}
-    for path in native.rglob('*'):
-        if path.is_file() and path not in allowed:
-            path.unlink()
-    # Reuse only the hash-checked native binaries, without the Java/JNI wrapper classes.
-    with zipfile.ZipFile(OUTPUT / "tesseract4android-4.9.0.aar") as archive:
-        for abi in ABIS:
-            folder = OUTPUT / "jni" / abi
-            folder.mkdir(parents=True, exist_ok=True)
-            for library in LIBRARIES:
-                data = archive.read(f"jni/{abi}/{library}")
-                target = folder / library
-                if not target.is_file() or target.read_bytes() != data:
-                    target.write_bytes(data)
-    print("Pinned native OCR libraries and Flutter model assets verified")
+    if hashlib.sha256((ROOT / 'assets/ocr/models/rec.txt').read_bytes()).hexdigest() != ALPHABET_DIGEST:
+        raise ValueError('Unexpected PaddleOCR alphabet')
+    print('Pinned offline OCR inputs verified')
 
 
 def verify_apk(apk):
+    prefix = 'assets/flutter_assets/assets/ocr/'
     with zipfile.ZipFile(apk) as archive:
         for name, _, size, digest in FILES:
-            if name.startswith("assets/"):
-                packaged = 'assets/flutter_assets/' + name if name.startswith('assets/ocr/tessdata/') else name
-                if name.startswith('assets/ocr/tessdata/') and name in archive.namelist():
-                    raise ValueError('Duplicate legacy OCR model in APK')
-                if not checked(archive.read(packaged), size, digest):
-                    raise ValueError(f"Unexpected OCR asset in APK: {name}")
-        for library in LIBRARIES:
-            if f"lib/arm64-v8a/{library}" not in archive.namelist():
-                raise ValueError(f"APK is missing ARM64 OCR library: {library}")
-        if b'TessBaseAPI' in archive.read('classes.dex'):
-            raise ValueError('APK still includes the legacy Java OCR wrapper')
+            if not checked(archive.read(prefix + 'models/' + name), size, digest):
+                raise ValueError(f'Unexpected OCR asset in APK: {name}')
+        if hashlib.sha256(archive.read(prefix + 'models/rec.txt')).hexdigest() != ALPHABET_DIGEST:
+            raise ValueError('Unexpected OCR alphabet in APK')
+        if any('tesseract' in name.lower() or name.endswith('.traineddata') for name in archive.namelist()):
+            raise ValueError('APK contains legacy OCR files')
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     stage()

@@ -1,67 +1,51 @@
 import hashlib
-import io
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
-import zipfile
+from zipfile import ZipFile
 
 import stage_pdf_ocr as ocr
 
 
-class OcrStagingTests(unittest.TestCase):
-    def test_verified_inputs_replace_stale_native_files_and_remove_legacy_models(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            output = root / 'runtime'
-            aar = io.BytesIO()
-            with zipfile.ZipFile(aar, 'w') as z:
-                for abi in ocr.ABIS:
-                    for library in ocr.LIBRARIES:
-                        z.writestr(f'jni/{abi}/{library}', f'{abi}/{library}'.encode())
-                z.writestr('../outside.txt', b'must never extract')
-                z.writestr('classes.jar', b'must never package')
-            data = {'tesseract4android-4.9.0.aar': aar.getvalue(),
-                    'assets/ocr/tessdata/eng.traineddata': b'English model',
-                    'assets/ocr/tessdata/rus.traineddata': b'Russian model'}
-            pins = tuple((name, 'unused', len(content), hashlib.sha256(content).hexdigest())
-                         for name, content in data.items())
-            with patch.object(ocr, 'ROOT', root), patch.object(ocr, 'OUTPUT', output), \
-                    patch.object(ocr, 'FILES', pins), patch.object(ocr, 'fetch', side_effect=AssertionError('network forbidden')):
-                for name, content in data.items():
-                    target = ocr.destination(name)
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(content)
-                legacy = output / 'assets/ocr/tessdata/eng.traineddata'
-                legacy.parent.mkdir(parents=True)
-                legacy.write_bytes(b'obsolete duplicate')
-                extra = output / 'jni/arm64-v8a/libunexpected.so'
-                extra.parent.mkdir(parents=True)
-                extra.write_bytes(b'not approved')
-                ocr.stage()
-                self.assertFalse(legacy.exists())
-                self.assertFalse(extra.exists())
-                self.assertFalse((output / 'outside.txt').exists())
-                self.assertFalse((output / 'classes.jar').exists())
-                target = output / 'jni/arm64-v8a/libtesseract.so'
-                target.write_bytes(b'damaged')
-                ocr.stage()
-                self.assertEqual(target.read_bytes(), b'arm64-v8a/libtesseract.so')
-                self.assertEqual((root / 'assets/ocr/tessdata/eng.traineddata').read_bytes(), b'English model')
+class OcrStagingTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.data = b'test model'
+        self.alphabet = b'a\nb\n'
+        alphabet = self.root / 'assets/ocr/models/rec.txt'
+        alphabet.parent.mkdir(parents=True)
+        alphabet.write_bytes(self.alphabet)
+        manifest = [('det.onnx', 'https://example.test/ocr', len(self.data),
+                     hashlib.sha256(self.data).hexdigest())]
+        configuration = patch.multiple(
+            ocr, ROOT=self.root, FILES=manifest,
+            ALPHABET_DIGEST=hashlib.sha256(self.alphabet).hexdigest(),
+        )
+        configuration.start()
+        self.addCleanup(configuration.stop)
 
-    def test_apk_rejects_a_legacy_duplicate_even_if_flutter_model_is_valid(self):
-        content = b'pinned model'
-        name = 'assets/ocr/tessdata/eng.traineddata'
-        pin = (name, 'unused', len(content), hashlib.sha256(content).hexdigest())
-        with tempfile.TemporaryDirectory() as tmp:
-            apk = Path(tmp) / 'app.apk'
-            with zipfile.ZipFile(apk, 'w') as z:
-                z.writestr('assets/flutter_assets/' + name, content)
-                z.writestr(name, content)
-            with patch.object(ocr, 'FILES', (pin,)):
-                with self.assertRaisesRegex(ValueError, 'Duplicate legacy'):
-                    ocr.verify_apk(apk)
+    def test_reuses_verified_file_and_repairs_corrupt_copy(self):
+        with patch.object(ocr, 'fetch', return_value=self.data) as fetch:
+            ocr.stage()
+            ocr.stage()
+            self.assertEqual(fetch.call_count, 1)
+            model = self.root / 'assets/ocr/models/det.onnx'
+            model.write_bytes(b'x' * len(self.data))
+            ocr.stage()
+            self.assertEqual(fetch.call_count, 2)
+            self.assertEqual(model.read_bytes(), self.data)
 
-
-if __name__ == '__main__':
-    unittest.main()
+    def test_verifies_apk_models_and_rejects_legacy_assets(self):
+        apk = self.root / 'app.apk'
+        prefix = 'assets/flutter_assets/assets/ocr/'
+        with ZipFile(apk, 'w') as archive:
+            archive.writestr(prefix + 'models/det.onnx', self.data)
+            archive.writestr(prefix + 'models/rec.txt', self.alphabet)
+        ocr.verify_apk(apk)
+        with ZipFile(apk, 'a') as archive:
+            archive.writestr('lib/arm64-v8a/libtesseract.so', b'')
+        with self.assertRaisesRegex(ValueError, 'legacy'):
+            ocr.verify_apk(apk)

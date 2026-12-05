@@ -10,7 +10,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from verify_android_apk import verify, verify_release_manifest, verify_update_permissions
+from stage_gigaam import verify_apk as verify_dictation
 from stage_pdf_ocr import verify_apk as verify_pdf_ocr
+
+
+def file_sha256(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def release_tag(ref, version):
@@ -35,7 +41,9 @@ def main():
     }
     if not required.issubset(libraries):
         raise ValueError('Missing GigaAM runtime libraries: ' + ', '.join(sorted(required - libraries)))
+    verify_dictation(apk)
     report['gigaAmRuntimeVerified'] = True
+    report['gigaAmAssetsVerified'] = True
     verify_pdf_ocr(apk)
     report['pdfOcrAssetsVerified'] = True
     sdk = Path(os.environ['ANDROID_HOME']) / 'build-tools' / '36.0.0'
@@ -59,9 +67,9 @@ def main():
     pins = json.loads(Path('upstream/engines.lock.json').read_text())
     metadata = dict(sourceCommit=os.environ['GITHUB_SHA'], version=name,
                     versionCode=2000 + int(base), workflowRun=os.environ['GITHUB_RUN_ID'],
-                    sha256BeforeSigning=hashlib.sha256(apk.read_bytes()).hexdigest(),
+                    sha256BeforeSigning=file_sha256(apk),
                     engines=pins['engines'], checks=report, updatePermissionsVerified=True,
-                    documentProcessing='local by default; optional user-configured RussianDocsOCR',
+                    documentProcessing='on-device image OCR and dictation; bundled models',
                     flutter='3.47.9', dart='3.13.7', rust='1.99.1', ndk='28.2.13676358')
     (dest / 'build-info.json').write_text(json.dumps(metadata, indent=2) + '\n')
     (dest / 'verification.json').write_text(json.dumps(report, indent=2) + '\n')

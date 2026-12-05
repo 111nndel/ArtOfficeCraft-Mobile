@@ -8,6 +8,8 @@ try{
 if($LASTEXITCODE -ne 0){throw 'Rust license collection failed'}
 & python tools/stage_pdf_ocr.py
 if($LASTEXITCODE -ne 0){throw 'OCR staging failed'}
+& python tools/stage_gigaam.py
+if ($LASTEXITCODE -ne 0) { throw 'Offline dictation model staging failed' }
 & flutter pub get
 if($LASTEXITCODE -ne 0){throw 'pub get failed'}
 & flutter analyze

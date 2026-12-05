@@ -3,21 +3,10 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-val ocrRuntime = layout.projectDirectory.dir("ocr_runtime")
-val stagePdfOcr by tasks.registering(Exec::class) {
-    workingDir(rootProject.projectDir.parentFile)
-    commandLine("python", "tools/stage_pdf_ocr.py")
-}
-
 android {
     namespace = "ai.artofficecraft.artofficecraft_mobile"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
-    sourceSets.named("main") {
-        assets.srcDir(ocrRuntime.dir("assets"))
-        jniLibs.srcDir(ocrRuntime.dir("jni"))
-    }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -38,11 +27,6 @@ android {
         }
     }
 }
-
-tasks.named("preBuild") {
-    dependsOn(stagePdfOcr)
-}
-
 
 kotlin {
     compilerOptions {

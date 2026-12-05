@@ -69,7 +69,7 @@ try {
     $manifest = Join-Path $folder 'build-info.json'
     @{
         sourceCommit=$Commit; tag=$Tag; apk=$compatibility; sha256=$hash;
-        signing='existing development certificate'; updatePermissionsVerified=$true; documentProcessing='local by default; optional user-configured RussianDocsOCR';
+        signing='existing development certificate'; updatePermissionsVerified=$true; documentProcessing='on-device image OCR and dictation; bundled models';
         signingCertificateSha256='4e16cc21d19cdcde840361cd34fbdcfbf901b48c6f8ff66ef473e7ddf4a05005';
         version=$version;
         versionCode=[int]([regex]::Match(($badging -join "`n"), "versionCode='([0-9]+)'").Groups[1].Value);

@@ -16,8 +16,8 @@ void _imageOcrWorker((SendPort, Map<String, Object?>) args) {
   });
 }
 
-/// Recognition owns a short-lived worker and releases native OCR/model memory
-/// when the request ends. Rendering remains on the independent PDF worker.
+/// Each request owns an isolate. Rust keeps the pinned model sessions warm
+/// across pages. Rendering remains on the independent PDF worker.
 final class NativePdfImageOcr {
   NativePdfImageOcr({
     required this.library,

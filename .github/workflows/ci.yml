@@ -63,14 +63,12 @@ jobs:
           build/host-smoke/word-index build/native-candidate/word-index-benchmark.json
           dart compile exe tools/benchmark_grid_merges.dart -o build/host-smoke/grid-merges
           build/host-smoke/grid-merges build/native-candidate/grid-merge-benchmark.json
-          sudo apt-get update -qq
-          sudo apt-get install -y libtesseract5
-          ocr_library="$(ldconfig -p | awk '/libtesseract.so.5 / && !found {print $NF; found=1}')"
-          test -n "$ocr_library"
+          runtime_dir="${PUB_CACHE:-$HOME/.pub-cache}/hosted/pub.dev/sherpa_onnx_linux-2.0.3/linux/x64"
+          test -f "$runtime_dir/libonnxruntime.so"
           dart compile exe tools/smoke_image_ocr.dart -o build/host-smoke/image-ocr
           cd /tmp
           "$GITHUB_WORKSPACE/build/host-smoke/native-workers"
-          "$GITHUB_WORKSPACE/build/host-smoke/image-ocr" "$ocr_library" "$GITHUB_WORKSPACE/assets/ocr/tessdata"
+          "$GITHUB_WORKSPACE/build/host-smoke/image-ocr" "$runtime_dir/libonnxruntime.so" "$GITHUB_WORKSPACE/assets/ocr/models"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: native-arm64

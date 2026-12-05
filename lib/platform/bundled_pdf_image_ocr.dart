@@ -8,21 +8,25 @@ import 'application_storage.dart';
 Future<void> _modelWrites = Future.value();
 
 /// Models ship in Flutter assets. Only this app-owned directory is writable;
-/// recognition receives a tessdata path, never Android Context or Bitmap.
+/// recognition receives a path to local ONNX models.
 Future<String> preparePdfOcrModels(
   ApplicationStorage storage, {
   AssetBundle? assets,
 }) {
   final result = _modelWrites.then((_) async {
     final root = await storage.workspaceDirectory();
-    final directory = await Directory('${root.path}/ocr-65727574/tessdata')
+    final directory = await Directory('${root.path}/ocr-paddle-v5-rdocs-v4')
         .create(recursive: true);
-    for (final (name, size) in [('eng', 4113088), ('rus', 3861738)]) {
-      final target = File('${directory.path}/$name.traineddata');
+    for (final (name, size) in [
+      ('det.onnx', 4826518),
+      ('rec.onnx', 7887627),
+      ('rec.txt', 1663),
+      ('mrz.onnx', 21630958),
+      ('mrz.json', 725),
+    ]) {
+      final target = File('${directory.path}/$name');
       if (await target.exists() && await target.length() == size) continue;
-      final data = await (assets ?? rootBundle).load(
-        'assets/ocr/tessdata/$name.traineddata',
-      );
+      final data = await (assets ?? rootBundle).load('assets/ocr/models/$name');
       if (data.lengthInBytes != size) {
         throw const FormatException('Invalid bundled OCR model');
       }
@@ -48,6 +52,6 @@ Future<String> preparePdfOcrModels(
 
 NativePdfImageOcr bundledPdfImageOcr(ApplicationStorage storage) =>
     NativePdfImageOcr(
-      library: 'libtesseract.so',
+      library: 'libonnxruntime.so',
       models: () => preparePdfOcrModels(storage),
     );

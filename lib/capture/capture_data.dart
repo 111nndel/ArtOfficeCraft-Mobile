@@ -3,15 +3,9 @@ import 'dart:typed_data';
 import '../native/document_backend.dart';
 
 class CaptureField {
-  const CaptureField(
-    this.label,
-    this.value, {
-    this.confidence,
-    this.needsReview = false,
-  });
+  const CaptureField(this.label, this.value, {this.needsReview = false});
 
   final String label, value;
-  final double? confidence;
   final bool needsReview;
 }
 

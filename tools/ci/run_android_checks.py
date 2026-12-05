@@ -78,7 +78,7 @@ def screenshot_names(directory):
 
 
 @contextmanager
-def dictation_runtime():
+def emulator_onnx_runtime():
     config = json.loads((ROOT / '.dart_tool/package_config.json').read_text())
     package = next(p for p in config['packages'] if p['name'] == 'sherpa_onnx_android_x86_64')
     source = Path(unquote(urlparse(package['rootUri']).path)) / 'android/src/main/jniLibs/x86_64'
@@ -100,15 +100,21 @@ def dictation_runtime():
 def dictation_check(device, adb, output):
     target = 'integration_test/gigaam_microphone_test.dart'
     apk = ROOT / 'build/app/outputs/flutter-apk/app-debug.apk'
-    with dictation_runtime():
-        run(['flutter', 'build', 'apk', '--debug', '--no-pub',
-             '--target-platform=android-x64', f'--target={target}'],
-            output / 'gigaam-build.log')
-        run([*adb, 'install', '-g', '-r', apk], output / 'gigaam-install.log')
+    run(['flutter', 'build', 'apk', '--debug', '--no-pub',
+         '--target-platform=android-x64', f'--target={target}'],
+        output / 'gigaam-build.log')
+    run([*adb, 'install', '-g', '-r', apk], output / 'gigaam-install.log')
+    # ADB forwarding is available with both device network radios disabled.
+    for radio in ('wifi', 'data'):
+        capture([*adb, 'shell', 'svc', radio, 'disable'])
+    try:
         run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds',
              '--driver=test_driver/ci_integration.dart', f'--target={target}',
              f'--use-application-binary={apk}', '-d', device],
             output / 'gigaam-microphone.log')
+    finally:
+        for radio in ('wifi', 'data'):
+            capture([*adb, 'shell', 'svc', radio, 'enable'])
 
 
 
@@ -202,7 +208,7 @@ def checks(device, output):
                                  stdout=log_stream,
                                  stderr=subprocess.STDOUT)
         manifest = ROOT / 'android/app/src/debug/AndroidManifest.xml'
-        with test_manifest(manifest):
+        with test_manifest(manifest), emulator_onnx_runtime():
             for suite in SUITES:
                 start = time.monotonic()
                 directory = output / 'screenshots' / suite
@@ -218,6 +224,7 @@ def checks(device, output):
                                         'screenshots': screenshot_names(directory)})
             dictation_check(device, adb, output)
             report['gigaamMicrophone'] = True
+            report['offlineModelPreparation'] = True
         # Rebuild from the real application after manifest restoration. This
         # ordinary APK is used only for QA, not for signed release publication.
         # Flutter drive may retain test app data, unlike flutter test. Start the

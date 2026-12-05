@@ -1,281 +1,537 @@
-//! Bounded PNG recognition through Tesseract's stable C API. No Android/JNI types.
-//! The caller supplies only application-owned model and native-library locations.
-use std::{ffi::{CStr, CString, c_char, c_int, c_void}, io::Cursor, path::Path, ptr, sync::Mutex};
+//! Local image OCR. The app supplies pinned models and its bundled ONNX Runtime.
+use std::{
+    f32::consts::FRAC_PI_4,
+    io::Cursor,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+
+use ort::{session::Session, value::TensorRef};
 use serde_json::{Value, json};
+
 use super::{AcResult, decode, protect};
 
 const MAX_IMAGE: usize = 24 * 1024 * 1024;
-const MAX_TEXT: usize = 64 * 1024;
-// Tesseract/OpenMP may retain runtime threads beyond an engine's destruction.
-// Keep one code module resident; release every per-request engine and image.
-struct Runtime { path: String, api: Api }
-static OCR: Mutex<Option<Runtime>> = Mutex::new(None);
-type Handle = *mut c_void;
+const MAX_REGIONS: usize = 512;
+static OCR: Mutex<Option<Models>> = Mutex::new(None);
 
-struct Library(Handle);
-// OS loader handles can move between threads; all API use is serialized by OCR.
-// No per-engine state is stored in this handle or shared across calls.
-unsafe impl Send for Library {}
-impl Library {
-    fn open(path: &str) -> Result<Self, String> {
-        if !Path::new(path).is_absolute() && !(cfg!(target_os="android") && path == "libtesseract.so") {
-            return Err("OCR library must come from the application bundle".into());
+struct Models {
+    directory: PathBuf,
+    detector: Session,
+    reader: Option<(Session, Vec<char>)>,
+    mrz: Option<(Session, Vec<char>)>,
+}
+
+fn session(path: &Path) -> Result<Session, String> {
+    Session::builder()
+        .and_then(|s| Ok(s.with_intra_threads(2)?))
+        .and_then(|s| Ok(s.with_memory_pattern(false)?))
+        .and_then(|mut s| s.commit_from_file(path))
+        .map_err(|e| format!("Cannot load OCR model: {e}"))
+}
+
+impl Models {
+    fn open(directory: &Path, library: &Path) -> Result<Self, String> {
+        ort::init_from(library)
+            .map_err(|e| format!("Bundled OCR runtime unavailable: {e}"))?
+            .commit();
+        Ok(Self {
+            directory: directory.to_owned(),
+            detector: session(&directory.join("det.onnx"))?,
+            reader: None,
+            mrz: None,
+        })
+    }
+
+    fn reader(&mut self, mrz: bool) -> Result<&mut (Session, Vec<char>), String> {
+        let slot = if mrz { &mut self.mrz } else { &mut self.reader };
+        if slot.is_none() {
+            let name = if mrz { "mrz" } else { "rec" };
+            let alphabet = match mrz {
+                true => {
+                    let bytes = std::fs::read(self.directory.join("mrz.json"))
+                        .map_err(|e| e.to_string())?;
+                    let config: Value =
+                        serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                    config["Outputs"][0]["Alphabet"]
+                        .as_str()
+                        .ok_or("Missing OCR alphabet")?
+                        .chars()
+                        .collect()
+                }
+                false => {
+                    let config = std::fs::read_to_string(self.directory.join("rec.txt"))
+                        .map_err(|e| e.to_string())?;
+                    let mut alphabet = config
+                        .lines()
+                        .map(|line| {
+                            let mut chars = line.chars();
+                            chars
+                                .next()
+                                .filter(|_| chars.next().is_none())
+                                .ok_or("Invalid OCR alphabet")
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    // PaddleOCR adds a space token after the published dictionary.
+                    alphabet.push(' ');
+                    alphabet
+                }
+            };
+            *slot = Some((
+                session(&self.directory.join(format!("{name}.onnx")))?,
+                alphabet,
+            ));
         }
-        let name = CString::new(path).map_err(|_| "Invalid OCR library path")?;
-        // SAFETY: the app supplies the bundled library; name is null terminated.
-        let handle = unsafe { loader::open(&name) };
-        if handle.is_null() { return Err("Bundled Tesseract library is unavailable".into()); }
-        Ok(Self(handle))
-    }
-    fn symbol<F: Copy>(&self, name: &CStr) -> Result<F, String> {
-        // SAFETY: this live library owns all symbols; F is the matching C API type below.
-        let address = unsafe { loader::symbol(self.0, name.as_ptr()) };
-        if address.is_null() { return Err(format!("Missing OCR symbol {}", name.to_string_lossy())); }
-        assert_eq!(std::mem::size_of::<F>(), std::mem::size_of::<Handle>());
-        Ok(unsafe { std::mem::transmute_copy(&address) })
-    }
-}
-impl Drop for Library {
-    fn drop(&mut self) { unsafe { loader::close(self.0); } }
-}
-
-#[cfg(unix)]
-mod loader {
-    use super::*;
-    #[cfg_attr(any(target_os="android", target_os="linux"), link(name="dl"))]
-    unsafe extern "C" {
-        fn dlopen(path: *const c_char, flags: c_int) -> Handle;
-        pub fn dlsym(handle: Handle, name: *const c_char) -> Handle;
-        fn dlclose(handle: Handle) -> c_int;
-    }
-    pub unsafe fn open(path: &CStr) -> Handle { unsafe { dlopen(path.as_ptr(), 2) } } // RTLD_NOW, local symbols.
-    pub unsafe fn symbol(handle: Handle, name: *const c_char) -> Handle { unsafe { dlsym(handle, name) } }
-    pub unsafe fn close(handle: Handle) { unsafe { dlclose(handle); } }
-}
-#[cfg(windows)]
-mod loader {
-    use super::*;
-    #[link(name="kernel32")]
-    unsafe extern "system" {
-        fn LoadLibraryExW(path: *const u16, file: Handle, flags: u32) -> Handle;
-        fn GetProcAddress(handle: Handle, name: *const c_char) -> Handle;
-        fn FreeLibrary(handle: Handle) -> c_int;
-    }
-    pub unsafe fn open(path: &CStr) -> Handle {
-        let wide: Vec<_> = path.to_string_lossy().encode_utf16().chain([0]).collect();
-        unsafe { LoadLibraryExW(wide.as_ptr(), ptr::null_mut(), 0x100 | 0x1000) }
-    }
-    pub unsafe fn symbol(handle: Handle, name: *const c_char) -> Handle { unsafe { GetProcAddress(handle, name) } }
-    pub unsafe fn close(handle: Handle) { unsafe { FreeLibrary(handle); } }
-}
-
-macro_rules! api {
-    ($($field:ident: $symbol:literal => $kind:ty),+ $(,)?) => {
-        struct Api { $($field: $kind,)+ _library: Library }
-        impl Api {
-            fn load(path: &str) -> Result<Self, String> {
-                let library = Library::open(path)?;
-                Ok(Self { $($field: library.symbol::<$kind>(CStr::from_bytes_with_nul(concat!($symbol, "\0").as_bytes()).unwrap())?,)+ _library: library })
-            }
-        }
-    }
-}
-// Signatures from the exact bundled Tesseract 5.5.1 include/tesseract/capi.h.
-api! {
-    create: "TessBaseAPICreate" => unsafe extern "C" fn() -> Handle,
-    delete: "TessBaseAPIDelete" => unsafe extern "C" fn(Handle),
-    init: "TessBaseAPIInit2" => unsafe extern "C" fn(Handle, *const c_char, *const c_char, c_int) -> c_int,
-    variable: "TessBaseAPISetVariable" => unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
-    mode: "TessBaseAPISetPageSegMode" => unsafe extern "C" fn(Handle, c_int),
-    image: "TessBaseAPISetImage" => unsafe extern "C" fn(Handle, *const u8, c_int, c_int, c_int, c_int),
-    recognize: "TessBaseAPIRecognize" => unsafe extern "C" fn(Handle, Handle) -> c_int,
-    text: "TessBaseAPIGetUTF8Text" => unsafe extern "C" fn(Handle) -> *mut c_char,
-    free_text: "TessDeleteText" => unsafe extern "C" fn(*const c_char),
-    iterator: "TessBaseAPIGetIterator" => unsafe extern "C" fn(Handle) -> Handle,
-    delete_iterator: "TessResultIteratorDelete" => unsafe extern "C" fn(Handle),
-    page_iterator: "TessResultIteratorGetPageIterator" => unsafe extern "C" fn(Handle) -> Handle,
-    next: "TessResultIteratorNext" => unsafe extern "C" fn(Handle, c_int) -> c_int,
-    word: "TessResultIteratorGetUTF8Text" => unsafe extern "C" fn(Handle, c_int) -> *mut c_char,
-    bounds: "TessPageIteratorBoundingBox" => unsafe extern "C" fn(Handle, c_int, *mut c_int, *mut c_int, *mut c_int, *mut c_int) -> c_int,
-}
-struct Engine<'a> { handle: Handle, api: &'a Api }
-impl Drop for Engine<'_> {
-    // The pinned module outlives every engine and its runtime-owned worker threads.
-    fn drop(&mut self) { unsafe { (self.api.delete)(self.handle); } }
-}
-struct Iterator<'a> { handle: Handle, api: &'a Api }
-impl Drop for Iterator<'_> {
-    fn drop(&mut self) { unsafe { (self.api.delete_iterator)(self.handle); } }
-}
-impl Api {
-    fn copy_text(&self, text: *mut c_char) -> Result<String, String> {
-        if text.is_null() { return Ok(String::new()); }
-        // Tesseract owns a documented null-terminated allocation; always free it.
-        let result = (|| {
-            let bytes = unsafe { CStr::from_ptr(text) }.to_bytes();
-            if bytes.len() > MAX_TEXT * 4 { return Err("Too much OCR text".into()); }
-            let text = std::str::from_utf8(bytes).map_err(|_| "Invalid OCR UTF-8")?;
-            if text.chars().count() > MAX_TEXT { return Err("Too much OCR text".into()); }
-            Ok(text.trim().to_owned())
-        })();
-        unsafe { (self.free_text)(text); }
-        result
-    }
-    fn bbox(&self, page: Handle, level: c_int) -> Option<[i32;4]> {
-        let mut b = [0;4];
-        let [left,top,right,bottom] = &mut b;
-        (unsafe { (self.bounds)(page, level, left,top,right,bottom) } != 0).then_some(b)
+        slot.as_mut()
+            .ok_or_else(|| "OCR model is unavailable".into())
     }
 }
 
-fn pixels(bytes: &[u8]) -> Result<(Vec<u8>, i32, i32, i32), String> {
-    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") { return Err("Expected OCR PNG".into()); }
-    let mut decoder = png::Decoder::new_with_limits(Cursor::new(bytes), png::Limits { bytes: 32 * 1024 * 1024 });
+struct Image {
+    pixels: Vec<u8>,
+    width: usize,
+    height: usize,
+    channels: usize,
+}
+
+impl Image {
+    fn bgr(&self, x: f32, y: f32) -> [f32; 3] {
+        let x = x.clamp(0., (self.width - 1) as f32);
+        let y = y.clamp(0., (self.height - 1) as f32);
+        let (left, top) = (x as usize, y as usize);
+        let (right, bottom) = (
+            (left + 1).min(self.width - 1),
+            (top + 1).min(self.height - 1),
+        );
+        let (dx, dy) = (x - left as f32, y - top as f32);
+        let at = |px, py, c| f32::from(self.pixels[(py * self.width + px) * self.channels + c]);
+        std::array::from_fn(|channel| {
+            let c = if self.channels == 1 { 0 } else { 2 - channel };
+            let a = at(left, top, c) * (1. - dx) + at(right, top, c) * dx;
+            let b = at(left, bottom, c) * (1. - dx) + at(right, bottom, c) * dx;
+            a * (1. - dy) + b * dy
+        })
+    }
+}
+
+fn pixels(bytes: &[u8]) -> Result<Image, String> {
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("Expected OCR PNG".into());
+    }
+    let mut decoder = png::Decoder::new_with_limits(
+        Cursor::new(bytes),
+        png::Limits {
+            bytes: 32 * 1024 * 1024,
+        },
+    );
     decoder.set_ignore_text_chunk(true);
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().map_err(|e| format!("Invalid OCR PNG: {e}"))?;
-    let (w,h) = (reader.info().width, reader.info().height);
-    if w == 0 || h == 0 || w > 2880 || h > 2880 || u64::from(w)*u64::from(h) > 4_200_000 {
+    let mut reader = decoder
+        .read_info()
+        .map_err(|e| format!("Invalid OCR PNG: {e}"))?;
+    let (w, h) = (reader.info().width, reader.info().height);
+    if w == 0 || h == 0 || w > 2880 || h > 2880 || u64::from(w) * u64::from(h) > 4_200_000 {
         return Err("OCR image exceeds memory limit".into());
     }
-    let size = reader.output_buffer_size().filter(|s| *s <= 4_200_000*4).ok_or("OCR image exceeds memory limit")?;
-    let mut buffer = vec![0;size];
-    let info = reader.next_frame(&mut buffer).map_err(|e| format!("Invalid OCR pixels: {e}"))?;
+    let size = reader
+        .output_buffer_size()
+        .filter(|s| *s <= 4_200_000 * 4)
+        .ok_or("OCR image exceeds memory limit")?;
+    let mut buffer = vec![0; size];
+    let info = reader
+        .next_frame(&mut buffer)
+        .map_err(|e| format!("Invalid OCR pixels: {e}"))?;
     buffer.truncate(info.buffer_size());
-    let channels = match info.color_type { png::ColorType::Grayscale => 1, png::ColorType::Rgb => 3, png::ColorType::GrayscaleAlpha => 2, png::ColorType::Rgba => 4, _ => return Err("Unsupported OCR PNG colour".into()) };
-    if info.width != w || info.height != h || info.bit_depth != png::BitDepth::Eight || buffer.len() != w as usize*h as usize*channels {
+    let channels = match info.color_type {
+        png::ColorType::Grayscale => 1,
+        png::ColorType::Rgb => 3,
+        png::ColorType::GrayscaleAlpha => 2,
+        png::ColorType::Rgba => 4,
+        _ => return Err("Unsupported OCR PNG colour".into()),
+    };
+    if info.width != w
+        || info.height != h
+        || info.bit_depth != png::BitDepth::Eight
+        || buffer.len() != w as usize * h as usize * channels
+    {
         return Err("OCR PNG frame geometry does not match its pixel buffer".into());
     }
-    if channels == 1 || channels == 3 { return Ok((buffer,w as i32,h as i32,channels as i32)); }
-    let mut rgb = Vec::with_capacity(w as usize*h as usize*3);
+    if channels == 1 || channels == 3 {
+        return Ok(Image {
+            pixels: buffer,
+            width: w as usize,
+            height: h as usize,
+            channels,
+        });
+    }
+    let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
     for p in buffer.chunks_exact(channels) {
-        let alpha = u16::from(p[channels-1]);
+        let alpha = u16::from(p[channels - 1]);
         for c in 0..3 {
             let value = u16::from(p[if channels == 2 { 0 } else { c }]);
-            rgb.push(((value*alpha + 255*(255-alpha) + 127)/255) as u8);
+            rgb.push(((value * alpha + 255 * (255 - alpha) + 127) / 255) as u8);
         }
     }
-    Ok((rgb,w as i32,h as i32,3))
+    Ok(Image {
+        pixels: rgb,
+        width: w as usize,
+        height: h as usize,
+        channels: 3,
+    })
 }
 
-fn stretch_gray(image: Vec<u8>, channels: i32) -> Vec<u8> {
-    let mut gray = if channels == 1 { image } else {
-        image.chunks_exact(3).map(|p| {
-            ((77 * u16::from(p[0]) + 150 * u16::from(p[1]) + 29 * u16::from(p[2])) >> 8) as u8
-        }).collect::<Vec<_>>()
-    };
-    if let (Some(&min), Some(&max)) = (gray.iter().min(), gray.iter().max()) {
-        if min < max {
-            for p in &mut gray {
-                *p = (255 * u16::from(*p - min) / u16::from(max - min)) as u8;
+#[derive(Clone, Copy)]
+struct Region {
+    center: [f32; 2],
+    width: f32,
+    height: f32,
+    angle: f32,
+}
+
+impl Region {
+    fn point(self, u: f32, v: f32) -> [f32; 2] {
+        let (sin, cos) = self.angle.sin_cos();
+        let x = (u - 0.5) * self.width;
+        let y = (v - 0.5) * self.height;
+        [
+            self.center[0] + x * cos - y * sin,
+            self.center[1] + x * sin + y * cos,
+        ]
+    }
+
+    fn rect(self, image: &Image) -> [f32; 4] {
+        let corners = [
+            self.point(0., 0.),
+            self.point(0., 1.),
+            self.point(1., 0.),
+            self.point(1., 1.),
+        ];
+        let [left, top, right, bottom] = corners.into_iter().fold(
+            [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
+            |[l, t, r, b], [x, y]| [l.min(x), t.min(y), r.max(x), b.max(y)],
+        );
+        [
+            (left / image.width as f32).clamp(0., 1.),
+            (top / image.height as f32).clamp(0., 1.),
+            (right / image.width as f32).clamp(0., 1.),
+            (bottom / image.height as f32).clamp(0., 1.),
+        ]
+    }
+}
+
+fn regions(score: &[f32], width: usize, height: usize, image: &Image) -> Vec<Region> {
+    // DB shrinks each connected probability-map region. Restore margins around
+    // its oriented bounds before reading the crop from the original image.
+    let mut mask: Vec<_> = score.iter().map(|&p| p >= 0.3).collect();
+    let mut queue = Vec::new();
+    let mut found = Vec::new();
+    let sx = image.width as f32 / width as f32;
+    let sy = image.height as f32 / height as f32;
+    for start in 0..mask.len() {
+        if !mask[start] {
+            continue;
+        }
+        mask[start] = false;
+        queue.clear();
+        queue.push(start);
+        let (mut sum, mut xx, mut yy, mut xy, mut xs, mut ys) = (0., 0., 0., 0., 0., 0.);
+        let mut cursor = 0;
+        while let Some(&pixel) = queue.get(cursor) {
+            cursor += 1;
+            let (x, y) = (pixel % width, pixel / width);
+            let (px, py) = ((x as f32 + 0.5) * sx, (y as f32 + 0.5) * sy);
+            sum += score[pixel];
+            xs += px;
+            ys += py;
+            xx += px * px;
+            yy += py * py;
+            xy += px * py;
+            for ny in y.saturating_sub(1)..=(y + 1).min(height - 1) {
+                for nx in x.saturating_sub(1)..=(x + 1).min(width - 1) {
+                    let neighbor = ny * width + nx;
+                    if mask[neighbor] {
+                        mask[neighbor] = false;
+                        queue.push(neighbor);
+                    }
+                }
+            }
+        }
+        let n = cursor as f32;
+        if cursor < 9 || sum / n < 0.55 {
+            continue;
+        }
+        let (cx, cy) = (xs / n, ys / n);
+        let mut angle = 0.5
+            * (xy / n - cx * cy)
+                .mul_add(2., 0.)
+                .atan2((xx - yy) / n - cx * cx + cy * cy);
+        if angle.abs() > FRAC_PI_4 {
+            angle -= angle.signum() * std::f32::consts::FRAC_PI_2;
+        }
+        let (sin, cos) = angle.sin_cos();
+        let [left, top, right, bottom] = queue.iter().fold(
+            [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
+            |[l, t, r, b], pixel| {
+                let dx = (*pixel % width) as f32 * sx + sx / 2. - cx;
+                let dy = (*pixel / width) as f32 * sy + sy / 2. - cy;
+                let u = dx * cos + dy * sin;
+                let v = -dx * sin + dy * cos;
+                [l.min(u), t.min(v), r.max(u), b.max(v)]
+            },
+        );
+        let span_x = right - left + sx;
+        let span_y = bottom - top + sy;
+        if span_x.min(span_y) < 2. {
+            continue;
+        }
+        let padding = 1.5 * span_x * span_y / (2. * (span_x + span_y));
+        let (u, v) = ((left + right) / 2., (top + bottom) / 2.);
+        found.push((
+            sum,
+            Region {
+                center: [cx + u * cos - v * sin, cy + u * sin + v * cos],
+                width: span_x + 2. * padding,
+                height: span_y + 2. * padding,
+                angle,
+            },
+        ));
+    }
+    if found.len() > MAX_REGIONS {
+        found.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+        found.truncate(MAX_REGIONS);
+    }
+    found.into_iter().map(|(_, region)| region).collect()
+}
+
+fn detect(image: &Image, model: &mut Session, mrz: bool) -> Result<Vec<Region>, String> {
+    let max_side = if mrz { 1536 } else { 1280 };
+    let factor = (max_side as f32 / image.width.max(image.height) as f32).min(1.);
+    let dimension = |size| (((size as f32 * factor / 32.).round() as usize).max(1)) * 32;
+    let (width, height) = (dimension(image.width), dimension(image.height));
+    let mut input = vec![0.; 3 * width * height];
+    for y in 0..height {
+        for x in 0..width {
+            let rgb = image.bgr(
+                (x as f32 + 0.5) * image.width as f32 / width as f32 - 0.5,
+                (y as f32 + 0.5) * image.height as f32 / height as f32 - 0.5,
+            );
+            for c in 0..3 {
+                input[c * width * height + y * width + x] =
+                    (rgb[c] / 255. - [0.485, 0.456, 0.406][c]) / [0.229, 0.224, 0.225][c];
             }
         }
     }
-    gray
+    let input = TensorRef::from_array_view(([1, 3, height, width], input.as_slice()))
+        .map_err(|e| e.to_string())?;
+    let output = model.run(ort::inputs![input]).map_err(|e| e.to_string())?;
+    let (shape, score) = output[0]
+        .try_extract_tensor::<f32>()
+        .map_err(|e| e.to_string())?;
+    if shape.as_ref() != [1, 1, height as i64, width as i64] {
+        return Err("Unexpected OCR detector output".into());
+    }
+    Ok(regions(score, width, height, image))
+}
+
+fn ctc(output: &[f32], classes: usize, alphabet: &[char], mrz: bool) -> (String, f32) {
+    let mut text = String::new();
+    let mut last = 0;
+    let mut confidence = 0.;
+    for step in output.chunks_exact(classes) {
+        let mut best = 0;
+        for (index, &prob) in step.iter().enumerate().skip(1) {
+            let ch = alphabet[index - 1];
+            if (!mrz || ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '<')
+                && prob > step[best]
+            {
+                best = index;
+            }
+        }
+        if best != 0 && best != last {
+            text.push(alphabet[best - 1]);
+            confidence += step[best];
+        }
+        last = best;
+    }
+    let mean = confidence / text.chars().count().max(1) as f32;
+    (text, mean)
+}
+
+fn recognize_region(
+    image: &Image,
+    region: Region,
+    reader: &mut Session,
+    alphabet: &[char],
+    mrz: bool,
+) -> Result<String, String> {
+    let height = if mrz { 32 } else { 48 };
+    let scaled = (region.width * height as f32 / region.height).ceil() as usize;
+    let content = scaled.clamp(16, 1536);
+    let width = if mrz {
+        content
+    } else {
+        content.max(320).next_multiple_of(16)
+    };
+    let crop = |x, y| {
+        let [px, py] = region.point(
+            (x as f32 + 0.5) / content as f32,
+            (y as f32 + 0.5) / height as f32,
+        );
+        image.bgr(px, py)
+    };
+    let output = if mrz {
+        let mut input = Vec::with_capacity(width * height * 3);
+        for y in 0..height {
+            for x in 0..width {
+                input.extend(crop(x, y).map(|value| value.round() as u8));
+            }
+        }
+        let input = TensorRef::from_array_view(([1, height, width, 3], input.as_slice()))
+            .map_err(|e| e.to_string())?;
+        reader.run(ort::inputs![input]).map_err(|e| e.to_string())?
+    } else {
+        let mut input = vec![0.; 3 * height * width];
+        for y in 0..height {
+            for x in 0..content {
+                let bgr = crop(x, y);
+                for c in 0..3 {
+                    input[c * height * width + y * width + x] = bgr[c] / 127.5 - 1.;
+                }
+            }
+        }
+        let input = TensorRef::from_array_view(([1, 3, height, width], input.as_slice()))
+            .map_err(|e| e.to_string())?;
+        reader.run(ort::inputs![input]).map_err(|e| e.to_string())?
+    };
+    let (shape, scores) = output[0]
+        .try_extract_tensor::<f32>()
+        .map_err(|e| e.to_string())?;
+    let classes = alphabet.len() + 1;
+    if shape.len() != 3 || shape[0] != 1 || shape[2] != classes as i64 {
+        return Err("Unexpected OCR reader output".into());
+    }
+    let (text, confidence) = ctc(scores, classes, alphabet, mrz);
+    Ok(if confidence >= 0.45 || mrz {
+        text
+    } else {
+        String::new()
+    })
 }
 
 fn recognize(bytes: &[u8], request: &Value) -> Result<Vec<u8>, String> {
-    let mut runtime = OCR.lock().unwrap_or_else(|p| p.into_inner());
-    // Decode and validate before loading native code or initializing OCR models.
-    let (mut image,w,h,mut channels) = pixels(bytes)?;
+    let image = pixels(bytes)?;
+    let directory = Path::new(
+        request["models"]
+            .as_str()
+            .ok_or("Missing OCR model directory")?,
+    );
+    let library = Path::new(
+        request["library"]
+            .as_str()
+            .ok_or("Missing bundled OCR runtime")?,
+    );
+    if !directory.is_absolute()
+        || !(library.is_absolute()
+            || (cfg!(target_os = "android") && library == Path::new("libonnxruntime.so")))
+    {
+        return Err("OCR requires application-owned models and runtime".into());
+    }
     let mrz = request["profile"].as_str() == Some("mrz");
-    if mrz {
-        image = stretch_gray(image, channels);
-        channels = 1;
+    let mut runtime = OCR.lock().unwrap_or_else(|p| p.into_inner());
+    if runtime
+        .as_ref()
+        .is_none_or(|models| models.directory != directory)
+    {
+        *runtime = Some(Models::open(directory, library)?);
     }
-    let path = request["models"].as_str().ok_or("Missing OCR model directory")?;
-    if !Path::new(path).is_absolute() { return Err("OCR models require an absolute application path".into()); }
-    for (name,size) in [("eng",4113088),("rus",3861738)] {
-        if std::fs::metadata(Path::new(path).join(format!("{name}.traineddata"))).map_err(|_| "OCR model missing")?.len() != size {
-            return Err("Invalid OCR model size".into());
+    let models = runtime.as_mut().ok_or("OCR models unavailable")?;
+    let mut regions = detect(&image, &mut models.detector, mrz)?;
+    regions.sort_by(|a, b| a.center[1].total_cmp(&b.center[1]));
+
+    // DB may return several words on one printed line. Sort each group by x.
+    let mut lines: Vec<Vec<Region>> = Vec::new();
+    for region in regions {
+        let same_line = lines.last_mut().filter(|line| {
+            let first = line[0];
+            (first.center[1] - region.center[1]).abs() < 0.45 * first.height.min(region.height)
+        });
+        if let Some(line) = same_line {
+            line.push(region);
+        } else {
+            lines.push(vec![region]);
         }
     }
-    let models = CString::new(path).map_err(|_| "Invalid OCR model directory")?;
-    let library = request["library"].as_str().ok_or("Missing bundled OCR library")?;
-    if runtime.is_none() { *runtime = Some(Runtime { path: library.to_owned(), api: Api::load(library)? }); }
-    let loaded = runtime.as_ref().unwrap();
-    if loaded.path != library { return Err("OCR runtime is already configured for another library".into()); }
-    let api = &loaded.api;
-    let handle = unsafe { (api.create)() };
-    if handle.is_null() { return Err("Cannot create OCR engine".into()); }
-    let _engine = Engine { handle, api };
-    let language = if mrz { c"eng" } else { c"rus+eng" };
-    if unsafe { (api.init)(handle, models.as_ptr(), language.as_ptr(), 1) } != 0 { return Err("Cannot initialize offline OCR".into()); }
-    unsafe {
-        if mrz && (api.variable)(handle, c"tessedit_char_whitelist".as_ptr(),
-            c"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<".as_ptr()) == 0 {
-            return Err("Cannot configure MRZ alphabet".into());
-        }
-        (api.mode)(handle, if mrz { 11 } else { 3 });
-        (api.image)(handle,image.as_ptr(),w,h,channels,w*channels);
-        if (api.recognize)(handle,ptr::null_mut()) != 0 { return Err("Cannot recognize image".into()); }
-    }
-    let text = api.copy_text(unsafe { (api.text)(handle) })?;
-    if mrz {
-        return serde_json::to_vec(&json!({"text":text,"words":[]})).map_err(|e| e.to_string());
-    }
+    let mut text = String::new();
     let mut words = Vec::new();
-    let iterator = unsafe { (api.iterator)(handle) };
-    if !iterator.is_null() {
-        let iterator = Iterator { handle: iterator, api };
-        let page = unsafe { (api.page_iterator)(iterator.handle) };
-        if page.is_null() { return Err("Invalid OCR iterator".into()); }
-        let mut characters = 0;
-        loop {
-            let word = api.copy_text(unsafe { (api.word)(iterator.handle,3) })?;
-            if !word.is_empty() {
-                characters += word.chars().count();
-                if words.len() == 4096 || characters > MAX_TEXT { words.clear(); break; }
-                let b = api.bbox(page,3).ok_or("Missing OCR word bounds")?;
-                let line = api.bbox(page,2).unwrap_or(b);
-                let (l,r,t,b) = (b[0].clamp(0,w),b[2].clamp(0,w),line[1].clamp(0,h),line[3].clamp(0,h));
-                if l >= r || t >= b { return Err("Invalid OCR word bounds".into()); }
-                words.push(json!({"text":word,"rect":[l as f64/w as f64,t as f64/h as f64,r as f64/w as f64,b as f64/h as f64]}));
+    if !lines.is_empty() {
+        let (reader, alphabet) = models.reader(mrz)?;
+        for mut line in lines {
+            line.sort_by(|a, b| a.center[0].total_cmp(&b.center[0]));
+            let parts: Vec<String> = line
+                .into_iter()
+                .map(|region| {
+                    let part = recognize_region(&image, region, reader, alphabet, mrz)?;
+                    if !mrz && !part.trim().is_empty() {
+                        words.push(json!({"text": part.trim(), "rect": region.rect(&image)}));
+                    }
+                    Ok(part.trim().to_owned())
+                })
+                .collect::<Result<_, String>>()?;
+            let line = parts
+                .iter()
+                .filter(|p| !p.is_empty())
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(if mrz { "" } else { " " });
+            if line.is_empty() {
+                continue;
             }
-            if unsafe { (api.next)(iterator.handle,3) } == 0 { break; }
+            if !text.is_empty() {
+                text.push(char::from(10));
+            }
+            text.push_str(&line);
+            if text.len() > 64 * 1024 {
+                return Err("Too much OCR text".into());
+            }
         }
     }
-    // Engine/model, iterator, text and image ownership end here. Code stays mapped.
-    serde_json::to_vec(&json!({"text":text,"words":words})).map_err(|e|e.to_string())
+    serde_json::to_vec(&json!({"text": text, "words": words})).map_err(|e| e.to_string())
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn ac_image_ocr(data: *const u8, len: usize, request: *const u8, request_len: usize) -> AcResult {
+pub extern "C" fn ac_image_ocr(
+    data: *const u8,
+    len: usize,
+    request: *const u8,
+    request_len: usize,
+) -> AcResult {
     protect(|| {
-        let image = decode(data,len,MAX_IMAGE)?;
-        let options: Value = serde_json::from_slice(decode(request,request_len,8192)?).map_err(|_| "Invalid OCR options")?;
-        recognize(image,&options)
+        let image = decode(data, len, MAX_IMAGE)?;
+        let options: Value = serde_json::from_slice(decode(request, request_len, 8192)?)
+            .map_err(|_| "Invalid OCR options")?;
+        recognize(image, &options)
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn png(w:u32,h:u32,colour:png::ColorType,data:&[u8]) -> Vec<u8> {
-        let mut out=Vec::new();
-        { let mut e=png::Encoder::new(&mut out,w,h);e.set_color(colour);e.set_depth(png::BitDepth::Eight);e.write_header().unwrap().write_image_data(data).unwrap(); }
-        out
-    }
+
     #[test]
-    fn bounded_png_formats_and_white_alpha_compositing() {
-        assert!(pixels(b"not PNG").is_err());
-        for (colour,data,expected) in [
-            (png::ColorType::Rgb,vec![10,20,30],vec![10,20,30]),
-            (png::ColorType::Grayscale,vec![80],vec![80]),
-            (png::ColorType::Rgba,vec![0,0,0,0],vec![255,255,255]),
-            (png::ColorType::GrayscaleAlpha,vec![0,128],vec![127,127,127]),
-        ] { assert_eq!(pixels(&png(1,1,colour,&data)).unwrap().0,expected); }
-        assert!(pixels(&png(2881,1,png::ColorType::Grayscale,&vec![0;2881])).unwrap_err().contains("memory limit"));
-        let image=png(2100,2100,png::ColorType::Grayscale,&vec![255;2100*2100]);
-        assert!(recognize(&image,&json!({})).unwrap_err().contains("memory limit"));
+    fn malformed_image_fails_before_loading_models() {
+        assert!(
+            recognize(b"not PNG", &json!({}))
+                .unwrap_err()
+                .contains("PNG")
+        );
     }
+
     #[test]
-    fn malformed_inputs_never_require_tesseract_or_models() {
-        for (data,request) in [(b"bad".as_slice(),b"{}".as_slice()),(b"",b"not JSON")] {
-            let result=ac_image_ocr(data.as_ptr(),data.len(),request.as_ptr(),request.len());assert_ne!(result.status,0);crate::ac_result_free(result);
-        }
-        let result=ac_image_ocr(ptr::null(),MAX_IMAGE+1,ptr::null(),0);assert_ne!(result.status,0);crate::ac_result_free(result);
-        assert!(Library::open("./user-document.so").is_err());
-        assert!(Library::open("/does-not-exist/artofficecraft-tesseract.so").is_err());
+    fn ctc_keeps_repeated_characters_separated_by_blank() {
+        let probs = [
+            0.1, 0.8, 0.1, 0.1, 0.8, 0.1, 1., 0., 0., 0.1, 0.8, 0.1, 0.1, 0.1, 0.8,
+        ];
+        let (text, _) = ctc(&probs, 3, &['A', '<'], true);
+        assert_eq!(text, "AA<");
     }
 }

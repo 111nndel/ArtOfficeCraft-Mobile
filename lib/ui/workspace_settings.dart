@@ -25,6 +25,11 @@ void registerNativeLicenses() {
       ['GigaAM-v4'],
       await rootBundle.loadString('assets/legal/gigaam-model.txt'),
     );
+    for (final name in ['PaddleOCR', 'RussianDocsOCR']) {
+      yield LicenseEntryWithLineBreaks([
+        name,
+      ], await rootBundle.loadString('assets/ocr/models/$name.txt'));
+    }
     final entries = jsonDecode(
       await rootBundle.loadString('assets/legal/rust-licenses.json'),
     ) as List;

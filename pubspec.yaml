@@ -1,7 +1,7 @@
 name: artofficecraft_mobile
 description: "Omnialldoc — office editors, document recognition and dictation."
 publish_to: 'none'
-version: 0.76.0+84
+version: 0.77.0+85
 
 environment:
   sdk: ^3.13.7
@@ -32,7 +32,8 @@ flutter:
     - assets/legal/rust-licenses.json
     - assets/legal/llama-native.txt
     - assets/legal/gigaam-model.txt
-    - assets/ocr/tessdata/
+    - assets/ocr/models/
+    - assets/dictation/gigaam/
 
 hooks:
   user_defines:

@@ -11,13 +11,15 @@ class Models extends CachingAssetBundle {
   @override
   Future<ByteData> load(String key) async {
     calls.add(key);
-    return ByteData(
-      broken
-          ? 1
-          : key.endsWith('eng.traineddata')
-          ? 4113088
-          : 3861738,
-    );
+    final size = switch (key.split('/').last) {
+      'det.onnx' => 4826518,
+      'rec.onnx' => 7887627,
+      'rec.txt' => 1663,
+      'mrz.onnx' => 21630958,
+      'mrz.json' => 725,
+      _ => throw StateError('Unexpected asset'),
+    };
+    return ByteData(broken ? 1 : size);
   }
 }
 
@@ -34,11 +36,11 @@ void main() {
         preparePdfOcrModels(storage, assets: assets),
       ]);
       expect(paths[0], paths[1]);
-      expect(assets.calls.length, 2);
-      await File('${paths[0]}/rus.traineddata').writeAsBytes([0]);
+      expect(assets.calls.length, 5);
+      await File('${paths[0]}/rec.onnx').writeAsBytes([0]);
       await preparePdfOcrModels(storage, assets: assets);
-      expect(assets.calls.length, 3);
-      expect(await File('${paths[0]}/rus.traineddata').length(), 3861738);
+      expect(assets.calls.length, 6);
+      expect(await File('${paths[0]}/rec.onnx').length(), 7887627);
       expect(
         Directory(paths[0])
             .listSync()
@@ -60,7 +62,7 @@ void main() {
       );
       assets.broken = false;
       final path = await preparePdfOcrModels(storage, assets: assets);
-      expect(await File('$path/eng.traineddata').length(), 4113088);
+      expect(await File('$path/det.onnx').length(), 4826518);
     },
   );
 }

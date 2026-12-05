@@ -8,6 +8,7 @@ import android.os.PersistableBundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -26,16 +27,23 @@ class MainActivity : FlutterActivity() {
         incomingDocuments = IncomingDocuments(this, messenger, worker).also { it.accept(intent) }
         appUpdates = AppUpdates(this, messenger, worker)
         capture = CapturePlatform(this, messenger)
-        MethodChannel(messenger, workspaceChannel)
-            .setMethodCallHandler { call, result ->
-                if (call.method == "directory") {
-                    try {
-                        result.success(File(filesDir, "workspace").absolutePath)
-                    } catch (_: Exception) {
-                        result.error("WORKSPACE_UNAVAILABLE", "Cannot open private workspace", null)
+        MethodChannel(
+            messenger, workspaceChannel, StandardMethodCodec.INSTANCE,
+            messenger.makeBackgroundTaskQueue(),
+        ).setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "directory" -> result.success(File(filesDir, "workspace").absolutePath)
+                    "unpackDictation" -> {
+                        unpackDictation()
+                        result.success(null)
                     }
-                } else result.notImplemented()
+                    else -> result.notImplemented()
+                }
+            } catch (_: Exception) {
+                result.error("WORKSPACE_UNAVAILABLE", "Cannot prepare private workspace", null)
             }
+        }
 
         MethodChannel(messenger, clipboardChannel)
             .setMethodCallHandler { call, result ->
@@ -68,6 +76,24 @@ class MainActivity : FlutterActivity() {
                     result.error("CLIPBOARD_UNAVAILABLE", "Cannot access Android clipboard", null)
                 }
             }
+    }
+
+    private fun unpackDictation() {
+        val directory = File(filesDir, "workspace/gigaam-v4-d39e2a20")
+        check(directory.isDirectory || directory.mkdirs())
+        for ((name, size) in mapOf("model.int8.onnx" to 242080937L, "tokens.txt" to 843L)) {
+            val target = File(directory, name)
+            if (target.isFile && target.length() == size) continue
+            val temporary = File.createTempFile(name, ".pending", directory)
+            try {
+                assets.open("flutter_assets/assets/dictation/gigaam/$name").use { input ->
+                    temporary.outputStream().buffered().use { output -> input.copyTo(output) }
+                }
+                check(temporary.length() == size && temporary.renameTo(target))
+            } finally {
+                temporary.delete()
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

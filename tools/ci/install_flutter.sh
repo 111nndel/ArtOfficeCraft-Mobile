@@ -11,4 +11,5 @@ flutter config --no-analytics
 dart --disable-analytics
 flutter --version
 python tools/stage_pdf_ocr.py
+python tools/stage_gigaam.py
 flutter pub get --enforce-lockfile

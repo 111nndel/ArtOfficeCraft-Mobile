@@ -70,7 +70,7 @@ class _WordDictationDialogState extends State<WordDictationDialog>
       }
     } catch (_) {
       _error = install
-          ? 'Не удалось загрузить GigaAM‑v4. Проверьте сеть и свободное место.'
+          ? 'Не удалось подготовить GigaAM‑v4. Проверьте свободное место.'
           : 'Не удалось удалить модель GigaAM‑v4.';
     } finally {
       if (mounted) setState(() => _checking = false);
@@ -169,7 +169,7 @@ class _WordDictationDialogState extends State<WordDictationDialog>
           const UiText('GigaAM‑v4 · русский и английский · офлайн'),
           if (!_installed)
             const UiText(
-              'Загрузите модель один раз. Размер загрузки — 242 МБ.',
+              'Модель встроена. Для подготовки требуется 242 МБ свободного места.',
             ),
           if (_checking) ...[
             const SizedBox(height: 8),
@@ -182,7 +182,7 @@ class _WordDictationDialogState extends State<WordDictationDialog>
           if (_installed && !_working)
             TextButton(
               onPressed: () => _changeModel(install: false),
-              child: const UiText('Удалить модель диктовки'),
+              child: const UiText('Освободить место диктовки'),
             ),
           const SizedBox(height: 12),
           TextField(
@@ -237,8 +237,8 @@ class _WordDictationDialogState extends State<WordDictationDialog>
       if (!_installed)
         FilledButton.tonalIcon(
           onPressed: _working ? null : () => _changeModel(install: true),
-          icon: const Icon(Icons.download_outlined),
-          label: const UiText('Загрузить модель диктовки'),
+          icon: const Icon(Icons.mic_none),
+          label: const UiText('Подготовить диктовку'),
         )
       else
         TextButton.icon(
