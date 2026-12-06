@@ -98,7 +98,12 @@ class _CaptureScreenState extends State<CaptureScreen> {
       _run('Распознаём фото…', () => _recognizePhoto(photo));
 
   Future<void> _recognizePhoto(Uint8List photo) async {
-    setState(() => _showCamera = false);
+    if (_showCamera) {
+      setState(() => _showCamera = false);
+      // Dispose the platform camera view before starting the large OCR models.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
     final recognize =
         widget.recognize ?? DocumentScanner(widget.storage).recognize;
     final result = await recognize(photo);

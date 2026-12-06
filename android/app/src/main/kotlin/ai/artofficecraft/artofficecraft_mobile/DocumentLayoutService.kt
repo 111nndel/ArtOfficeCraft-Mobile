@@ -63,6 +63,10 @@ class DocumentLayoutService : Service() {
 
     private fun reportFailure(response: Bundle, error: Throwable) {
         response.putBoolean("failed", true)
+        response.putString("failure", when (error) {
+            is LinkageError -> "DOCUMENT_LAYOUT_LINKAGE"
+            else -> "DOCUMENT_LAYOUT_ENGINE"
+        })
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             Log.w("OmnialldocOCR", "Document layout failed: ${error.javaClass.simpleName}")
         }

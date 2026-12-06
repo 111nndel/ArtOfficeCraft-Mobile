@@ -903,6 +903,12 @@ const english = <String, String>{
   "Пакет модели удалён.": "Model pack removed.",
   "Удалить пакет модели": "Remove model pack",
   "Не удалось изменить выбранную модель.": "Could not change the selected model.",
+  "Не удалось определить структуру документа ({0}).":
+      "Could not detect document layout ({0}).",
+  "Не удалось загрузить модель распознавания ({0}).":
+      "Could not load recognition model ({0}).",
+  "Не удалось распознать текст документа ({0}).":
+      "Could not recognize document text ({0}).",
   "Установите PaddleOCR-VL-1.8 в настройках «Офлайн-модели».": "Install PaddleOCR-VL-1.8 in Offline models settings.",
   "Распознано слишком много текста. Снимите документ по частям.": "Too much text was detected. Scan the document in sections.",
   "Выбрана встроенная модель.": "Built-in model selected.",

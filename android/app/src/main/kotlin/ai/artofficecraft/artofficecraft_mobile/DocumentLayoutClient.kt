@@ -46,13 +46,18 @@ internal class DocumentLayoutClient(private val context: Context, private val wr
         private var bound = false
         private var sending = false
         private var pipe: ParcelFileDescriptor? = null
-        private val timeout = Runnable { finish(null, failed = true) }
+        private val timeout = Runnable { finish(null, failed = true, failureCode = "DOCUMENT_LAYOUT_TIMEOUT") }
         private val reply = Messenger(Handler(Looper.getMainLooper()) { response ->
             try {
                 val document = response.data.getByteArray("document")?.let {
                     StandardMessageCodec.INSTANCE.decodeMessage(ByteBuffer.wrap(it))
                 }
-                finish(document, response.data.getBoolean("failed"))
+                val failure = when (response.data.getString("failure")) {
+                    "DOCUMENT_LAYOUT_LINKAGE" -> "DOCUMENT_LAYOUT_LINKAGE"
+                    "DOCUMENT_LAYOUT_ENGINE" -> "DOCUMENT_LAYOUT_ENGINE"
+                    else -> "DOCUMENT_LAYOUT"
+                }
+                finish(document, response.data.getBoolean("failed"), failure)
             } catch (_: Exception) {
                 finish(null, failed = true)
             }
@@ -106,7 +111,7 @@ internal class DocumentLayoutClient(private val context: Context, private val wr
 
         override fun onNullBinding(name: ComponentName) = finish(null, failed = true)
 
-        fun finish(document: Any?, failed: Boolean) {
+        fun finish(document: Any?, failed: Boolean, failureCode: String = "DOCUMENT_LAYOUT") {
             if (active !== this) return
             active = null
             main.removeCallbacks(timeout)
@@ -114,7 +119,7 @@ internal class DocumentLayoutClient(private val context: Context, private val wr
             if (!sending) photo.fill(0)
             if (bound) context.unbindService(this)
             if (failed) {
-                result.error("DOCUMENT_LAYOUT", "Document recognition failed", null)
+                result.error(failureCode, "Document recognition failed", null)
             } else {
                 result.success(document)
             }

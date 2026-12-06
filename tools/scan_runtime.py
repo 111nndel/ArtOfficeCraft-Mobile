@@ -5,6 +5,7 @@ import os
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 from pathlib import Path
@@ -129,6 +130,47 @@ def build_jni(build, ndk, archive, ort, abis):
         (work / library.name).replace(library)
 
 
+def dex_classes(data):
+    """Read defined DEX class descriptors, not merely referenced strings."""
+    if data[:4] != b'dex\n' or len(data) < 112:
+        raise ValueError('Invalid APK DEX header')
+
+    def uint(offset):
+        return struct.unpack_from('<I', data, offset)[0]
+
+    strings_size, strings_off, types_size, types_off = struct.unpack_from('<4I', data, 56)
+    classes_size, classes_off = struct.unpack_from('<2I', data, 96)
+    for table_size, table_off, entry_size in (
+        (strings_size, strings_off, 4), (types_size, types_off, 4),
+        (classes_size, classes_off, 32),
+    ):
+        if table_off + table_size * entry_size > len(data):
+            raise ValueError('Invalid APK DEX table')
+
+    for index in range(classes_size):
+        type_id = uint(classes_off + index * 32)
+        if type_id >= types_size:
+            raise ValueError('Invalid APK DEX class type')
+        string_id = uint(types_off + type_id * 4)
+        if string_id >= strings_size:
+            raise ValueError('Invalid APK DEX class descriptor')
+        offset = uint(strings_off + string_id * 4)
+        # Skip the ULEB128 UTF-16 length preceding the MUTF-8 descriptor.
+        for _ in range(5):
+            if offset >= len(data):
+                raise ValueError('Invalid APK DEX descriptor')
+            byte = data[offset]
+            offset += 1
+            if not byte & 0x80:
+                break
+        else:
+            raise ValueError('Invalid APK DEX string length')
+        end = data.find(b'\0', offset)
+        if end < 0:
+            raise ValueError('Unterminated APK DEX descriptor')
+        yield data[offset:end]
+
+
 def verify_apk(apk, abi):
     with ZipFile(apk) as package:
         names = package.namelist()
@@ -138,6 +180,22 @@ def verify_apk(apk, abi):
         if any(name.startswith('assets/structured-ocr/') or name.endswith('/libopencv_java4.so')
                for name in names):
             raise ValueError('APK contains the old document scanner')
+
+        # Native code uses hard-coded binary class names (FindClass and JNI
+        # constructor signatures). R8 must not rename or remove these classes.
+        jni = package.read(f'lib/{abi}/libonnxruntime4j_jni.so')
+        required = {b'L' + name + b';' for name in
+                    re.findall(rb'ai/onnxruntime/[A-Za-z0-9_$]+', jni)}
+        if b'Lai/onnxruntime/TensorInfo;' not in required:
+            raise ValueError('Cannot identify the ONNX Runtime JNI class ABI')
+        defined = set()
+        for name in names:
+            if re.fullmatch(r'classes(?:[0-9]+)?\.dex', name):
+                defined.update(dex_classes(package.read(name)))
+        missing = required - defined
+        if missing:
+            readable = ', '.join(name.decode('ascii') for name in sorted(missing))
+            raise ValueError(f'ONNX Runtime JNI classes removed or renamed: {readable}')
 
 
 def main():

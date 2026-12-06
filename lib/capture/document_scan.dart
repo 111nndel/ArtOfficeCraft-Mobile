@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'dart:typed_data' show Float64List;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 import 'package:llamadart/llamadart.dart';
 
@@ -15,6 +14,20 @@ import 'passport_mrz.dart';
 const scanModelId = 'scan';
 const scanModelFormat = 'paddle-vl18-layout-gguf';
 const _capture = MethodChannel('omni/capture');
+
+/// Report the failed OCR stage without printing document text or file paths.
+Future<T> _scanStage<T>(String message, Future<T> Function() task) async {
+  try {
+    return await task();
+  } catch (error) {
+    final code =
+        error is PlatformException &&
+            RegExp(r'^DOCUMENT_LAYOUT(?:_[A-Z]+)?$').hasMatch(error.code)
+        ? error.code
+        : error.runtimeType.toString();
+    throw FormatException('$message ($code).');
+  }
+}
 
 class DocumentScanner {
   const DocumentScanner(this.storage);
@@ -67,10 +80,12 @@ class DocumentScanner {
         'Установите PaddleOCR-VL-1.8 в настройках «Офлайн-модели».',
       );
     }
-    debugPrint('OCR probe: requesting native layout');
-    final detections = await _capture.invokeListMethod<Map<Object?, Object?>>(
-      'documentLayout',
-      {'photo': png, 'revision': model.directory.path.split('/').last},
+    final detections = await _scanStage(
+      'Не удалось определить структуру документа',
+      () => _capture.invokeListMethod<Map<Object?, Object?>>('documentLayout', {
+        'photo': png,
+        'revision': model.directory.path.split('/').last,
+      }),
     );
     final regions = [
       for (final record in detections ?? const <Map<Object?, Object?>>[])
@@ -84,7 +99,6 @@ class DocumentScanner {
               ),
           ]),
     ];
-    debugPrint('OCR probe: layout returned ${regions.length} regions');
     final codec = await ui.instantiateImageCodec(png);
     try {
       final frame = await codec.getNextFrame();
@@ -103,16 +117,17 @@ class DocumentScanner {
     List<_Region> regions,
     String directory,
   ) async {
-    debugPrint('OCR probe: opening recognizer and projector');
-    final engine = await LlamaEngine.load(
-      LlamaModel(
-        ModelSource.path('$directory/recognizer.gguf'),
-        projector: ModelSource.path('$directory/projector.gguf'),
+    final engine = await _scanStage(
+      'Не удалось загрузить модель распознавания',
+      () => LlamaEngine.load(
+        LlamaModel(
+          ModelSource.path('$directory/recognizer.gguf'),
+          projector: ModelSource.path('$directory/projector.gguf'),
+        ),
+        params: const ModelParams(device: ComputeDevice.cpu, contextSize: 8192),
       ),
-      params: const ModelParams(device: ComputeDevice.cpu, contextSize: 8192),
     );
     try {
-      debugPrint('OCR probe: weights opened');
       final blocks = <_Block>[];
       var characters = 0;
       for (final region in [...regions, _Region.page]) {
@@ -126,20 +141,21 @@ class DocumentScanner {
         };
         final png = await region.render(page);
         if (png == null) continue;
-        debugPrint('OCR probe: submitting a region');
-        final result = await ChatSession(engine)
-            .create(
-              [LlamaImageContent(bytes: png), LlamaTextContent(prompt)],
-              enableThinking: false,
-              params: const GenerationParams(temp: 0, maxTokens: 2048),
-            )
-            .collect();
+        final result = await _scanStage(
+          'Не удалось распознать текст документа',
+          () => ChatSession(engine)
+              .create(
+                [LlamaImageContent(bytes: png), LlamaTextContent(prompt)],
+                enableThinking: false,
+                params: const GenerationParams(temp: 0, maxTokens: 2048),
+              )
+              .collect(),
+        );
         if (result.finishReason == LlamaFinishReason.length) {
           throw const FormatException(
             'Распознано слишком много текста. Снимите документ по частям.',
           );
         }
-        debugPrint('OCR probe: region finished');
         final output = result.text.trim();
         if (output.isEmpty) continue;
         final rows = table ? parsePaddleTable(output) : const <List<String>>[];

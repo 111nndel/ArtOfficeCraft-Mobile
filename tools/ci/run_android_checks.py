@@ -102,13 +102,14 @@ def emulator_onnx_runtime():
 
 
 def capture_and_dictation_check(device, adb, output, *, with_scan=False):
-    target = 'integration_test/gigaam_microphone_test.dart'
+    target = ('integration_test/document_scan_test.dart' if with_scan
+              else 'integration_test/gigaam_microphone_test.dart')
     apk = ROOT / 'build/app/outputs/flutter-apk/app-debug.apk'
-    flags = ['--dart-define=OMNI_SCAN_QA=true'] if with_scan else []
+    log_prefix = 'document-scan' if with_scan else 'gigaam'
     run(['flutter', 'build', 'apk', '--debug', '--no-pub',
-         '--target-platform=android-x64', f'--target={target}', *flags],
-        output / 'gigaam-build.log')
-    run([*adb, 'install', '-g', '-r', apk], output / 'gigaam-install.log')
+         '--target-platform=android-x64', f'--target={target}'],
+        output / f'{log_prefix}-build.log')
+    run([*adb, 'install', '-g', '-r', apk], output / f'{log_prefix}-install.log')
     package = 'ai.artofficecraft.artofficecraft_mobile'
     if with_scan:
         revision = '1' * 32
@@ -138,8 +139,8 @@ def capture_and_dictation_check(device, adb, output, *, with_scan=False):
     try:
         run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds',
              '--driver=test_driver/ci_integration.dart', f'--target={target}',
-             f'--use-application-binary={apk}', '-d', device, *flags],
-            output / 'gigaam-microphone.log')
+             f'--use-application-binary={apk}', '-d', device],
+            output / f'{log_prefix}-integration.log')
     finally:
         for radio in ('wifi', 'data'):
             capture([*adb, 'shell', 'svc', radio, 'enable'])
@@ -273,7 +274,7 @@ def checks(device, output, *, scan_only=False):
         manifest = ROOT / 'android/app/src/debug/AndroidManifest.xml'
         with test_manifest(manifest), emulator_onnx_runtime():
             capture_and_dictation_check(device, adb, output, with_scan=scan_only)
-            report['gigaamMicrophone'] = True
+            report['gigaamMicrophone'] = not scan_only
             report['paddleVl18Offline'] = scan_only
             if scan_only:
                 report['passed'] = True

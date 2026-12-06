@@ -2,7 +2,9 @@ name: Mobile checks and APK
 
 on:
   push:
-    branches: ['codex/omnialldoc-vl18-runtime-probe']
+    branches: [main, 'codex/**']
+    tags: ['v*-alpha.*']
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -18,8 +20,126 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  flutter:
+    name: Flutter and updater tests
+    if: ${{ !startsWith(github.ref, 'refs/heads/codex/release-v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Flutter
+        run: bash tools/ci/install_flutter.sh
+      - run: python -m unittest discover -s tools -p 'test_*.py' -v
+      - run: flutter analyze
+      - run: flutter test --reporter expanded
+
+  native:
+    name: Rust tests and ARM64 core
+    if: ${{ !startsWith(github.ref, 'refs/heads/codex/release-v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test approved sources and compile native core
+        run: bash tools/ci/build_native.sh
+      - name: Install pinned Flutter for native host checks
+        run: bash tools/ci/install_flutter.sh
+      - name: Verify default core loading and document workers on Linux
+        run: |
+          cargo build --release --locked --manifest-path native/artoffice_core/Cargo.toml
+          python tools/benchmark_grid_windows.py native/artoffice_core/target/release/libartoffice_core.so --output build/native-candidate/grid-window-benchmark.json
+          mkdir -p build/host-smoke/lib
+          cp native/artoffice_core/target/release/libartoffice_core.so build/host-smoke/lib/
+          dart compile exe tools/smoke_native_workers.dart -o build/host-smoke/native-workers
+          dart compile exe tools/benchmark_word_index.dart -o build/host-smoke/word-index
+          build/host-smoke/word-index build/native-candidate/word-index-benchmark.json
+          dart compile exe tools/benchmark_grid_merges.dart -o build/host-smoke/grid-merges
+          build/host-smoke/grid-merges build/native-candidate/grid-merge-benchmark.json
+          cd /tmp
+          "$GITHUB_WORKSPACE/build/host-smoke/native-workers"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-arm64
+          path: build/native-candidate/
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: ARM64 release APK
+    needs: [flutter, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install pinned Flutter
+        run: bash tools/ci/install_flutter.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: native-arm64
+          path: build/native-candidate/
+      - name: Install Android components and native core
+        run: |
+          bash tools/ci/install_android.sh 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cp build/native-candidate/libartoffice_core.so android/app/src/main/jniLibs/arm64-v8a/
+          cp build/native-candidate/rust-licenses.json assets/legal/rust-licenses.json
+          cmp build/native-candidate/engines.lock.json upstream/engines.lock.json
+          python tools/scan_runtime.py --abi arm64-v8a
+      - name: Build ARM64 release application
+        env:
+          OMNI_DEVICE_QA: ${{ github.ref == 'refs/heads/codex/omnialldoc-vl18-fix' && '1' || '0' }}
+        run: flutter build apk --release --split-per-abi --target-platform android-arm64
+      - name: Verify the separate scanning weights
+        run: python tools/offline_models.py --include-scan
+      - name: Verify and package candidate
+        if: github.ref != 'refs/heads/codex/omnialldoc-vl18-fix'
+        env:
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+        run: python tools/ci/package_candidate.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.ref != 'refs/heads/codex/omnialldoc-vl18-fix'
+        with:
+          name: apk-candidate
+          path: build/apk-candidate/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Sign and verify the separate device QA APK
+        if: github.ref == 'refs/heads/codex/omnialldoc-vl18-fix'
+        id: device-qa
+        run: python tools/ci/package_device_qa.py
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: github.ref == 'refs/heads/codex/omnialldoc-vl18-fix'
+        with:
+          path: ${{ steps.device-qa.outputs.apk }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: github.ref == 'refs/heads/codex/omnialldoc-vl18-fix'
+        with:
+          path: ${{ steps.device-qa.outputs.scan }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
   emulator:
-    name: Android 16 offline OCR probe
+    name: Android 16 emulator and editor scenarios
+    if: ${{ !startsWith(github.ref, 'refs/heads/codex/release-v') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
@@ -47,11 +167,16 @@ jobs:
           java-version: '21'
       - name: Install pinned Flutter
         run: bash tools/ci/install_flutter.sh
-      - name: Stage JNI and official model weights
+      - name: Test approved sources and compile emulator core
         run: |
+          bash tools/ci/build_native.sh x86_64-linux-android
+          mkdir -p android/app/src/main/jniLibs/x86_64
+          cp build/native-candidate/libartoffice_core.so android/app/src/main/jniLibs/x86_64/
           bash tools/ci/install_android.sh 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
           python tools/scan_runtime.py --abi x86_64
-          python tools/offline_models.py --include-scan
+      - name: Stage PaddleOCR for the offline emulator exercise
+        if: github.ref == 'refs/heads/codex/omnialldoc-vl18-fix'
+        run: python tools/offline_models.py --include-scan
       - name: Run real-engine scenarios and ordinary-app checks
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
@@ -60,14 +185,14 @@ jobs:
           arch: x86_64
           profile: pixel_7
           cores: 4
-          ram-size: 6144M
+          ram-size: ${{ github.ref == 'refs/heads/codex/omnialldoc-vl18-fix' && '6144M' || '3072M' }}
           disk-size: 8G
           heap-size: 512M
           emulator-boot-timeout: 600
           disable-animations: true
           disable-spellchecker: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front none
-          script: python3 tools/ci/run_android_checks.py --scan-only
+          script: python3 tools/ci/run_android_checks.py ${{ github.ref == 'refs/heads/codex/omnialldoc-vl18-fix' && '--scan-only' || '' }}
       - name: Retain Android QA evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -80,3 +205,153 @@ jobs:
             build/app-update-qa/
           if-no-files-found: warn
           retention-days: 7
+
+  release-request:
+    name: Request tag preview
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/release-v') && github.repository == '111nndel/ArtOfficeCraft-Mobile'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Create requested tag and run its checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" =~ ^refs/heads/codex/release-(v[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+)$ ]] || { echo 'Unsupported release ref'; exit 1; }
+          tag="${BASH_REMATCH[1]}"
+          if ! gh api "repos/$GH_REPO/git/ref/tags/$tag" > /dev/null 2>&1; then
+            gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" > /dev/null
+          fi
+          tag_sha="$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)"
+          [[ "$tag_sha" == "$GITHUB_SHA" ]] || { echo 'Existing tag points to another commit'; exit 1; }
+          gh api --method POST "repos/$GH_REPO/actions/workflows/ci.yml/dispatches" -f "ref=$tag"
+
+  publish:
+    name: Sign and publish verified preview
+    needs: [android, emulator]
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v') && github.repository == '111nndel/ArtOfficeCraft-Mobile'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: android-preview
+    permissions:
+      contents: write
+    steps:
+      # This job never checks out or executes project/PR source. Only Android
+      # tools sign the APK data produced by the successful build in this run.
+      - name: Resolve explicit release request
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" =~ ^refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+)$ ]]; then
+            tag="${BASH_REMATCH[1]}"
+          else
+            echo 'Unsupported release ref'; exit 1
+          fi
+          printf 'RELEASE_TAG=%s\n' "$tag" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: apk-candidate
+          path: candidate/
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install signing tools
+        run: |
+          for attempt in 1 2 3; do
+            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;36.0.0'; then break; fi
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            rm -rf -- "$ANDROID_HOME/.temp"
+            sleep 5
+          done
+      - name: Sign with the existing preview certificate
+        env:
+          PREVIEW_KEYSTORE: ${{ secrets.AOC_PREVIEW_KEYSTORE_BASE64 }}
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test -n "$PREVIEW_KEYSTORE" || { echo 'Preview signing secret is missing'; exit 1; }
+          key="$RUNNER_TEMP/aoc-preview.keystore"
+          trap 'rm -f "$key"' EXIT
+          umask 077
+          printf '%s' "$PREVIEW_KEYSTORE" | base64 --decode > "$key"
+          unset PREVIEW_KEYSTORE
+          version="$(python -c 'import json; print(json.load(open("candidate/build-info.json"))["version"])')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          python - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          j = json.load(open('candidate/build-info.json'))
+          if not re.fullmatch('v' + re.escape(j['version']) + r'-alpha\.[0-9]+', os.environ['RELEASE_TAG']):
+              raise ValueError('Tag does not match app version')
+          if j['sourceCommit'] != os.environ['SOURCE_COMMIT']:
+              raise ValueError('Source commit mismatch')
+          if j['sha256BeforeSigning'] != hashlib.sha256(Path('candidate/app-arm64-v8a-release.apk').read_bytes()).hexdigest():
+              raise ValueError('Candidate hash mismatch')
+          PY
+          mkdir -p deliver
+          apk="deliver/ArtOfficeCraft-Mobile-$version-arm64-preview.apk"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/apksigner" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$apk" candidate/app-arm64-v8a-release.apk
+          "$bt/apksigner" verify --verbose --print-certs "$apk" > deliver/signature.txt
+          grep -F 'Signer #1 certificate SHA-256 digest: 4e16cc21d19cdcde840361cd34fbdcfbf901b48c6f8ff66ef473e7ddf4a05005' deliver/signature.txt
+          for pack in candidate/Omnialldoc-*-model.zip; do
+            output="deliver/$(basename "$pack")"
+            jarsigner -keystore "$key" -storepass android -keypass android \
+              -sigalg SHA256withRSA -digestalg SHA-256 -signedjar "$output" "$pack" androiddebugkey
+            jarsigner -verify -strict -keystore "$key" -storepass android "$output" androiddebugkey
+          done
+          "$bt/zipalign" -c -P 16 4 "$apk"
+          "$bt/aapt" dump badging "$apk" > deliver/badging.txt
+          if grep -Fxq 'application-debuggable' deliver/badging.txt; then
+            echo 'Public APK allows Android debugging'; exit 1
+          fi
+          "$bt/aapt" dump permissions "$apk" > deliver/permissions.txt
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          permissions = Path('deliver/permissions.txt').read_text()
+          names = set(re.findall(r"uses-permission(?:-sdk-23)?: name='(android\.permission\.[^']+)'", permissions))
+          assert names == {'android.permission.CAMERA', 'android.permission.INTERNET', 'android.permission.RECORD_AUDIO', 'android.permission.REQUEST_INSTALL_PACKAGES'}
+          PY
+          python - <<'PY'
+          import hashlib, json, os, shutil, zipfile
+          from pathlib import Path
+          j = json.load(open('candidate/build-info.json'))
+          apk = next(Path('deliver').glob('*.apk'))
+          with zipfile.ZipFile(apk) as z:
+              assert z.testzip() is None
+          j.update(sha256=hashlib.sha256(apk.read_bytes()).hexdigest(), apk=apk.name,
+                   signing='existing development certificate', tag=os.environ['RELEASE_TAG'],
+                   signingCertificateSha256='4e16cc21d19cdcde840361cd34fbdcfbf901b48c6f8ff66ef473e7ddf4a05005')
+          Path('deliver/build-info.json').write_text(json.dumps(j, indent=2) + '\n')
+          # The legacy asset name remains readable by installed pre-rename updaters.
+          branded = apk.with_name(f'Omnialldoc-{j["version"]}-arm64-preview.apk')
+          shutil.copyfile(apk, branded)
+          checksums = [f'{j["sha256"]}  {name}\n' for name in (branded.name, apk.name)]
+          for pack in sorted(Path('deliver').glob('Omnialldoc-*-model.zip')):
+              with pack.open('rb') as stream:
+                  checksums.append(f'{hashlib.file_digest(stream, "sha256").hexdigest()}  {pack.name}\n')
+          Path('deliver/SHA256SUMS.txt').write_text(''.join(checksums))
+          PY
+          cp candidate/rust-licenses.json candidate/release-notes.md deliver/
+      - name: Publish verified preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tag_sha="$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)"
+          [[ "$tag_sha" == "$SOURCE_COMMIT" ]] || { echo 'Existing tag points to another commit'; exit 1; }
+          if gh release view "$RELEASE_TAG" --json isDraft > "$RUNNER_TEMP/release-state.json" 2>/dev/null; then
+            python -c 'import json,sys; assert json.load(open(sys.argv[1]))["isDraft"], "Refusing to overwrite a published release"' "$RUNNER_TEMP/release-state.json"
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --target "$SOURCE_COMMIT" --draft --prerelease --title "Omnialldoc $RELEASE_TAG" --notes-file deliver/release-notes.md
+          fi
+          gh release upload "$RELEASE_TAG" deliver/*.apk deliver/Omnialldoc-*-model.zip deliver/SHA256SUMS.txt deliver/build-info.json deliver/rust-licenses.json deliver/signature.txt --clobber
+          gh release edit "$RELEASE_TAG" --draft=false
+          gh release view "$RELEASE_TAG" --json url,assets

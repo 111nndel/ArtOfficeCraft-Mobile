@@ -24,8 +24,8 @@ def main():
     badging = subprocess.check_output([sdk / 'aapt', 'dump', 'badging', SOURCE], text=True)
     verify_release_manifest(badging)
     version = re.search(r"versionName='([0-9]+\.[0-9]+\.[0-9]+)'", badging)
-    if (not version or f"package: name='{PACKAGE}.qa3'" not in badging
-            or "application-label:'Omnialldoc QA 3'" not in badging
+    if (not version or f"package: name='{PACKAGE}.qa4'" not in badging
+            or "application-label:'Omnialldoc QA 4'" not in badging
             or f"launchable-activity: name='{PACKAGE}.MainActivity'" not in badging
             or not re.search(r"^native-code: 'arm64-v8a'\s*$", badging, re.M)):
         raise ValueError('Unexpected identity or launch activity for the ARM64 QA APK')
@@ -35,10 +35,10 @@ def main():
     manifest = subprocess.check_output(
         [sdk / 'aapt', 'dump', 'xmltree', SOURCE, 'AndroidManifest.xml'], text=True,
     )
-    if f'"{PACKAGE}.qa3.updates"' not in manifest:
+    if f'"{PACKAGE}.qa4.updates"' not in manifest:
         raise ValueError('The QA update provider must have its own authority')
 
-    target = Path('build/device-qa') / f'Omnialldoc-{version[1]}-QA3-arm64.apk'
+    target = Path('build/device-qa') / f'Omnialldoc-{version[1]}-QA4-arm64.apk'
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix='omni-device-qa-') as private:
         key = Path(private) / 'qa.p12'
