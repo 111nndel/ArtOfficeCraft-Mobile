@@ -18,7 +18,20 @@ function matches(n,p){return p instanceof RegExp?p.test(n.label):n.label.split('
 async function wait(p,timeout=45000){const end=Date.now()+timeout;while(Date.now()<end){const n=nodes().find(n=>matches(n,p));if(n)return n;await pause(150);}throw Error('UI not found: '+p);}
 async function reveal(p){for(let i=0;i<8;i++){const n=nodes().find(n=>matches(n,p));if(n)return n;command(['shell','input','swipe','540','1850','540','900','300']);await pause(150);}throw Error('Cannot reveal '+p);}
 function shot(name){fs.writeFileSync(path.join(proof,name+'.png'),command(['exec-out','screencap','-p'],true));}
-function requests(){const p=path.join(proof,'requests.jsonl');return fs.existsSync(p)?fs.readFileSync(p,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[];}
+function readEvidence(name) {
+  const file = path.join(proof, name);
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+}
+function requests() {
+  return readEvidence('requests.jsonl');
+}
+function requireCompleteDownload(mode) {
+  const complete = readEvidence('downloads.jsonl').some(
+    download => download.mode === mode && download.size > 0 && download.sent === download.size,
+  );
+  if (!complete) throw Error('APK transfer did not complete for ' + mode);
+}
 function mode(value){fs.writeFileSync(path.join(proof,'mode.txt'),value);}
 async function launch(){command(['shell','am','force-stop',pkg]);command(['shell','am','start','-n',pkg+'/.MainActivity']);await wait(/^Files(?:\n|$)/);}
 async function settings(version=fixture.currentVersion){tap(await wait('Settings'));await reveal(version+' · Preview');}
@@ -38,11 +51,13 @@ async function chooseMode(label){
   mode(bad);await check();
   tap(await reveal('Download update'));
   await wait('Could not check or download the update. Try again later.',120000);
+  requireCompleteDownload(bad);
   if(nodes().some(n=>n.label==='Install'))throw Error('Invalid APK was offered for install: '+bad);
   shot('update-rejected-'+bad);
  }
  mode('valid');await chooseMode('Automatically');
  await wait('Version '+fixture.nextVersion+' is ready to install',120000);shot('update-auto-ready');
+ requireCompleteDownload('valid');
  const before=requests().length;
  await launch();await settings();await reveal('Check for updates');
  await wait('Version '+fixture.nextVersion+' is ready to install');

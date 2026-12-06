@@ -10,16 +10,19 @@ import 'package:flutter/widgets.dart';
 // Keep the production URL/redirect/metadata parser. Route its HTTPS requests to
 // a disposable local fixture server; this adapter is absent from the public APK.
 class FixtureClient implements HttpClient {
+  static const _host = '127.0.0.1';
+  static const _port = 8765;
+
   final HttpClient client = HttpClient()
     ..userAgent = 'aoc-update-fixture-only'
     ..badCertificateCallback = (certificate, host, port) =>
-        host == '10.0.2.2' && port == 8765;
+        host == _host && port == _port;
   @override
   Future<HttpClientRequest> getUrl(Uri uri) => client.getUrl(
     Uri(
       scheme: 'https',
-      host: '10.0.2.2',
-      port: 8765,
+      host: _host,
+      port: _port,
       path: uri.path,
       query: uri.hasQuery ? uri.query : null,
     ),

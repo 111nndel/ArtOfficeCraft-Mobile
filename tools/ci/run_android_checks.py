@@ -127,13 +127,15 @@ def dictation_check(device, adb, output):
 
 
 
-def update_checks(device, apks, private, key, build_tools, output):
+def update_checks(device, adb, apks, private, key, build_tools, output):
     """Real app updater against HTTPS fixtures; QA signing keys never leave runner."""
     staging = ROOT / 'build/update-fixture'
     evidence = ROOT / 'build/app-update-qa'
     staging.mkdir(parents=True, exist_ok=True)
     evidence.mkdir(parents=True, exist_ok=True)
     (evidence / 'mode.txt').write_text('valid')
+    for name in ('requests.jsonl', 'downloads.jsonl', 'result.json'):
+        (evidence / name).unlink(missing_ok=True)
     match = re.search(r'^version: ([0-9]+)\.([0-9]+)\.([0-9]+)\+([0-9]+)$',
                       (ROOT / 'pubspec.yaml').read_text(), re.M)
     major, minor, patch, number = map(int, match.groups())
@@ -186,8 +188,15 @@ def update_checks(device, apks, private, key, build_tools, output):
                     if time.monotonic() > deadline or server.poll() is not None:
                         raise RuntimeError('Update fixture server failed to start') from None
                     time.sleep(0.2)
-            run(['node', 'tools/test_app_updates.js', device, qa_app, staging / 'fixture.json'],
-                output / 'test_app_updates.log', timeout=900)
+            # Serve the full APKs over the ADB transport instead of the
+            # emulator's virtual network. The client still downloads over HTTPS.
+            port = 'tcp:8765'
+            capture([*adb, 'reverse', '--no-rebind', port, port])
+            try:
+                run(['node', 'tools/test_app_updates.js', device, qa_app, staging / 'fixture.json'],
+                    output / 'test_app_updates.log', timeout=900)
+            finally:
+                capture([*adb, 'reverse', '--remove', port])
         finally:
             server.terminate()
             try:
@@ -291,7 +300,7 @@ def checks(device, output):
             print((ROOT / 'build/recents-021/result.json').read_text(), flush=True)
             run(['node', 'tools/test_grid_touch_import.js', device, signed],
                 output / 'test_grid_touch_import.log', timeout=420)
-            update_checks(device, apks, private, key, build_tools, output)
+            update_checks(device, adb, apks, private, key, build_tools, output)
         report['ordinaryApp'] = {'documentsLocal': True, 'updatePermissionsVerified': True, 'native16KiBAligned': True,
                                  'nonDebuggable': True, 'profileToReleaseUpgrade': True,
                                  'systemPickerAndTouchResize': True, 'externalViewAndShare': True,
