@@ -862,9 +862,20 @@ const english = <String, String>{
   "Для диктовки выберите более короткий абзац.": "Choose a shorter paragraph for dictation.",
   "Распознанный текст": "Recognized text",
   "Результат распознавания": "Recognition result",
-  "Поля документа не распознаны. Попробуйте снять документ целиком, без бликов.":
-      "Document fields could not be read. Photograph the whole document without glare.",
   "Поля документа": "Document fields",
+  "Поля не найдены. Можно использовать распознанный текст.":
+      "No fields found. The recognized text is still available.",
+  "Не удалось распознать поля. Можно использовать распознанный текст.":
+      "Could not read document fields. The recognized text is still available.",
+  "Открыть камеру": "Open camera",
+  "Открываем фотографии…": "Opening photos…",
+  "К результату": "Back to result",
+  "Камера недоступна. Можно выбрать фото.":
+      "Camera unavailable. You can choose a photo.",
+  "Разрешите доступ к камере или выберите фото.":
+      "Allow camera access or choose a photo.",
+  "Не удалось снять документ. Повторите попытку.":
+      "Could not capture the document. Try again.",
   "Действителен до": "Valid until",
   "Государство выдачи": "Issuing state",
   "Машиночитаемая строка паспорта не прошла проверку. Снимите нижние две строки прямо, без бликов.": "The passport scan failed its checks. Photograph the two bottom lines straight on, without glare.",
@@ -886,11 +897,11 @@ const english = <String, String>{
   "Разрешите доступ к микрофону.": "Allow microphone access.",
   "Микрофон вернул неподдерживаемый формат звука.": "The microphone returned an unsupported audio format.",
   "{0} · офлайн": "{0} · offline",
-  "Для подготовки требуется {0} МБ свободного места.":
-      "Preparing the model requires {0} MB of free space.",
   "Не удалось проверить модель диктовки.": "Could not check the dictation model.",
-  "Не удалось подготовить модель диктовки. Проверьте свободное место.":
-      "Could not prepare the dictation model. Check your free space.",
+  "Не удалось подготовить модель диктовки. Повторите попытку.":
+      "Could not prepare the dictation model. Try again.",
+  "Недостаточно места для диктовки. Освободите место и повторите.":
+      "Not enough storage for dictation. Free some space and try again.",
   "Не удалось удалить модель диктовки.": "Could not remove the dictation model.",
   "Офлайн-модели": "Offline models",
   "Текст на фото и сканах": "Text in photos and scans",
@@ -902,14 +913,14 @@ const english = <String, String>{
   "Не удалось прочитать список моделей.": "Could not read the model list.",
   "Вернуть встроенную модель": "Restore built-in model",
   "Установить пакет из файла": "Install a pack from a file",
-  "Освободить место диктовки": "Free dictation storage",
-  "Подготовить диктовку": "Prepare dictation",
+  "Удалить локальную копию модели": "Remove the local model copy",
   "Подготавливаем модель и микрофон…": "Preparing the model and microphone…",
   "Завершаем диктовку…": "Finishing dictation…",
   "Речь не распознана. Попробуйте ещё раз.": "Speech was not recognized. Try again.",
-  "Офлайн-диктовка недоступна на этом устройстве.": "Offline dictation is unavailable on this device.",
-  "Не удалось выполнить действие. Проверьте фото или разрешения.":
-      "Could not complete the action. Check the photo or permissions.",
+  "Не удалось начать или завершить диктовку. Повторите попытку.":
+      "Could not start or finish dictation. Try again.",
+  "Не удалось выполнить действие. Повторите попытку.":
+      "Could not complete the action. Try again.",
   "Текст не распознан. Попробуйте фото с лучшим освещением.": "No text found. Try taking a photo in brighter light.",
   "Заменить текущий результат новым фото?": "Replace the current result with another photo?",
   "Не удалось восстановить выбранное фото.": "Could not recover the selected photo.",

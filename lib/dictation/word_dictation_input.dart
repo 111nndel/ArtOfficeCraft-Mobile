@@ -20,4 +20,5 @@ abstract interface class WordDictationInput {
 enum WordDictationFailure implements Exception {
   microphonePermission,
   microphoneFormat,
+  storageFull,
 }

@@ -10,20 +10,19 @@ import '../ui/plain_text_actions.dart';
 import '../workspace/editor_kind.dart';
 import 'capture_data.dart';
 import 'capture_platform.dart';
+import 'document_camera.dart';
 import 'passport_mrz.dart';
 import 'structured_ocr.dart';
 
 class CaptureScreen extends StatefulWidget {
   const CaptureScreen({
     super.key,
-    required this.source,
     required this.storage,
     required this.openFile,
     this.recoveredPhoto,
     this.saveData = MobileDocumentFiles.saveData,
   });
 
-  final CaptureSource source;
   final ApplicationStorage storage;
   final Future<void> Function(EditorKind kind, Uint8List bytes, String name)
   openFile;
@@ -39,25 +38,26 @@ class _CaptureScreenState extends State<CaptureScreen> {
   List<CaptureField> _fields = [];
   Uint8List? _photo;
   String? _status, _error;
+  bool _showFields = false, _readingFields = false, _takingPhoto = false;
+  late bool _showCamera = widget.recoveredPhoto == null;
   bool get _busy => _status != null;
-  bool get _hasResult => _fields.isNotEmpty || _text.text.trim().isNotEmpty;
+  bool get _hasResult => _showFields
+      ? _fields.any((field) => field.value.trim().isNotEmpty)
+      : _text.text.trim().isNotEmpty;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (widget.recoveredPhoto case final Uint8List photo) {
-        _run('Распознаём фото…', () => _recognizePhoto(photo));
-      } else {
-        _pick(widget.source);
-      }
-    });
+    if (widget.recoveredPhoto case final Uint8List photo) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scan(photo);
+      });
+    }
   }
 
   @override
   void dispose() {
-    closeStructuredOcr().ignore();
+    if (_readingFields) closeStructuredOcr().ignore();
     _text.dispose();
     super.dispose();
   }
@@ -75,8 +75,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
         setState(
           () => _error = switch (error) {
             FormatException(:final message) => message,
-            _ =>
-              'Не удалось выполнить действие. Проверьте фото или разрешения.',
+            _ => 'Не удалось выполнить действие. Повторите попытку.',
           },
         );
       }
@@ -87,97 +86,88 @@ class _CaptureScreenState extends State<CaptureScreen> {
     }
   }
 
-  Future<void> _pick(CaptureSource source) async {
-    if (_busy) return;
-    if (_hasResult) {
-      final replace = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const UiText('Заменить текущий результат новым фото?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const UiText('Отмена'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const UiText('Продолжить'),
-            ),
-          ],
-        ),
-      );
-      if (!mounted || replace != true) return;
+  Future<void> _pick() => _run('Открываем фотографии…', () async {
+    final photo = await pickCapturePhoto();
+    if (mounted && photo != null) {
+      setState(() => _status = 'Распознаём фото…');
+      await _recognizePhoto(photo);
     }
-    await _run('Распознаём фото…', () async {
-      final photo = await pickCapturePhoto(source);
-      if (mounted && photo != null) await _recognizePhoto(photo);
-    });
-  }
+  });
+
+  Future<void> _scan(Uint8List photo) =>
+      _run('Распознаём фото…', () => _recognizePhoto(photo));
 
   Future<void> _recognizePhoto(Uint8List photo) async {
-    setState(() {
-      _photo = photo;
-      _fields = [];
-      _text.clear();
-    });
-    final result = await bundledPdfImageOcr(widget.storage).recognize(photo);
+    setState(() => _showCamera = false);
+    final ocr = bundledPdfImageOcr(widget.storage);
+    final result = await ocr.recognize(photo);
     if (!mounted) return;
     final text = result.text.trim();
-    _text.text = text;
+    var fields = <CaptureField>[];
     if (looksLikePassport(text)) {
-      await _recognizePassport(photo);
-      return;
+      try {
+        fields = await recognizePassportPhoto(photo, ocr.recognizeMrz);
+      } catch (_) {
+        // The first OCR pass is still available if MRZ recognition fails.
+      }
     }
-    if (_text.text.isEmpty) {
+    if (!mounted) return;
+    setState(() {
+      _photo = photo;
+      _fields = fields;
+      _showFields = fields.isNotEmpty;
+      _text.text = text;
+    });
+    if (text.isEmpty && fields.isEmpty) {
       throw const FormatException(
         'Текст не распознан. Попробуйте фото с лучшим освещением.',
       );
     }
   }
 
-  Future<void> _recognizeDocumentFields(Uint8List photo) async {
-    final structured = await readStructuredDocument(photo);
-    if (!mounted) return;
-    if (structured == null) {
-      await _recognizePassport(photo, fromDocumentFields: true);
+  Future<void> _recognizeDocumentFields() async {
+    final photo = _photo;
+    if (photo == null) return;
+    if (_fields.isNotEmpty) {
+      setState(() {
+        _showFields = true;
+        _error = null;
+      });
       return;
     }
-    setState(() {
-      _fields = structured.fields;
-      _text.clear();
-    });
-  }
-
-  Future<void> _recognizePassport(
-    Uint8List photo, {
-    bool fromDocumentFields = false,
-  }) async {
-    final ocr = bundledPdfImageOcr(widget.storage);
-    final fields = await recognizePassportPhoto(photo, ocr.recognizeMrz);
-    if (!mounted) return;
-    if (fields.isEmpty) {
-      if (fromDocumentFields && !looksLikePassport(_text.text)) {
+    await _run('Распознаём поля…', () async {
+      _readingFields = true;
+      try {
+        final structured = await readStructuredDocument(photo);
+        if (!mounted) return;
+        if (structured == null || structured.fields.isEmpty) {
+          throw const FormatException(
+            'Поля не найдены. Можно использовать распознанный текст.',
+          );
+        }
+        setState(() {
+          _fields = structured.fields;
+          _showFields = true;
+        });
+      } on PlatformException {
         throw const FormatException(
-          'Поля документа не распознаны. Попробуйте снять документ целиком, без бликов.',
+          'Не удалось распознать поля. Можно использовать распознанный текст.',
         );
+      } finally {
+        _readingFields = false;
       }
-      throw const FormatException(
-        'Машиночитаемая строка паспорта не прошла проверку. Снимите нижние две строки прямо, без бликов.',
-      );
-    }
-    setState(() {
-      _fields = fields;
-      _text.clear();
     });
   }
 
-  CaptureData get _data => CaptureData(
-    text: _text.text,
-    fields: [
-      for (final field in _fields)
-        CaptureField(tr(context, field.label), field.value),
-    ],
-  );
+  CaptureData get _data => _showFields
+      ? CaptureData(
+          fields: [
+            for (final field in _fields)
+              if (field.value.trim().isNotEmpty)
+                CaptureField(tr(context, field.label), field.value),
+          ],
+        )
+      : CaptureData(text: _text.text);
 
   Future<void> _openOffice(EditorKind kind) {
     final name = '${tr(context, 'Результат распознавания')}.${kind.extension}';
@@ -196,129 +186,204 @@ class _CaptureScreenState extends State<CaptureScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const UiText('Сканирование')),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(
         children: [
-          if (_photo case final Uint8List photo)
-            Image.memory(
-              photo,
-              height: 180,
-              fit: BoxFit.contain,
-              cacheHeight: 480,
+          ListTile(
+            title: UiText(
+              'Сканирование',
+              style: Theme.of(context).textTheme.titleLarge,
             ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: _busy ? null : () => _pick(CaptureSource.camera),
-                icon: const Icon(Icons.photo_camera_outlined),
-                label: const UiText('Снять документ'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : () => _pick(CaptureSource.gallery),
-                icon: const Icon(Icons.photo_library_outlined),
-                label: const UiText('Выбрать фото'),
-              ),
-              if (_photo case final Uint8List photo) ...[
-                FilledButton.tonalIcon(
-                  onPressed: _busy
-                      ? null
-                      : () => _run(
-                          'Распознаём поля…',
-                          () => _recognizeDocumentFields(photo),
-                        ),
-                  icon: const Icon(Icons.badge_outlined),
-                  label: const UiText('Поля документа'),
-                ),
-              ],
-            ],
+            trailing: IconButton(
+              tooltip: tr(context, 'Закрыть'),
+              onPressed: () => Navigator.maybePop(context),
+              icon: const Icon(Icons.close),
+            ),
           ),
-          if (_status case final String status) ...[
-            const SizedBox(height: 12),
-            const LinearProgressIndicator(),
-            UiText(status),
-          ],
-          if (_error case final String error)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: UiText(
-                error,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ),
-          const SizedBox(height: 16),
-          for (final (index, field) in _fields.indexed)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: TextFormField(
-                key: ValueKey((index, field.label, _fields)),
-                initialValue: field.value,
-                readOnly: _busy,
-                maxLength: 4096,
-                decoration: InputDecoration(
-                  labelText: tr(context, field.label),
-                  helperText: field.needsReview
-                      ? tr(context, 'Проверьте распознанное поле')
-                      : null,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (text) => _fields[index] = CaptureField(
-                  field.label,
-                  text,
-                  needsReview: field.needsReview,
-                ),
-              ),
-            ),
-          if (_fields.isEmpty || _text.text.isNotEmpty)
-            TextField(
-              key: const Key('capture-reviewed-text'),
-              controller: _text,
-              readOnly: _busy,
-              minLines: 4,
-              maxLines: 12,
-              maxLength: 32000,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: tr(context, 'Распознанный текст'),
-                border: const OutlineInputBorder(),
-              ),
-            ),
-          const SizedBox(height: 16),
-          if (_hasResult) ...[
-            PlainTextActions(
-              text: () => _data.documentText,
-              name: "${tr(context, 'Результат распознавания')}.txt",
-              saveData: widget.saveData,
-              enabled: !_busy,
-            ),
-            const SizedBox(height: 12),
-          ],
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: _busy || !_hasResult
-                    ? null
-                    : () => _openOffice(EditorKind.excel),
-                icon: const Icon(Icons.table_chart_outlined),
-                label: const UiText('В Excel'),
-              ),
-              OutlinedButton(
-                onPressed: _busy || !_hasResult
-                    ? null
-                    : () => _openOffice(EditorKind.word),
-                child: const UiText('В Word'),
-              ),
-            ],
-          ),
+          Expanded(child: _showCamera ? _cameraPanel() : _review()),
         ],
       ),
     ),
+  );
+
+  Widget _cameraPanel() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+    child: Column(
+      children: [
+        Expanded(
+          child: DocumentCamera(
+            onPhoto: _scan,
+            enabled: !_busy,
+            onTakingChanged: (taking) => setState(() => _takingPhoto = taking),
+          ),
+        ),
+        if (_status case final String status) UiText(status),
+        if (_error case final String error) _errorMessage(error),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          children: [
+            TextButton.icon(
+              onPressed: _busy || _takingPhoto ? null : _pick,
+              icon: const Icon(Icons.photo_library_outlined),
+              label: const UiText('Выбрать фото'),
+            ),
+            if (_photo != null)
+              TextButton(
+                onPressed: _busy || _takingPhoto
+                    ? null
+                    : () => setState(() => _showCamera = false),
+                child: const UiText('К результату'),
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  Widget _errorMessage(String error) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: UiText(
+      error,
+      style: TextStyle(color: Theme.of(context).colorScheme.error),
+    ),
+  );
+
+  Widget _review() => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      if (_photo case final Uint8List photo)
+        Image.memory(photo, height: 180, fit: BoxFit.contain, cacheHeight: 480),
+      if (!_busy) ...[
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            TextButton.icon(
+              onPressed: () => setState(() {
+                _showCamera = true;
+                _error = null;
+              }),
+              icon: const Icon(Icons.photo_camera_outlined),
+              label: const UiText('Открыть камеру'),
+            ),
+            TextButton.icon(
+              onPressed: _pick,
+              icon: const Icon(Icons.photo_library_outlined),
+              label: const UiText('Выбрать фото'),
+            ),
+          ],
+        ),
+      ],
+      if (_photo != null) ...[
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: UiText('Текст')),
+              ButtonSegment(value: true, label: UiText('Поля документа')),
+            ],
+            selected: {_showFields},
+            onSelectionChanged: _busy
+                ? null
+                : (selection) {
+                    if (selection.single) {
+                      _recognizeDocumentFields();
+                    } else {
+                      setState(() {
+                        _showFields = false;
+                        _error = null;
+                      });
+                    }
+                  },
+          ),
+        ),
+      ],
+      if (_status case final String status) ...[
+        const SizedBox(height: 12),
+        const LinearProgressIndicator(),
+        UiText(status),
+      ],
+      if (_error case final String error) _errorMessage(error),
+      const SizedBox(height: 16),
+      if (_showFields)
+        for (final (index, field) in _fields.indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: TextFormField(
+              key: ValueKey((index, field.label, _fields)),
+              initialValue: field.value,
+              readOnly: _busy,
+              minLines: 1,
+              maxLines: 3,
+              maxLength: 4096,
+              decoration: InputDecoration(
+                labelText: tr(context, field.label),
+                counterText: '',
+                helperMaxLines: 2,
+                helperText: field.needsReview
+                    ? tr(context, 'Проверьте распознанное поле')
+                    : null,
+                border: const OutlineInputBorder(),
+              ),
+              onChanged: (text) => setState(() {
+                _fields[index] = CaptureField(
+                  field.label,
+                  text,
+                  needsReview: field.needsReview,
+                );
+              }),
+            ),
+          ),
+      if (!_showFields && _photo != null)
+        TextField(
+          key: const Key('capture-reviewed-text'),
+          controller: _text,
+          readOnly: _busy,
+          minLines: 4,
+          maxLines: 12,
+          maxLength: 32000,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            labelText: tr(context, 'Распознанный текст'),
+            counterText: '',
+            border: const OutlineInputBorder(),
+          ),
+        ),
+      const SizedBox(height: 16),
+      if (_hasResult) ...[
+        PlainTextActions(
+          text: () => _data.documentText,
+          name: "${tr(context, 'Результат распознавания')}.txt",
+          saveData: widget.saveData,
+          enabled: !_busy,
+        ),
+        const SizedBox(height: 12),
+      ],
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          OutlinedButton.icon(
+            onPressed: _busy || !_hasResult
+                ? null
+                : () => _openOffice(EditorKind.excel),
+            icon: const Icon(Icons.table_chart_outlined),
+            label: const UiText('В Excel'),
+          ),
+          OutlinedButton(
+            onPressed: _busy || !_hasResult
+                ? null
+                : () => _openOffice(EditorKind.word),
+            child: const UiText('В Word'),
+          ),
+        ],
+      ),
+    ],
   );
 }

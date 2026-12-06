@@ -4,11 +4,50 @@ import 'dart:io';
 import 'package:artofficecraft_mobile/capture/structured_ocr.dart';
 import 'package:artofficecraft_mobile/dictation/gigaam_dictation.dart';
 import 'package:artofficecraft_mobile/platform/application_storage.dart';
+import 'package:artofficecraft_mobile/main.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets(
+    'The scanner opens and takes a picture with the Android camera offline',
+    (tester) async {
+      await tester.pumpWidget(const OmnialldocApp(initialLanguage: 'ru'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Распознавание'));
+      final shutter = find.widgetWithText(FilledButton, 'Снять документ');
+      final limit = DateTime.now().add(const Duration(seconds: 25));
+      while (shutter.evaluate().isEmpty ||
+          tester.widget<FilledButton>(shutter).onPressed == null) {
+        if (DateTime.now().isAfter(limit)) {
+          fail('The scanner did not start streaming from the Android camera');
+        }
+        await tester.pump(const Duration(milliseconds: 150));
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      }
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(AndroidView), findsOneWidget);
+      await tester.tap(shutter);
+      final review = find.byKey(const Key('capture-reviewed-text'));
+      final captureLimit = DateTime.now().add(const Duration(minutes: 2));
+      while (review.evaluate().isEmpty) {
+        if (DateTime.now().isAfter(captureLimit)) {
+          fail('The scanner did not load the captured photo into review');
+        }
+        await tester.pump(const Duration(milliseconds: 150));
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      }
+      expect(find.byType(AndroidView), findsNothing);
+      await tester.tap(find.byTooltip('Закрыть'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    timeout: const Timeout(Duration(minutes: 4)),
+  );
 
   testWidgets('Android microphone supplies PCM and GigaAM loads on device', (
     tester,

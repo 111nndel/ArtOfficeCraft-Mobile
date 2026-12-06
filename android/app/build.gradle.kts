@@ -5,9 +5,11 @@ plugins {
 }
 
 val structuredOcr = layout.projectDirectory.dir("build/structured-ocr")
+val deviceQa = providers.environmentVariable("OMNI_DEVICE_QA").orNull == "1"
+val appNamespace = "ai.artofficecraft.artofficecraft_mobile"
 
 android {
-    namespace = "ai.artofficecraft.artofficecraft_mobile"
+    namespace = appNamespace
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
     compileOptions {
@@ -17,7 +19,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "ai.artofficecraft.artofficecraft_mobile"
+        applicationId = if (deviceQa) "$appNamespace.qa2" else appNamespace
+        manifestPlaceholders["omniAppLabel"] = if (deviceQa) "Omnialldoc QA 2" else "Omnialldoc"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -45,6 +48,9 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation(files(structuredOcr.file("onnxruntime-java.jar")))
     implementation("org.opencv:opencv:4.13.0")
+    implementation("androidx.camera:camera-camera2:1.5.3")
+    implementation("androidx.camera:camera-lifecycle:1.5.3")
+    implementation("androidx.camera:camera-view:1.5.3")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
 }
 

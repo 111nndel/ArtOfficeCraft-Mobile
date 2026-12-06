@@ -1,15 +1,15 @@
 package ai.artofficecraft.artofficecraft_mobile
 
 import android.app.Activity
-import android.content.pm.ApplicationInfo
-import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
+import java.util.concurrent.Executor
 
 /** Local image processing and cleanup of app-private image picker copies. */
-class CapturePlatform(private val activity: Activity, messenger: BinaryMessenger) {
+class CapturePlatform(private val activity: Activity, messenger: BinaryMessenger, writer: Executor) {
+    private val structured = StructuredOcrClient(activity.applicationContext, writer)
     private val channel = MethodChannel(
         messenger, "omni/capture", StandardMethodCodec.INSTANCE, messenger.makeBackgroundTaskQueue(),
     )
@@ -28,25 +28,13 @@ class CapturePlatform(private val activity: Activity, messenger: BinaryMessenger
                     result.success(null)
                 }
                 "structuredOcr" -> {
-                    try {
-                        val photo = requireNotNull(call.arguments as? ByteArray)
-                        result.success(StructuredOcr.read(activity.applicationContext, photo))
-                    } catch (_: Exception) {
-                        result.error("STRUCTURED_OCR", "Document recognition failed", null)
-                    } catch (error: LinkageError) {
-                        if (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-                            Log.e("OmnialldocOCR", "Native OCR linkage failed", error)
-                        }
-                        result.error("STRUCTURED_OCR", "Document recognition runtime unavailable", null)
-                    }
+                    val photo = call.arguments as? ByteArray
+                    if (photo == null) result.error("STRUCTURED_OCR", "Invalid photo", null)
+                    else structured.read(photo, result)
                 }
                 "closeStructuredOcr" -> {
-                    try {
-                        StructuredOcr.close()
-                        result.success(null)
-                    } catch (_: Exception) {
-                        result.error("STRUCTURED_OCR", "Cannot close document recognition", null)
-                    }
+                    structured.cancel()
+                    result.success(null)
                 }
                 "structuredOcrLicenses" -> result.success(StructuredOcr.licenses(activity))
                 else -> result.notImplemented()
@@ -55,6 +43,7 @@ class CapturePlatform(private val activity: Activity, messenger: BinaryMessenger
     }
 
     fun close() {
+        structured.cancel()
         channel.setMethodCallHandler(null)
     }
 }

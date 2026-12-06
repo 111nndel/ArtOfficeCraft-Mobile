@@ -7,13 +7,9 @@ import 'package:image_picker/image_picker.dart';
 
 const _captureChannel = MethodChannel('omni/capture');
 
-enum CaptureSource { camera, gallery }
-
-Future<Uint8List?> pickCapturePhoto(CaptureSource source) async {
+Future<Uint8List?> pickCapturePhoto() async {
   final selected = await ImagePicker().pickImage(
-    source: source == CaptureSource.camera
-        ? ImageSource.camera
-        : ImageSource.gallery,
+    source: ImageSource.gallery,
     maxWidth: 2800,
     maxHeight: 2800,
     imageQuality: 94,
@@ -27,6 +23,8 @@ Future<Uint8List?> recoverCapturePhoto() async {
   final files = data.files;
   return files == null || files.isEmpty ? null : readCapturePhoto(files.first);
 }
+
+Future<Uint8List> readCameraPhoto(String path) => readCapturePhoto(XFile(path));
 
 Future<Uint8List> readCapturePhoto(XFile file) async {
   try {

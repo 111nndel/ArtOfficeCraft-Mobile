@@ -1,11 +1,11 @@
 # Document capture in Omnialldoc
 
-The scanner button opens the Recognition menu. Choose **Take document photo** to start capture. The review screen also offers **Choose photo** and allows text and fields to be corrected before exporting. Blank files start from the format cards on Home.
+The scanner button opens the Android camera directly in a sheet over the workspace. **Choose photo** is available in the same sheet. Text and any supported document fields can be corrected before exporting. Blank files start from the format cards on Home.
 
 | Input | Recognition | Result |
 | --- | --- | --- |
 | Camera or photo library | Bundled PP-OCRv5 detection and Russian/English text recognition, in the existing image OCR worker | Editable text |
-| Supported Russian identity or civil registration form, using **Document fields** | Local RussianDocsOCR classification, alignment, field detection and recognition | Editable fields, marked for review where required |
+| Supported Russian identity or civil registration form, using **Document fields** in the review sheet | Local RussianDocsOCR classification, alignment, field detection and recognition | Editable fields, marked for review where required |
 | Russian internal passport or ICAO TD3 passport with readable machine-readable lines | Local cropped OCR and check digits | Editable passport fields |
 | Current PDF page or all pages | PDFCraft extracts the existing text layer. Scanned pages use the bundled Russian and English OCR models. | Copy text or save UTF-8 TXT |
 
@@ -20,14 +20,14 @@ the page-text reader. When the form recognizer yields no fields, the scanner
 tries the Latin passport recognizer and uses the printed MRZ check digits to
 validate its result. Review the extracted fields against the original photo.
 
-The form engine unpacks its verified assets into app-private storage on first use.
+The form engine unpacks its verified assets into app-private storage on first use. The Android service runs in a private process and receives photos via an anonymous pipe. If it exits, the review sheet keeps the text from PP-OCR. The camera uses [AndroidX CameraX 1.5.3](https://developer.android.com/jetpack/androidx/releases/camera), distributed under Apache-2.0.
 The application and its bundled files work without a network connection.
 
 ## Dictation in Word
 
-Open a document in Word and tap the microphone. Prepare the bundled GigaAM-v4 model once, then start dictation. The app shows the space needed to unpack the current model. The same model handles Russian and English. Dictation runs in one session until you stop. The preview refreshes while you speak. Pause briefly between phrases for the clearest boundaries. Review the transcript before inserting at the cursor or over the selection. Insertion is one undoable edit.
+Open a document in Word and tap the microphone. Start dictation. The app prepares the bundled GigaAM-v4 model automatically on first use and shows when it is ready to listen. The same model handles Russian and English. Dictation runs in one session until you stop. The preview refreshes while you speak. Pause briefly between phrases for the clearest boundaries. Review the transcript before inserting at the cursor or over the selection. Insertion is one undoable edit.
 
-Omnialldoc uses GigaAM-v4 as its only dictation engine. Dart captures PCM from the platform microphone and runs the pinned [GigaAM-v4 CTC E2E INT8 export](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/offline-ctc/nemo/gigaam-v4.html) in a worker isolate through sherpa-onnx. The offline model receives short utterances split at pauses, or at the model window limit during uninterrupted speech. Silent fragments are skipped. Microphone audio is processed locally. Completed PCM windows waiting for inference use temporary app-local files, deleted after decoding or closing the session, so a slow recognizer does not stop the microphone or accumulate an unbounded RAM queue. A dictated Word paragraph is bounded by the document editor; an oversized transcript remains available for editing or copying. The dialog also lets you remove the unpacked copy to free space.
+Omnialldoc uses GigaAM-v4 as its only dictation engine. Dart captures PCM from the platform microphone and runs the pinned [GigaAM-v4 CTC E2E INT8 export](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/offline-ctc/nemo/gigaam-v4.html) in a worker isolate through sherpa-onnx. The offline model receives short utterances split at pauses, or at the model window limit during uninterrupted speech. Silent fragments are skipped. Microphone audio is processed locally. Completed PCM windows waiting for inference use temporary app-local files, deleted after decoding or closing the session, so a slow recognizer does not stop the microphone or accumulate an unbounded RAM queue. A dictated Word paragraph is bounded by the document editor; an oversized transcript remains available for editing or copying. The dialog also lets you remove the unpacked copy.
 
 The public name is Omnialldoc. The existing GitHub update endpoint, Android package ID and signing certificate are preserved for upgrades. Published previews have an Omnialldoc download name and an identical compatibility asset for installed updaters.
 

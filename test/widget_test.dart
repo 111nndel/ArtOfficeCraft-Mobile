@@ -1,23 +1,23 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:artofficecraft_mobile/main.dart';
 
 void main() {
-  testWidgets('Omnialldoc recognition menu offers document capture', (
+  testWidgets('One scanner tap opens the capture sheet over Home', (
     tester,
   ) async {
     await tester.pumpWidget(const OmnialldocApp(initialLanguage: 'ru'));
     await tester.tap(find.byTooltip('Распознавание'));
     await tester.pumpAndSettle();
-    expect(find.text('Снять документ'), findsOneWidget);
-    expect(find.text('Выбрать фото'), findsNothing);
-    expect(find.text('Диктовка'), findsNothing);
-    expect(find.text('Что создадим?'), findsNothing);
-    await tester.tap(find.text('Снять документ'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(BottomSheet), findsOneWidget);
     expect(find.text('Сканирование'), findsOneWidget);
+    expect(find.text('Omnialldoc'), findsOneWidget);
     expect(find.text('Выбрать фото'), findsOneWidget);
     expect(find.text('Сохранить HTML'), findsNothing);
+    await tester.tap(find.byTooltip('Закрыть'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('Omnialldoc'), findsOneWidget);
   });
 
   testWidgets('Home shows four editors and opens spreadsheet', (tester) async {

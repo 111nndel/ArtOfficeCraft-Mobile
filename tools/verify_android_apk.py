@@ -12,8 +12,8 @@ from pathlib import Path
 
 def verify_update_permissions(permissions):
     names = set(re.findall(r"uses-permission(?:-sdk-23)?: name='(android\.permission\.[^']+)'", permissions))
-    if names != {'android.permission.INTERNET', 'android.permission.RECORD_AUDIO', 'android.permission.REQUEST_INSTALL_PACKAGES'}:
-        raise ValueError('Expected network, dictation microphone and installer permissions')
+    if names != {'android.permission.CAMERA', 'android.permission.INTERNET', 'android.permission.RECORD_AUDIO', 'android.permission.REQUEST_INSTALL_PACKAGES'}:
+        raise ValueError('Expected scanner camera, network, dictation microphone and installer permissions')
 
 
 def verify_release_manifest(badging):

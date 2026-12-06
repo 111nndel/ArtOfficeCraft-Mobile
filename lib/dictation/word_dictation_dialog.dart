@@ -21,7 +21,7 @@ class _WordDictationDialogState extends State<WordDictationDialog>
   bool _listening = false, _stopping = false, _readyToSpeak = false;
   bool _checking = true, _installed = false;
   String? _modelName;
-  int? _modelBytes, _preparationProgress;
+  double? _preparationProgress;
 
   bool get _working => _checking || _listening;
 
@@ -43,7 +43,6 @@ class _WordDictationDialogState extends State<WordDictationDialog>
     try {
       final status = await widget.input.status();
       _modelName = status.modelName;
-      _modelBytes = status.modelBytes;
       _installed = status.installed;
     } catch (_) {
       _error = 'Не удалось проверить модель диктовки.';
@@ -52,47 +51,47 @@ class _WordDictationDialogState extends State<WordDictationDialog>
     }
   }
 
-  Future<void> _changeModel({required bool install}) async {
+  Future<void> _removeModel() async {
     if (_working) return;
     setState(() {
       _checking = true;
       _error = null;
-      _preparationProgress = install ? 0 : null;
     });
     try {
-      if (install) {
-        await widget.input.install((progress) {
-          final percent = progress == null ? null : (progress * 100).round();
-          if (mounted && _preparationProgress != percent) {
-            setState(() => _preparationProgress = percent);
-          }
-        });
-        _installed = true;
-      } else {
-        await widget.input.remove();
-        final status = await widget.input.status();
-        _modelName = status.modelName;
-        _modelBytes = status.modelBytes;
-        _installed = status.installed;
-      }
+      await widget.input.remove();
+      await _checkModel();
     } catch (_) {
-      _error = install
-          ? 'Не удалось подготовить модель диктовки. Проверьте свободное место.'
-          : 'Не удалось удалить модель диктовки.';
-    } finally {
-      if (mounted) setState(() => _checking = false);
+      if (mounted) {
+        setState(() {
+          _checking = false;
+          _error = 'Не удалось удалить модель диктовки.';
+        });
+      }
     }
   }
 
   Future<void> _listen() async {
-    if (_working || !_installed) return;
+    if (_working) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _listening = true;
       _readyToSpeak = false;
       _error = null;
     });
+    final preparing = !_installed;
+    var recording = false;
     try {
+      if (preparing) {
+        await widget.input.install((progress) {
+          if (mounted) setState(() => _preparationProgress = progress);
+        });
+        if (!mounted) return;
+        setState(() {
+          _installed = true;
+          _preparationProgress = null;
+        });
+      }
+      recording = true;
       final recognized = await widget.input.listen(
         onReady: () {
           if (mounted) setState(() => _readyToSpeak = true);
@@ -123,7 +122,11 @@ class _WordDictationDialogState extends State<WordDictationDialog>
             'Разрешите доступ к микрофону.',
           WordDictationFailure.microphoneFormat =>
             'Микрофон вернул неподдерживаемый формат звука.',
-          _ => 'Офлайн-диктовка недоступна на этом устройстве.',
+          WordDictationFailure.storageFull =>
+            'Недостаточно места для диктовки. Освободите место и повторите.',
+          _ when !recording =>
+            'Не удалось подготовить модель диктовки. Повторите попытку.',
+          _ => 'Не удалось начать или завершить диктовку. Повторите попытку.',
         },
       );
     } finally {
@@ -132,6 +135,7 @@ class _WordDictationDialogState extends State<WordDictationDialog>
           _listening = false;
           _stopping = false;
           _partial = null;
+          _preparationProgress = null;
         });
       }
     }
@@ -168,22 +172,14 @@ class _WordDictationDialogState extends State<WordDictationDialog>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (_modelName case final String name) UiText('$name · офлайн'),
-          if (!_installed && _modelBytes != null)
-            UiText(
-              'Для подготовки требуется ${(_modelBytes! / 1000000).ceil()} МБ свободного места.',
-            ),
-          if (_checking) ...[
+          if (_checking || (_listening && !_readyToSpeak)) ...[
             const SizedBox(height: 8),
-            LinearProgressIndicator(
-              value: _preparationProgress == null
-                  ? null
-                  : _preparationProgress! / 100,
-            ),
+            LinearProgressIndicator(value: _preparationProgress),
           ],
           if (_installed && !_working)
             TextButton(
-              onPressed: () => _changeModel(install: false),
-              child: const UiText('Освободить место диктовки'),
+              onPressed: _removeModel,
+              child: const UiText('Удалить локальную копию модели'),
             ),
           const SizedBox(height: 12),
           TextField(
@@ -238,22 +234,15 @@ class _WordDictationDialogState extends State<WordDictationDialog>
         onPressed: () => Navigator.pop(context),
         child: const UiText('Отмена'),
       ),
-      if (!_installed)
-        FilledButton.tonalIcon(
-          onPressed: _working ? null : () => _changeModel(install: true),
-          icon: const Icon(Icons.mic_none),
-          label: const UiText('Подготовить диктовку'),
-        )
-      else
-        TextButton.icon(
-          onPressed: _checking || _stopping
-              ? null
-              : _listening
-              ? _stop
-              : _listen,
-          icon: Icon(_listening ? Icons.stop : Icons.mic_none),
-          label: UiText(_listening ? 'Завершить диктовку' : 'Начать диктовку'),
-        ),
+      TextButton.icon(
+        onPressed: _checking || _stopping || (_listening && !_readyToSpeak)
+            ? null
+            : _listening
+            ? _stop
+            : _listen,
+        icon: Icon(_listening ? Icons.stop : Icons.mic_none),
+        label: UiText(_listening ? 'Завершить диктовку' : 'Начать диктовку'),
+      ),
       FilledButton(
         onPressed:
             _working || _text.text.trim().isEmpty || _text.text.length > 32000

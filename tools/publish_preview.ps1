@@ -26,8 +26,8 @@ try {
     if ($LASTEXITCODE -ne 0) {throw 'Could not inspect Android permissions'}
     $androidPermissions = [regex]::Matches(($permissions -join "`n"), "uses-permission(?:-sdk-23)?: name='(android\.permission\.[^']+)'") |
         ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
-    if (($androidPermissions -join ',') -ne 'android.permission.INTERNET,android.permission.RECORD_AUDIO,android.permission.REQUEST_INSTALL_PACKAGES') {
-        throw 'Expected only Internet, microphone and package-installer permissions'
+    if (($androidPermissions -join ',') -ne 'android.permission.CAMERA,android.permission.INTERNET,android.permission.RECORD_AUDIO,android.permission.REQUEST_INSTALL_PACKAGES') {
+        throw 'Expected only camera, Internet, microphone and package-installer permissions'
     }
     $badging = & (Join-Path $buildTools 'aapt.exe') dump badging $apk
     if ($LASTEXITCODE -ne 0 -or $badging -contains 'application-debuggable') {

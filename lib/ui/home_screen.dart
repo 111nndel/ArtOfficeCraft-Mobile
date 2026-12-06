@@ -457,52 +457,43 @@ class _HomeScreenState extends State<HomeScreen> {
       final photo = await recoverCapturePhoto();
       if (photo == null) return;
       await ready;
-      if (mounted) await _openCapture(CaptureSource.gallery, photo: photo);
+      if (mounted) await _openCapture(photo: photo);
     } catch (_) {
       message('Не удалось восстановить выбранное фото.');
     }
   }
 
-  Future<void> _openCapture(CaptureSource source, {Uint8List? photo}) =>
-      _pushPage(CaptureScreen(
-        source: source,
-        storage: widget.storage,
-        recoveredPhoto: photo,
-        openFile: (kind, bytes, name) => open(kind, launch: EditorLaunch(bytes: bytes, name: name)),
-      ));
+  bool _captureOpen = false;
 
-  Future<void> chooseCapture() async {
-    final source = await showModalBottomSheet<CaptureSource>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                child: UiText(
-                  'Распознавание',
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-              ),
-              ListTile(
-                minTileHeight: 60,
-                leading: const Icon(Icons.document_scanner_outlined),
-                title: const UiText('Снять документ'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.pop(context, CaptureSource.camera),
-              ),
-            ],
+  Future<void> _openCapture({Uint8List? photo}) async {
+    if (_captureOpen || opening) return;
+    _captureOpen = true;
+    _dismissHistoryNotice();
+    ({EditorKind kind, Uint8List bytes, String name})? output;
+    try {
+      output = await showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        isDismissible: false,
+        enableDrag: false,
+        builder: (context) => FractionallySizedBox(
+          heightFactor: .94,
+          child: CaptureScreen(
+            storage: widget.storage,
+            recoveredPhoto: photo,
+            openFile: (kind, bytes, name) async {
+              Navigator.pop(context, (kind: kind, bytes: bytes, name: name));
+            },
           ),
         ),
-      ),
-    );
-    if (source != null && mounted) await _openCapture(source);
+      );
+    } finally {
+      _captureOpen = false;
+    }
+    if (mounted && output != null) {
+      await open(output.kind, launch: EditorLaunch(bytes: output.bytes, name: output.name));
+    }
   }
 
   Future<void> favorite(WorkspaceFile file) async {
@@ -783,7 +774,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       const SizedBox(height: 12),
                       FilledButton.icon(
-                        onPressed: opening ? null : chooseCapture,
+                        onPressed: opening ? null : _openCapture,
                         icon: const Icon(Icons.document_scanner_outlined),
                         label: const UiText('Распознавание'),
                       ),
@@ -1239,7 +1230,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Center(
                       child: IconButton.filled(
                         tooltip: tr(context, 'Распознавание'),
-                        onPressed: opening ? null : chooseCapture,
+                        onPressed: opening ? null : _openCapture,
                         style:
                             IconButton.styleFrom(
                               backgroundColor: OfficeTheme.primary,

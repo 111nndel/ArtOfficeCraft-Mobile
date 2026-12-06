@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:record/record.dart';
 
 import '../platform/application_storage.dart';
@@ -76,20 +77,30 @@ class GigaAmDictation implements WordDictationInput {
     _verifiedCache = null;
     final (:cache, :cacheName, :pack, :imported) = await _selected();
     final files = pack.files;
-    if (imported) {
-      if (!await _isInstalled(cache, files)) {
-        throw const FormatException('Invalid imported dictation model');
+    try {
+      if (imported) {
+        if (!await _isInstalled(cache, files)) {
+          throw const FormatException('Invalid imported dictation model');
+        }
+      } else if (storage case final AndroidApplicationStorage android) {
+        await android.unpackDictation(
+          cacheName,
+          files.map((file) => file.toPlatformArguments()).toList(),
+        );
+      } else {
+        await cache.create(recursive: true);
+        for (final file in files) {
+          await file.unpack(cache);
+        }
       }
-    } else if (storage case final AndroidApplicationStorage android) {
-      await android.unpackDictation(
-        cacheName,
-        files.map((file) => file.toPlatformArguments()).toList(),
-      );
-    } else {
-      await cache.create(recursive: true);
-      for (final file in files) {
-        await file.unpack(cache);
-      }
+    } on PlatformException catch (error) {
+      if (error.code == 'DICTATION_NO_SPACE')
+        throw WordDictationFailure.storageFull;
+      rethrow;
+    } on FileSystemException catch (error) {
+      if (error.osError?.errorCode == 28)
+        throw WordDictationFailure.storageFull;
+      rethrow;
     }
     _verifiedCache = cache.path;
     onProgress(1);

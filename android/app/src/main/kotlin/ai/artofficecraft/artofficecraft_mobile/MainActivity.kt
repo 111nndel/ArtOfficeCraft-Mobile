@@ -5,6 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.PersistableBundle
+import android.os.StatFs
+import android.system.ErrnoException
+import android.system.OsConstants
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -22,13 +25,17 @@ class MainActivity : FlutterActivity() {
     private var incomingDocuments: IncomingDocuments? = null
     private var appUpdates: AppUpdates? = null
     private var capture: CapturePlatform? = null
+    private var camera: DocumentCamera? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         incomingDocuments = IncomingDocuments(this, messenger, worker).also { it.accept(intent) }
         appUpdates = AppUpdates(this, messenger, worker)
-        capture = CapturePlatform(this, messenger)
+        capture = CapturePlatform(this, messenger, worker)
+        camera = DocumentCamera(this, messenger).also {
+            flutterEngine.platformViewsController.registry.registerViewFactory("omni/document-camera", it)
+        }
         val modelArchives = OfflineModelArchive(this)
         MethodChannel(
             messenger, workspaceChannel, StandardMethodCodec.INSTANCE,
@@ -56,8 +63,12 @@ class MainActivity : FlutterActivity() {
                     }
                     else -> result.notImplemented()
                 }
-            } catch (_: Exception) {
-                result.error("WORKSPACE_UNAVAILABLE", "Cannot prepare private workspace", null)
+            } catch (error: Exception) {
+                if (call.method == "unpackDictation" && error.isOutOfSpace()) {
+                    result.error("DICTATION_NO_SPACE", "Not enough storage for the dictation model", null)
+                } else {
+                    result.error("WORKSPACE_UNAVAILABLE", "Cannot prepare private workspace", null)
+                }
             }
         }
 
@@ -106,6 +117,9 @@ class MainActivity : FlutterActivity() {
             require(size > 0 && expected.matches(Regex("[0-9a-f]{64}")))
             val name = asset.substringAfterLast('/')
             val target = File(directory, name)
+            if (target.isFile && target.length() == size &&
+                target.inputStream().buffered().use { hash(it) } == expected) continue
+            if (StatFs(directory.absolutePath).availableBytes < size) throw DictationStorageFull()
             val temporary = File.createTempFile(name, ".pending", directory)
             val digest = MessageDigest.getInstance("SHA-256")
             try {
@@ -114,12 +128,37 @@ class MainActivity : FlutterActivity() {
                         check(input.copyTo(output) == size)
                     }
                 }
-                check(digest.digest().joinToString("") { "%02x".format(it) } == expected)
+                check(digest.digest().hex() == expected)
                 check(temporary.renameTo(target))
             } finally {
                 temporary.delete()
             }
         }
+    }
+
+    private fun hash(input: java.io.InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) return digest.digest().hex()
+            digest.update(buffer, 0, count)
+        }
+    }
+
+    private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+
+    private class DictationStorageFull : java.io.IOException()
+
+    private fun Exception.isOutOfSpace(): Boolean = generateSequence<Throwable>(this) { it.cause }
+        .any {
+            it is DictationStorageFull || (it is ErrnoException && it.errno == OsConstants.ENOSPC) ||
+                (it is java.io.IOException && it.message?.contains("ENOSPC") == true)
+        }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        camera?.permissionResult(requestCode, grantResults)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -139,6 +178,8 @@ class MainActivity : FlutterActivity() {
         appUpdates = null
         capture?.close()
         capture = null
+        camera?.close()
+        camera = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

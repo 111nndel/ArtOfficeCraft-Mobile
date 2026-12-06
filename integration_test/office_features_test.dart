@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
 import 'dart:ui' as ui;
 
-import 'package:artofficecraft_mobile/capture/capture_platform.dart';
 import 'package:artofficecraft_mobile/capture/capture_screen.dart';
 import 'package:artofficecraft_mobile/native/document_backend.dart';
 import 'package:artofficecraft_mobile/native/grid_window.dart';
@@ -1075,8 +1074,7 @@ void main() {
     String? exportedText;
     await tester.pumpWidget(
       MaterialApp(
-        home: CaptureScreen(
-          source: CaptureSource.gallery,
+        home: Scaffold(body: CaptureScreen(
           recoveredPhoto: encoded.buffer.asUint8List(
             encoded.offsetInBytes,
             encoded.lengthInBytes,
@@ -1089,13 +1087,14 @@ void main() {
             exportedText = utf8.decode(bytes);
             return name;
           },
-        ),
+        )),
       ),
     );
     final text = find.byKey(const Key('capture-reviewed-text'));
     await until(
       tester,
-      () => tester.widget<TextField>(text).controller!.text.contains('OFFLINE TEST'),
+      () => text.evaluate().isNotEmpty &&
+          tester.widget<TextField>(text).controller!.text.contains('OFFLINE TEST'),
       'local photo OCR',
     );
     expect(tester.widget<TextField>(text).controller!.text, contains('ПРОВЕРКА ТЕКСТА'));
