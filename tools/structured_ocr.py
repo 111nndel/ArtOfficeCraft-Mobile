@@ -219,13 +219,20 @@ def stage_document_models(build, reference, port, local_model_dir):
         'val options = OrtSession.SessionOptions()',
         'val options = OrtSession.SessionOptions()\n        if (device == Device.CPU) options.setCPUArenaAllocator(false)',
     )
+    # Android always uses Unicode regex classes and ICU rejects the JVM's inline (?U) flag.
+    patch_upstream(
+        source_root / 'pipeline/StsMarks.kt',
+        'Regex("(?U)',
+        'Regex("',
+        expected_occurrences=9,
+    )
     index.write_text(json.dumps(files, separators=(',', ':')), encoding='utf-8')
     print(f'RussianDocsOCR {lock["models_version"]}: {len(files)} verified Android model inputs')
 
 
-def patch_upstream(path, original, replacement):
+def patch_upstream(path, original, replacement, *, expected_occurrences=1):
     text = path.read_text(encoding='utf-8')
-    if text.count(original) != 1:
+    if text.count(original) != expected_occurrences:
         raise ValueError(f'Update the Android compatibility patch for {path.name}')
     path.write_text(text.replace(original, replacement), encoding='utf-8')
 
