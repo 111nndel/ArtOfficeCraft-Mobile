@@ -89,10 +89,11 @@ class _DocumentCameraState extends State<DocumentCamera> {
         await widget.onPhoto(photo);
       }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => _error = 'Не удалось снять документ. Повторите попытку.',
         );
+      }
     } finally {
       if (mounted) {
         setState(() => _taking = false);

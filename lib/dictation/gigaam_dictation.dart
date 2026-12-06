@@ -94,12 +94,14 @@ class GigaAmDictation implements WordDictationInput {
         }
       }
     } on PlatformException catch (error) {
-      if (error.code == 'DICTATION_NO_SPACE')
+      if (error.code == 'DICTATION_NO_SPACE') {
         throw WordDictationFailure.storageFull;
+      }
       rethrow;
     } on FileSystemException catch (error) {
-      if (error.osError?.errorCode == 28)
+      if (error.osError?.errorCode == 28) {
         throw WordDictationFailure.storageFull;
+      }
       rethrow;
     }
     _verifiedCache = cache.path;
