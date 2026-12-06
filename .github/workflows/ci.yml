@@ -64,40 +64,7 @@ jobs:
           disable-animations: true
           disable-spellchecker: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front none
-          script: |
-            python3 - <<'PY'
-            import os
-            from pathlib import Path
-            import re
-            import subprocess
-            import sys
-
-            sys.path.insert(0, 'tools/ci')
-            import run_android_checks as qa
-
-            adb = Path(os.environ['ANDROID_HOME']) / 'platform-tools/adb'
-            devices = subprocess.check_output([adb, 'devices'], text=True, timeout=15)
-            device, = re.findall(r'^(emulator-\d+)\s+device
-      - name: Retain Android QA evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: android-16-qa
-          path: |
-            build/android-qa/
-          if-no-files-found: warn
-          retention-days: 7
-
-, devices, re.MULTILINE)
-            output = Path('build/android-qa')
-            with qa.test_manifest(Path('android/app/src/debug/AndroidManifest.xml')), qa.emulator_onnx_runtime():
-                try:
-                    qa.dictation_check(device, [str(adb), '-s', device], output)
-                finally:
-                    log = output / 'gigaam-microphone.log'
-                    if log.exists():
-                        print(log.read_text()[-18000:], flush=True)
-            PY
+          script: python3 tools/ci/verify_offline_capture.py
       - name: Retain Android QA evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
