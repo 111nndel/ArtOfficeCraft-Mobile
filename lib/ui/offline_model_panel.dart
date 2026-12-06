@@ -6,7 +6,11 @@ import '../platform/application_storage.dart';
 import '../platform/offline_models.dart';
 
 const offlineModelKinds = [
-  (id: 'paddle', format: 'paddle-db-ctc-v5', label: 'Текст на фото и сканах'),
+  (
+    id: 'paddle',
+    format: 'paddle-db-ctc-v6-medium',
+    label: 'Текст на фото и сканах',
+  ),
   (id: 'russianDocs', format: 'rdocs-latin-ctc', label: 'Поля паспорта'),
   (id: 'dictation', format: 'sherpa-nemo-ctc-16k-64', label: 'Диктовка'),
 ];

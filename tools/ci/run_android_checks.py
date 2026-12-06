@@ -109,11 +109,14 @@ def dictation_check(device, adb, output):
     run([*adb, 'install', '-g', '-r', apk], output / 'gigaam-install.log')
     package = 'ai.artofficecraft.artofficecraft_mobile'
     capture([*adb, 'shell', 'run-as', package, 'mkdir', '-p', 'files/workspace'])
-    for fixture in TEST_FIXTURES:
-        path = STRUCTURED_OCR_BUILD / 'test-fixtures' / fixture.name
+    scan_fixture = ROOT / 'test/fixtures/ocr-android.png'
+    document_fixtures = [
+        STRUCTURED_OCR_BUILD / 'test-fixtures' / fixture.name for fixture in TEST_FIXTURES
+    ]
+    for path in [scan_fixture, *document_fixtures]:
         with path.open('rb') as image:
             subprocess.run([*adb, 'shell', '-T',
-                            f"run-as {package} sh -c 'cat > files/workspace/{fixture.name}'"],
+                            f"run-as {package} sh -c 'cat > files/workspace/{path.name}'"],
                            stdin=image, check=True, timeout=30)
     # ADB forwarding is available with both device network radios disabled.
     for radio in ('wifi', 'data'):
@@ -236,7 +239,7 @@ def update_checks(device, adb, apks, private, key, build_tools, output):
                 server.wait()
 
 
-def checks(device, output):
+def checks(device, output, *, recognition_only=False):
     if not re.fullmatch(r'emulator-\d+', device):
         raise ValueError('Use a disposable emulator, not a physical device')
     sdk = Path(os.environ['ANDROID_HOME'])
@@ -261,6 +264,10 @@ def checks(device, output):
             report['gigaamMicrophone'] = True
             report['structuredOcrOffline'] = True
             report['offlineModelPreparation'] = True
+            report['paddleV6Offline'] = True
+            if recognition_only:
+                report['passed'] = True
+                return
             for suite in SUITES:
                 start = time.monotonic()
                 directory = output / 'screenshots' / suite
@@ -353,15 +360,17 @@ def checks(device, output):
         (output / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')
         summary = os.environ.get('GITHUB_STEP_SUMMARY')
         if summary:
+            coverage = ('Camera, OCR and dictation exercise. ' if recognition_only
+                        else f"Completed suites: {len(report['suites'])}/{len(SUITES)}. ")
             with open(summary, 'a') as stream:
                 stream.write(f"### Android {api} emulator checks\n\n"
                              f"Result: **{'passed' if report['passed'] else 'failed'}**. "
-                             f"Completed suites: {len(report['suites'])}/{len(SUITES)}. "
-                             'Logs, screenshots and summary.json are in the Android QA artifact.\n')
+                             f"{coverage}Logs and summary.json are in the Android QA artifact.\n")
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--device', default='emulator-5554')
+    parser.add_argument('--recognition-only', action='store_true')
     args = parser.parse_args()
-    checks(args.device, ROOT / 'build/android-qa')
+    checks(args.device, ROOT / 'build/android-qa', recognition_only=args.recognition_only)

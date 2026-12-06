@@ -16,7 +16,7 @@ LOCK = 'assets/offline-models.json'
 APK_PREFIX = 'assets/flutter_assets/'
 MODEL_DIRECTORIES = ('assets/ocr/models/', 'assets/dictation/gigaam/')
 PACK_FILES = {
-    'paddle': ('paddle-db-ctc-v5', MODEL_DIRECTORIES[0], {'det.onnx', 'rec.onnx', 'rec.txt'}),
+    'paddle': ('paddle-db-ctc-v6-medium', MODEL_DIRECTORIES[0], {'det.onnx', 'rec.onnx', 'rec.txt'}),
     'russianDocs': ('rdocs-latin-ctc', MODEL_DIRECTORIES[0], {'mrz.onnx', 'mrz.json'}),
     'dictation': ('sherpa-nemo-ctc-16k-64', MODEL_DIRECTORIES[1], {'model.int8.onnx', 'tokens.txt'}),
 }

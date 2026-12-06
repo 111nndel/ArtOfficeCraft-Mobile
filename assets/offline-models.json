@@ -1,30 +1,30 @@
 {
   "schema": 1,
-  "ocrCache": "ocr-paddle-v5-rdocs-v4",
+  "ocrCache": "ocr-paddle-v6-medium-rdocs-v4",
   "dictationCache": "gigaam-v4-d39e2a20",
   "packs": {
     "paddle": {
-      "name": "PP-OCRv5 Mobile",
-      "format": "paddle-db-ctc-v5",
+      "name": "PP-OCRv6 Medium Cyrillic",
+      "format": "paddle-db-ctc-v6-medium",
       "license": "Apache-2.0",
-      "source": "https://github.com/PaddlePaddle/PaddleOCR/tree/v3.3.2",
+      "source": "https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/tree/4f35024ef590b24c12101abfa5184c7fbb5f7299",
       "files": [
         {
           "path": "assets/ocr/models/det.onnx",
-          "size": 4826518,
-          "sha256": "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d",
-          "url": "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx"
+          "size": 62032837,
+          "sha256": "eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1",
+          "url": "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det_onnx/resolve/61323801669c338b7891481ec7bac61ce31b576a/inference.onnx"
         },
         {
           "path": "assets/ocr/models/rec.onnx",
-          "size": 7887627,
-          "sha256": "b3018ef2b09a0250b6e0c8e871c927098363e5fd4df890cc68e8358eb0aaf1bd",
-          "url": "https://huggingface.co/PaddlePaddle/eslav_PP-OCRv5_mobile_rec_onnx/resolve/9a32171fc5718746875e1a261818884517975013/inference.onnx"
+          "size": 62764959,
+          "sha256": "997e543cc73c2f99935fce99a79a74a5165602c816e15cf2b3e923e5a3420ac0",
+          "url": "https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/resolve/4f35024ef590b24c12101abfa5184c7fbb5f7299/inference.onnx"
         },
         {
           "path": "assets/ocr/models/rec.txt",
-          "size": 1663,
-          "sha256": "3e95f1581557162870cacdba5af91a4c6be2890710d395b0c3c7578e7ee5e6eb"
+          "size": 2781,
+          "sha256": "db40aa52ceb112055be80c694afdf655d5d2c4f7873704524cc16a447ca913ba"
         }
       ],
       "notices": [
@@ -32,7 +32,19 @@
           "path": "assets/ocr/models/PaddleOCR.txt",
           "size": 11376,
           "sha256": "3840c5c0c61c294264d2dd77b8777be6ddd90121ef4e0e64abcd22edea581d6e",
-          "url": "https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/v3.3.2/LICENSE"
+          "url": "https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/v3.8.0/LICENSE"
+        },
+        {
+          "path": "assets/ocr/models/Metrika-Labs-LICENSE.txt",
+          "size": 11343,
+          "sha256": "7cee4a0f79107556a3e2db609b15655d07925497ecea3b66c21f43b58ef1616e",
+          "url": "https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/resolve/4f35024ef590b24c12101abfa5184c7fbb5f7299/LICENSE"
+        },
+        {
+          "path": "assets/ocr/models/Metrika-Labs-NOTICE.txt",
+          "size": 115,
+          "sha256": "5a4a4b6c9e20d1a1be7e3a8ae6d0de82e7bbdd983d3c49404fc70c7b0e2e97e5",
+          "url": "https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/resolve/4f35024ef590b24c12101abfa5184c7fbb5f7299/NOTICE"
         }
       ]
     },

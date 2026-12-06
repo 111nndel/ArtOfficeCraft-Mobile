@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 class Models extends CachingAssetBundle {
   static const directory = 'assets/ocr/models';
   static const manifestPacks = {
-    'paddle': ('paddle-db-ctc-v5', ['det.onnx', 'rec.onnx', 'rec.txt']),
+    'paddle': ('paddle-db-ctc-v6-medium', ['det.onnx', 'rec.onnx', 'rec.txt']),
     'russianDocs': ('rdocs-latin-ctc', ['mrz.onnx', 'mrz.json']),
   };
 

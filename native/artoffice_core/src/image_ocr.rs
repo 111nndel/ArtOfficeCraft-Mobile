@@ -225,7 +225,8 @@ impl Region {
 fn regions(score: &[f32], width: usize, height: usize, image: &Image) -> Vec<Region> {
     // DB shrinks each connected probability-map region. Restore margins around
     // its oriented bounds before reading the crop from the original image.
-    let mut mask: Vec<_> = score.iter().map(|&p| p >= 0.3).collect();
+    // Thresholds and expansion ratio from the PP-OCRv6 Medium detector.
+    let mut mask: Vec<_> = score.iter().map(|&p| p >= 0.2).collect();
     let mut queue = Vec::new();
     let mut found = Vec::new();
     let sx = image.width as f32 / width as f32;
@@ -260,7 +261,7 @@ fn regions(score: &[f32], width: usize, height: usize, image: &Image) -> Vec<Reg
             }
         }
         let n = cursor as f32;
-        if cursor < 9 || sum / n < 0.55 {
+        if cursor < 9 || sum / n < 0.45 {
             continue;
         }
         let (cx, cy) = (xs / n, ys / n);
@@ -287,7 +288,7 @@ fn regions(score: &[f32], width: usize, height: usize, image: &Image) -> Vec<Reg
         if span_x.min(span_y) < 2. {
             continue;
         }
-        let padding = 1.5 * span_x * span_y / (2. * (span_x + span_y));
+        let padding = 1.4 * span_x * span_y / (2. * (span_x + span_y));
         let (u, v) = ((left + right) / 2., (top + bottom) / 2.);
         found.push((
             sum,
@@ -373,7 +374,9 @@ fn recognize_region(
     let width = if mrz {
         content
     } else {
-        content.max(320).next_multiple_of(16)
+        // Pad to the published 640-pixel recognition width.
+        // Leave the additional padding recommended for long text crops.
+        (content + content.div_ceil(2)).max(640).next_multiple_of(16)
     };
     let crop = |x, y| {
         let [px, py] = region.point(

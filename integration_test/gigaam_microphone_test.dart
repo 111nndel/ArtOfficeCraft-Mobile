@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:artofficecraft_mobile/capture/structured_ocr.dart';
 import 'package:artofficecraft_mobile/dictation/gigaam_dictation.dart';
 import 'package:artofficecraft_mobile/platform/application_storage.dart';
+import 'package:artofficecraft_mobile/platform/bundled_pdf_image_ocr.dart';
 import 'package:artofficecraft_mobile/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,23 @@ import 'package:integration_test/integration_test.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('PaddleOCR reads bilingual text and positions offline', (
+    tester,
+  ) async {
+    const storage = AndroidApplicationStorage();
+    final folder = await storage.workspaceDirectory();
+    final png = await File('${folder.path}/ocr-android.png').readAsBytes();
+    final ocr = bundledPdfImageOcr(storage);
+    for (final pass in ['cold', 'warm']) {
+      final elapsed = Stopwatch()..start();
+      final result = await ocr.recognize(png);
+      debugPrint('PP-OCRv6 $pass: ${elapsed.elapsedMilliseconds} ms');
+      expect(result.text, contains('ПРОВЕРКА ТЕКСТА'));
+      expect(result.text, contains('OFFLINE TEST'));
+      expect(result.words, isNotEmpty);
+    }
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets(
     'The scanner opens and takes a picture with the Android camera offline',

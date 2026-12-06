@@ -4,7 +4,7 @@ The scanner button opens the Android camera directly in a sheet over the workspa
 
 | Input | Recognition | Result |
 | --- | --- | --- |
-| Camera or photo library | Bundled PP-OCRv5 detection and Russian/English text recognition, in the existing image OCR worker | Editable text |
+| Camera or photo library | Bundled PP-OCRv6 Medium detection and Metrika Labs Medium Cyrillic recognition, in the existing image OCR worker | Editable text |
 | Supported Russian identity or civil registration form, using **Document fields** in the review sheet | Local RussianDocsOCR classification, alignment, field detection and recognition | Editable fields, marked for review where required |
 | Russian internal passport or ICAO TD3 passport with readable machine-readable lines | Local cropped OCR and check digits | Editable passport fields |
 | Current PDF page or all pages | PDFCraft extracts the existing text layer. Scanned pages use the bundled Russian and English OCR models. | Copy text or save UTF-8 TXT |
