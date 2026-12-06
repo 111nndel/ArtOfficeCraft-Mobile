@@ -27,20 +27,27 @@ class PdfOcrPanel extends StatefulWidget {
 }
 
 class _PdfOcrPanelState extends State<PdfOcrPanel> {
-  bool _running = false, _failed = false;
+  bool _running = false;
+  String? _error;
   PdfOcrResult? _result;
 
   Future<void> _run(Future<PdfOcrResult> Function() recognize) async {
     setState(() {
       _running = true;
-      _failed = false;
+      _error = null;
       _result = null;
     });
     try {
       final result = await recognize();
       if (mounted) setState(() => _result = result);
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = error is FormatException
+              ? error.message
+              : 'Не удалось распознать страницу',
+        );
+      }
     } finally {
       if (mounted) setState(() => _running = false);
     }
@@ -67,7 +74,7 @@ class _PdfOcrPanelState extends State<PdfOcrPanel> {
           const LinearProgressIndicator(),
           const UiText('Распознаём текст…'),
         ],
-        if (_failed) const UiText('Не удалось распознать страницу'),
+        if (_error case final String error) UiText(error),
         if (text != null && text.isEmpty)
           const UiText('На странице не распознан текст'),
         if (text != null && text.isNotEmpty) ...[

@@ -1,6 +1,5 @@
 import 'capture_data.dart';
 
-final _heading = RegExp(r'[PР][NHН][RК][UVУ][S5](?=[A-ZА-ЯЁ0-9<])');
 final _numberLine = RegExp(
   r'^(\d{10}RUS\d{7}[MF])<{2,10}(\d{13})<{0,2}(\d{2})$',
 );

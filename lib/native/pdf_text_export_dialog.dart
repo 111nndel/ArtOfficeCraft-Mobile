@@ -40,7 +40,7 @@ class _PdfTextExportDialogState extends State<PdfTextExportDialog> {
   bool _whole = false, _busy = false, _stop = false, _incomplete = false;
   int _processed = 0;
   String? _result;
-  bool _failed = false;
+  String? _error;
 
   int get _count => _whole ? widget.pageCount : 1;
 
@@ -48,7 +48,7 @@ class _PdfTextExportDialogState extends State<PdfTextExportDialog> {
     if (_busy) return;
     setState(() {
       _result = null;
-      _failed = false;
+      _error = null;
       _incomplete = false;
       _busy = true;
       _stop = false;
@@ -88,8 +88,14 @@ class _PdfTextExportDialogState extends State<PdfTextExportDialog> {
         }
         setState(() => _processed = i + 1);
       }
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = error is FormatException
+              ? error.message
+              : 'Не удалось извлечь текст со страницы ${first + _processed + 1}.',
+        );
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -115,7 +121,7 @@ class _PdfTextExportDialogState extends State<PdfTextExportDialog> {
     setState(() {
       _whole = whole;
       _result = null;
-      _failed = false;
+      _error = null;
       _incomplete = false;
     });
   }
@@ -151,15 +157,13 @@ class _PdfTextExportDialogState extends State<PdfTextExportDialog> {
               LinearProgressIndicator(value: _processed / _count),
               UiText('Обработано $_processed из $_count страниц'),
             ],
-            if (_failed)
-              UiText(
-                'Не удалось извлечь текст со страницы ${(_whole ? 0 : widget.page) + _processed + 1}.',
-              ),
+            if (_error case final String error) UiText(error),
             if (result != null) ...[
               const SizedBox(height: 12),
               if (_incomplete && result.isNotEmpty)
                 const UiText('Получена часть текста документа.'),
-              if (result.isEmpty && !_failed) const UiText('Текст не найден'),
+              if (result.isEmpty && _error == null)
+                const UiText('Текст не найден'),
               if (result.isNotEmpty) ...[
                 SelectableText(
                   _prefix(result, _previewLimit),
