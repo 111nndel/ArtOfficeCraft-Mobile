@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data' show Float64List;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 import 'package:llamadart/llamadart.dart';
 
@@ -66,6 +67,7 @@ class DocumentScanner {
         'Установите PaddleOCR-VL-1.8 в настройках «Офлайн-модели».',
       );
     }
+    debugPrint('OCR probe: requesting native layout');
     final detections = await _capture.invokeListMethod<Map<Object?, Object?>>(
       'documentLayout',
       {'photo': png, 'revision': model.directory.path.split('/').last},
@@ -82,6 +84,7 @@ class DocumentScanner {
               ),
           ]),
     ];
+    debugPrint('OCR probe: layout returned ${regions.length} regions');
     final codec = await ui.instantiateImageCodec(png);
     try {
       final frame = await codec.getNextFrame();
@@ -100,6 +103,7 @@ class DocumentScanner {
     List<_Region> regions,
     String directory,
   ) async {
+    debugPrint('OCR probe: opening recognizer and projector');
     final engine = await LlamaEngine.load(
       LlamaModel(
         ModelSource.path('$directory/recognizer.gguf'),
@@ -108,6 +112,7 @@ class DocumentScanner {
       params: const ModelParams(device: ComputeDevice.cpu, contextSize: 8192),
     );
     try {
+      debugPrint('OCR probe: weights opened');
       final blocks = <_Block>[];
       var characters = 0;
       for (final region in [...regions, _Region.page]) {
@@ -121,6 +126,7 @@ class DocumentScanner {
         };
         final png = await region.render(page);
         if (png == null) continue;
+        debugPrint('OCR probe: submitting a region');
         final result = await ChatSession(engine)
             .create(
               [LlamaImageContent(bytes: png), LlamaTextContent(prompt)],
@@ -133,6 +139,7 @@ class DocumentScanner {
             'Распознано слишком много текста. Снимите документ по частям.',
           );
         }
+        debugPrint('OCR probe: region finished');
         final output = result.text.trim();
         if (output.isEmpty) continue;
         final rows = table ? parsePaddleTable(output) : const <List<String>>[];
