@@ -22,4 +22,15 @@ void main() {
       ]);
     },
   );
+  test('Paddle table rows retain cell positions and literal values', () {
+    final rows = parsePaddleTable(
+      '<fcel>Код<lcel><fcel>Description<nl>'
+      '<fcel>001234<fcel>=1+2<fcel>OFFLINE TEST<nl>',
+    );
+    final capture = CaptureData(sheetRows: rows);
+    expect(capture.rows(fieldColumn: 'Field', valueColumn: 'Value'), [
+      ['Код', '', 'Description'],
+      ['001234', '=1+2', 'OFFLINE TEST'],
+    ]);
+  });
 }

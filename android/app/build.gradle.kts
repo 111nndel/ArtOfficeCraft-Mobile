@@ -1,10 +1,9 @@
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
-    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val structuredOcr = layout.projectDirectory.dir("build/structured-ocr")
+val scanRuntime = layout.projectDirectory.dir("build/scan-runtime")
 val deviceQa = providers.environmentVariable("OMNI_DEVICE_QA").orNull == "1"
 val appNamespace = "ai.artofficecraft.artofficecraft_mobile"
 
@@ -13,14 +12,13 @@ android {
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
     compileOptions {
-        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
     defaultConfig {
-        applicationId = if (deviceQa) "$appNamespace.qa2" else appNamespace
-        manifestPlaceholders["omniAppLabel"] = if (deviceQa) "Omnialldoc QA 2" else "Omnialldoc"
+        applicationId = if (deviceQa) "$appNamespace.qa3" else appNamespace
+        manifestPlaceholders["omniAppLabel"] = if (deviceQa) "Omnialldoc QA 3" else "Omnialldoc"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -31,9 +29,7 @@ android {
     packaging.jniLibs.excludes.add("**/libsherpa-onnx-cxx-api.so")
 
     sourceSets.named("main") {
-        kotlin.srcDir(structuredOcr.dir("kotlin"))
-        assets.srcDir(structuredOcr.dir("assets"))
-        jniLibs.srcDir(structuredOcr.dir("jniLibs"))
+        jniLibs.srcDir(scanRuntime.dir("jniLibs"))
     }
 
     buildTypes {
@@ -45,19 +41,16 @@ android {
 }
 
 dependencies {
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
-    implementation(files(structuredOcr.file("onnxruntime-java.jar")))
-    implementation("org.opencv:opencv:4.13.0")
+    implementation(files(scanRuntime.file("onnxruntime-java.jar")))
     implementation("androidx.camera:camera-camera2:1.5.3")
     implementation("androidx.camera:camera-lifecycle:1.5.3")
     implementation("androidx.camera:camera-view:1.5.3")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
 }
 
 tasks.named("preBuild") {
     doFirst {
-        check(structuredOcr.file("assets/structured-ocr/index.json").asFile.isFile) {
-            "Stage Android OCR with python tools/structured_ocr.py"
+        check(scanRuntime.file("onnxruntime-java.jar").asFile.isFile) {
+            "Stage Android OCR with python tools/scan_runtime.py"
         }
     }
 }

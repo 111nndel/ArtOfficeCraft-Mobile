@@ -13,7 +13,8 @@ import java.util.jar.JarEntry
 import java.util.UUID
 import java.util.jar.JarFile
 
-private const val MAX_PACK_BYTES = 512L * 1024 * 1024
+private const val MAX_PACK_BYTES = 2L * 1024 * 1024 * 1024
+private const val MAX_DICTATION_BYTES = 512L * 1024 * 1024
 private const val MANIFEST = "model-pack.json"
 private val packId = Regex("[a-zA-Z][a-zA-Z0-9]{0,23}")
 private val assetName = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
@@ -36,8 +37,8 @@ internal class OfflineModelArchive(private val context: Context) {
     fun install(path: String) = synchronized(lock) {
         val source = File(path).canonicalFile
         require(source.path.startsWith(context.cacheDir.canonicalPath + File.separator))
-        require(source.isFile && source.length() in 1L..MAX_PACK_BYTES)
         try {
+            require(source.isFile && source.length() in 1L..MAX_PACK_BYTES)
             val signers = installedSigners()
             require(signers.isNotEmpty())
             JarFile(source, true).use { archive ->
@@ -73,10 +74,11 @@ internal class OfflineModelArchive(private val context: Context) {
                 val total = entries.sumOf { (_, file) ->
                     file.getLong("size").also { require(it in 1L..MAX_PACK_BYTES) }
                 }
-                require(total <= MAX_PACK_BYTES)
+                require(total <= if (id == "scan") MAX_PACK_BYTES else MAX_DICTATION_BYTES)
 
                 val root = File(storage, id)
                 check(root.isDirectory || root.mkdirs())
+                require(root.usableSpace >= total + 32L * 1024 * 1024)
                 val revision = UUID.randomUUID().toString().replace("-", "")
                 val destination = File(root, revision)
                 val stage = File.createTempFile("pack-", ".pending", root)
@@ -146,6 +148,10 @@ internal class OfflineModelArchive(private val context: Context) {
             if (collected) return
             collected = true
             storage.listFiles()?.filter { it.isDirectory && packId.matches(it.name) }?.forEach { group ->
+                if (!bundled.has(group.name)) {
+                    group.deleteRecursively()
+                    return@forEach
+                }
                 val active = File(group, "active").takeIf { it.isFile && it.length() == 32L }?.readText()
                 group.listFiles()?.filter { it.name != active && it.name != "active" }
                     ?.forEach { it.deleteRecursively() }

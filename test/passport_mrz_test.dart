@@ -46,7 +46,6 @@ void main() {
   test(
     'mixed alphabet noise and altered control digits do not export a passport',
     () {
-      expect(looksLikeRussianPassport('PNRUS\nTESTOV<<<<'), isTrue);
       for (final position in [0, 9, 19, 29, 42, 43]) {
         final corrupt = line.replaceRange(
           position,
@@ -73,7 +72,6 @@ void main() {
     final data =
         '${document}RUS${birthChecked}M$expiresChecked${empty}0$finalDigit';
     final lines = '$header\n$data';
-    expect(looksLikePassport(lines), isTrue);
     final fields = parsePassportMrz(lines);
     expect(
       {for (final field in fields) field.label: field.value},

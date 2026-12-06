@@ -17,18 +17,18 @@ import java.nio.ByteBuffer
 import java.util.concurrent.Executor
 
 /** Send the image through an anonymous pipe, keeping it off disk and out of Binder messages. */
-internal class StructuredOcrClient(private val context: Context, private val writer: Executor) {
+internal class DocumentLayoutClient(private val context: Context, private val writer: Executor) {
     private val main = Handler(Looper.getMainLooper())
     private var active: Request? = null
 
-    fun read(photo: ByteArray, result: MethodChannel.Result) {
+    fun read(photo: ByteArray, revision: String, result: MethodChannel.Result) {
         main.post {
             if (active != null || photo.size !in 1..MAX_CAPTURE_BYTES) {
                 photo.fill(0)
-                result.error("STRUCTURED_OCR", "Document recognition unavailable", null)
+                result.error("DOCUMENT_LAYOUT", "Document recognition unavailable", null)
                 return@post
             }
-            val request = Request(photo, result)
+            val request = Request(photo, revision, result)
             active = request
             request.bind()
         }
@@ -40,6 +40,7 @@ internal class StructuredOcrClient(private val context: Context, private val wri
 
     private inner class Request(
         private val photo: ByteArray,
+        private val revision: String,
         private val result: MethodChannel.Result,
     ) : ServiceConnection {
         private var bound = false
@@ -61,7 +62,7 @@ internal class StructuredOcrClient(private val context: Context, private val wri
         fun bind() {
             try {
                 bound = context.bindService(
-                    Intent(context, StructuredOcrService::class.java), this, Context.BIND_AUTO_CREATE,
+                    Intent(context, DocumentLayoutService::class.java), this, Context.BIND_AUTO_CREATE,
                 )
                 if (bound) main.postDelayed(timeout, 180_000L) else finish(null, failed = true)
             } catch (_: Exception) {
@@ -78,7 +79,10 @@ internal class StructuredOcrClient(private val context: Context, private val wri
                     Messenger(service).send(Message.obtain().apply {
                         arg1 = photo.size
                         replyTo = reply
-                        data = Bundle().apply { putParcelable("photo", input) }
+                        data = Bundle().apply {
+                            putParcelable("photo", input)
+                            putString("revision", revision)
+                        }
                     })
                 }
                 writer.execute {
@@ -110,7 +114,7 @@ internal class StructuredOcrClient(private val context: Context, private val wri
             if (!sending) photo.fill(0)
             if (bound) context.unbindService(this)
             if (failed) {
-                result.error("STRUCTURED_OCR", "Document recognition failed", null)
+                result.error("DOCUMENT_LAYOUT", "Document recognition failed", null)
             } else {
                 result.success(document)
             }

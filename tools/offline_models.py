@@ -16,8 +16,7 @@ LOCK = 'assets/offline-models.json'
 APK_PREFIX = 'assets/flutter_assets/'
 MODEL_DIRECTORIES = ('assets/ocr/models/', 'assets/dictation/gigaam/')
 PACK_FILES = {
-    'paddle': ('paddle-db-ctc-v5', MODEL_DIRECTORIES[0], {'det.onnx', 'rec.onnx', 'rec.txt'}),
-    'russianDocs': ('rdocs-latin-ctc', MODEL_DIRECTORIES[0], {'mrz.onnx', 'mrz.json'}),
+    'scan': ('paddle-vl18-layout-gguf', MODEL_DIRECTORIES[0], {'layout.onnx', 'recognizer.gguf', 'projector.gguf'}),
     'dictation': ('sherpa-nemo-ctc-16k-64', MODEL_DIRECTORIES[1], {'model.int8.onnx', 'tokens.txt'}),
 }
 
@@ -26,9 +25,8 @@ def load_lock(root=ROOT):
     lock = json.loads((root / LOCK).read_bytes())
     if lock['schema'] != 1 or set(lock['packs']) != PACK_FILES.keys():
         raise ValueError('Unsupported offline model manifest')
-    for cache in ('ocrCache', 'dictationCache'):
-        if not re.fullmatch(r'[a-z0-9][a-z0-9-]*', lock[cache]):
-            raise ValueError(f'Invalid model cache directory: {cache}')
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]*', lock['dictationCache']):
+        raise ValueError('Invalid dictation cache directory')
 
     packs = lock['packs']
     for key, pack in packs.items():
@@ -38,6 +36,8 @@ def load_lock(root=ROOT):
         }:
             raise ValueError(f'Incompatible files or model format: {key}')
 
+    if packs['scan'].get('bundled') is not False or packs['dictation'].get('bundled', True) is not True:
+        raise ValueError('Scanning weights are distributed as a separate pack')
     entries = {}
     for component in [*packs.values(), lock['onnxRuntime']]:
         name = component['name']
@@ -98,13 +98,15 @@ def fetch(path, item):
                 pending.unlink(missing_ok=True)
 
 
-def stage(root=ROOT):
+def stage(root=ROOT, *, include_scan=False):
     entries = load_lock(root)
     for directory in MODEL_DIRECTORIES:
         for path in (root / directory).glob('*'):
             if path.relative_to(root).as_posix() not in entries:
                 raise ValueError(f'Undeclared offline model file: {path}')
     for name, item in entries.items():
+        if name.startswith(MODEL_DIRECTORIES[0]) and not include_scan:
+            continue
         path = root / name
         if path.is_file():
             with path.open('rb') as stream:
@@ -132,20 +134,24 @@ def verify_apk(apk, root=ROOT):
             if name.startswith(tuple(APK_PREFIX + directory for directory in MODEL_DIRECTORIES))
             and not name.endswith('/')
         ]
-        expected = {name for name in entries if name.startswith(MODEL_DIRECTORIES)}
+        expected = {name for name in entries if name.startswith(MODEL_DIRECTORIES[1])}
         if set(model_files) != expected or len(model_files) != len(expected):
             raise ValueError('APK contains missing, duplicate or undeclared model files')
         for name, item in entries.items():
+            if name.startswith(MODEL_DIRECTORIES[0]):
+                continue
             with archive.open(APK_PREFIX + name) as stream:
                 if not matches(stream, item['size'], item['sha256']):
                     raise ValueError(f'Unexpected offline model file in APK: {name}')
 
 
-def export_packs(destination, root=ROOT):
+def export_packs(destination, root=ROOT, *, only=None):
     entries = load_lock(root)
     lock = json.loads((root / LOCK).read_bytes())
     destination.mkdir(parents=True, exist_ok=True)
     for key, pack in lock['packs'].items():
+        if only is not None and key != only:
+            continue
         path = destination / f'Omnialldoc-{key}-model.zip'
         with ZipFile(path, 'w', ZIP_DEFLATED, compresslevel=1) as archive:
             archive.writestr('model-pack.json', json.dumps({'schema': 1, 'id': key, 'pack': pack}))
@@ -164,10 +170,11 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--verify-apk', type=Path)
     mode.add_argument('--export-packs', type=Path)
+    parser.add_argument('--include-scan', action='store_true')
     args = parser.parse_args()
     if args.verify_apk:
         verify_apk(args.verify_apk)
     elif args.export_packs:
         export_packs(args.export_packs)
     else:
-        stage()
+        stage(include_scan=args.include_scan)

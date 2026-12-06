@@ -21,7 +21,6 @@ class OfflineModels {
 
   final Map<String, dynamic> _data;
 
-  String get ocrCache => _cache('ocrCache');
   String get dictationCache => _cache('dictationCache');
 
   String _cache(String key) {

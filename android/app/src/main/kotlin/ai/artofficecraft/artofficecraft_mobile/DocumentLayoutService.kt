@@ -16,8 +16,8 @@ import java.util.concurrent.Executors
 
 internal const val MAX_CAPTURE_BYTES = 24 * 1024 * 1024
 
-/** Native OCR runs in the private :structured_ocr process. */
-class StructuredOcrService : Service() {
+/** Native OCR runs in the private :document_layout process. */
+class DocumentLayoutService : Service() {
     private val executor = Executors.newSingleThreadExecutor()
     private val messenger = Messenger(Handler(Looper.getMainLooper()) { request ->
         val reply = request.replyTo ?: return@Handler false
@@ -25,6 +25,7 @@ class StructuredOcrService : Service() {
         val photo = request.data.getParcelable<ParcelFileDescriptor>("photo") ?: return@Handler false
         // The looper recycles its Message as soon as this callback returns.
         val size = request.arg1
+        val revision = request.data.getString("revision") ?: return@Handler false
         executor.execute {
             val response = Bundle()
             try {
@@ -33,16 +34,14 @@ class StructuredOcrService : Service() {
                 ParcelFileDescriptor.AutoCloseInputStream(photo).use { stream ->
                     stream.readFully(bytes)
                 }
-                val document = try {
-                    StructuredOcr.read(applicationContext, bytes)
+                val layout = try {
+                    DocumentLayout.read(applicationContext, revision, bytes)
                 } finally {
-                    StructuredOcr.close()
+                    bytes.fill(0)
                 }
-                if (document != null) {
-                    val encoded = StandardMessageCodec.INSTANCE.encodeMessage(document)!!
-                    encoded.flip()
-                    response.putByteArray("document", ByteArray(encoded.remaining()).also { encoded.get(it) })
-                }
+                val encoded = StandardMessageCodec.INSTANCE.encodeMessage(layout)!!
+                encoded.flip()
+                response.putByteArray("document", ByteArray(encoded.remaining()).also { encoded.get(it) })
             } catch (error: Exception) {
                 reportFailure(response, error)
             } catch (error: LinkageError) {
@@ -65,7 +64,7 @@ class StructuredOcrService : Service() {
     private fun reportFailure(response: Bundle, error: Throwable) {
         response.putBoolean("failed", true)
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-            Log.w("OmnialldocOCR", "Structured OCR failed: ${error.javaClass.simpleName}")
+            Log.w("OmnialldocOCR", "Document layout failed: ${error.javaClass.simpleName}")
         }
     }
 

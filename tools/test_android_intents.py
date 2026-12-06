@@ -25,8 +25,8 @@ class AndroidIntentTests(unittest.TestCase):
         self.assertEqual({p.get(key + 'name') for p in root.findall('uses-permission')},
                          {'android.permission.CAMERA', 'android.permission.INTERNET', 'android.permission.RECORD_AUDIO', 'android.permission.REQUEST_INSTALL_PACKAGES'})
         service = root.find("application/service")
-        self.assertEqual(service.get(key + 'name'), '.StructuredOcrService')
-        self.assertEqual(service.get(key + 'process'), ':structured_ocr')
+        self.assertEqual(service.get(key + 'name'), '.DocumentLayoutService')
+        self.assertEqual(service.get(key + 'process'), ':document_layout')
         self.assertEqual(service.get(key + 'exported'), 'false')
         provider = root.find('application/provider')
         self.assertEqual(provider.get(key + 'exported'), 'false')

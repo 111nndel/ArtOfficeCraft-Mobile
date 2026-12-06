@@ -36,7 +36,7 @@ flutter:
     - assets/legal/onnxruntime-license.txt
     - assets/legal/onnxruntime-notices.txt
     - assets/offline-models.json
-    - assets/ocr/models/
+    - assets/legal/paddleocr.txt
     - assets/dictation/gigaam/
 
 hooks:

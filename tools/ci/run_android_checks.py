@@ -23,7 +23,8 @@ from urllib.parse import unquote, urlparse
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from structured_ocr import BUILD as STRUCTURED_OCR_BUILD, TEST_FIXTURES, verify_apk as verify_structured_ocr
+from scan_runtime import verify_apk as verify_scan_runtime
+from offline_models import LOCK as MODEL_LOCK
 from verify_android_apk import verify_release_manifest, verify_update_permissions
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -100,28 +101,44 @@ def emulator_onnx_runtime():
             target.unlink()
 
 
-def dictation_check(device, adb, output):
+def capture_and_dictation_check(device, adb, output, *, with_scan=False):
     target = 'integration_test/gigaam_microphone_test.dart'
     apk = ROOT / 'build/app/outputs/flutter-apk/app-debug.apk'
+    flags = ['--dart-define=OMNI_SCAN_QA=true'] if with_scan else []
     run(['flutter', 'build', 'apk', '--debug', '--no-pub',
-         '--target-platform=android-x64', f'--target={target}'],
+         '--target-platform=android-x64', f'--target={target}', *flags],
         output / 'gigaam-build.log')
     run([*adb, 'install', '-g', '-r', apk], output / 'gigaam-install.log')
     package = 'ai.artofficecraft.artofficecraft_mobile'
-    capture([*adb, 'shell', 'run-as', package, 'mkdir', '-p', 'files/workspace'])
-    for fixture in TEST_FIXTURES:
-        path = STRUCTURED_OCR_BUILD / 'test-fixtures' / fixture.name
-        with path.open('rb') as image:
-            subprocess.run([*adb, 'shell', '-T',
-                            f"run-as {package} sh -c 'cat > files/workspace/{fixture.name}'"],
-                           stdin=image, check=True, timeout=30)
+    if with_scan:
+        revision = '1' * 32
+        root = 'files/workspace/model-packs/scan'
+        destination = f'{root}/{revision}'
+        capture([*adb, 'shell', 'run-as', package, 'mkdir', '-p',
+                 f'{destination}/files', f'{destination}/licenses'])
+        pack = json.loads((ROOT / MODEL_LOCK).read_text())['packs']['scan']
+
+        def seed(path, input_file=None, data=None):
+            subprocess.run(
+                [*adb, 'shell', '-T', f"run-as {package} sh -c 'cat > {path}'"],
+                stdin=input_file, input=data, check=True, timeout=240,
+            )
+
+        for group, entries in [('files', pack['files']), ('licenses', pack['notices'])]:
+            for entry in entries:
+                path = ROOT / entry['path']
+                with path.open('rb') as stream:
+                    seed(f'{destination}/{group}/{path.name}', input_file=stream)
+        seed(f'{destination}/model-pack.json',
+             data=json.dumps({'schema': 1, 'id': 'scan', 'pack': pack}).encode())
+        seed(f'{root}/active', data=revision.encode())
     # ADB forwarding is available with both device network radios disabled.
     for radio in ('wifi', 'data'):
         capture([*adb, 'shell', 'svc', radio, 'disable'])
     try:
         run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds',
              '--driver=test_driver/ci_integration.dart', f'--target={target}',
-             f'--use-application-binary={apk}', '-d', device],
+             f'--use-application-binary={apk}', '-d', device, *flags],
             output / 'gigaam-microphone.log')
     finally:
         for radio in ('wifi', 'data'):
@@ -133,8 +150,6 @@ def update_fixture_apk(source, target, build_tools, log):
     """Keep the real app and its native libraries in a smaller, test-only APK."""
     weights = (
         'assets/flutter_assets/assets/dictation/',
-        'assets/flutter_assets/assets/ocr/',
-        'assets/structured-ocr/document_processing/models/',
     )
     unaligned = target.with_suffix('.unaligned.apk')
     removed = 0
@@ -236,7 +251,7 @@ def update_checks(device, adb, apks, private, key, build_tools, output):
                 server.wait()
 
 
-def checks(device, output):
+def checks(device, output, *, scan_only=False):
     if not re.fullmatch(r'emulator-\d+', device):
         raise ValueError('Use a disposable emulator, not a physical device')
     sdk = Path(os.environ['ANDROID_HOME'])
@@ -257,10 +272,12 @@ def checks(device, output):
                                  stderr=subprocess.STDOUT)
         manifest = ROOT / 'android/app/src/debug/AndroidManifest.xml'
         with test_manifest(manifest), emulator_onnx_runtime():
-            dictation_check(device, adb, output)
+            capture_and_dictation_check(device, adb, output, with_scan=scan_only)
             report['gigaamMicrophone'] = True
-            report['structuredOcrOffline'] = True
-            report['offlineModelPreparation'] = True
+            report['paddleVl18Offline'] = scan_only
+            if scan_only:
+                report['passed'] = True
+                return
             for suite in SUITES:
                 start = time.monotonic()
                 directory = output / 'screenshots' / suite
@@ -291,7 +308,7 @@ def checks(device, output):
         apk = apks / 'app-x86_64-release.apk'
         run([sys.executable, 'tools/verify_android_apk.py', apk],
             output / 'package-verification.json')
-        verify_structured_ocr(apk, 'x86_64')
+        verify_scan_runtime(apk, 'x86_64')
         build_tools = sdk / 'build-tools/36.0.0'
         permissions = capture([build_tools / 'aapt', 'dump', 'permissions', apk])
         (output / 'permissions.txt').write_text(permissions + '\n')
@@ -363,5 +380,6 @@ def checks(device, output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--device', default='emulator-5554')
+    parser.add_argument('--scan-only', action='store_true')
     args = parser.parse_args()
-    checks(args.device, ROOT / 'build/android-qa')
+    checks(args.device, ROOT / 'build/android-qa', scan_only=args.scan_only)

@@ -9,7 +9,7 @@ import java.util.concurrent.Executor
 
 /** Local image processing and cleanup of app-private image picker copies. */
 class CapturePlatform(private val activity: Activity, messenger: BinaryMessenger, writer: Executor) {
-    private val structured = StructuredOcrClient(activity.applicationContext, writer)
+    private val layout = DocumentLayoutClient(activity.applicationContext, writer)
     private val channel = MethodChannel(
         messenger, "omni/capture", StandardMethodCodec.INSTANCE, messenger.makeBackgroundTaskQueue(),
     )
@@ -27,23 +27,22 @@ class CapturePlatform(private val activity: Activity, messenger: BinaryMessenger
                     }
                     result.success(null)
                 }
-                "structuredOcr" -> {
-                    val photo = call.arguments as? ByteArray
-                    if (photo == null) result.error("STRUCTURED_OCR", "Invalid photo", null)
-                    else structured.read(photo, result)
+                "documentLayout" -> {
+                    val photo = call.argument<ByteArray>("photo")
+                    val revision = call.argument<String>("revision")
+                    if (photo == null || revision == null) {
+                        result.error("DOCUMENT_LAYOUT", "Invalid request", null)
+                    } else {
+                        layout.read(photo, revision, result)
+                    }
                 }
-                "closeStructuredOcr" -> {
-                    structured.cancel()
-                    result.success(null)
-                }
-                "structuredOcrLicenses" -> result.success(StructuredOcr.licenses(activity))
                 else -> result.notImplemented()
             }
         }
     }
 
     fun close() {
-        structured.cancel()
+        layout.cancel()
         channel.setMethodCallHandler(null)
     }
 }

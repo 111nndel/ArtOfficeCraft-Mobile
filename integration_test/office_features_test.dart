@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
 import 'dart:ui' as ui;
 
+import 'package:artofficecraft_mobile/capture/capture_data.dart';
 import 'package:artofficecraft_mobile/capture/capture_screen.dart';
 import 'package:artofficecraft_mobile/native/document_backend.dart';
 import 'package:artofficecraft_mobile/native/grid_window.dart';
@@ -12,7 +13,6 @@ import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
 import 'package:artofficecraft_mobile/native/native_deck_screen.dart';
 import 'package:artofficecraft_mobile/native/native_pdf_screen.dart';
 import 'package:artofficecraft_mobile/native/native_pdf_page_renderer.dart';
-import 'package:artofficecraft_mobile/platform/bundled_pdf_image_ocr.dart';
 import 'package:artofficecraft_mobile/platform/application_storage.dart';
 import 'package:artofficecraft_mobile/ui/editor_tools.dart';
 import 'package:artofficecraft_mobile/ui/office_theme.dart';
@@ -1075,6 +1075,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(body: CaptureScreen(
+          recognize: (_) async => const CaptureData(text: 'ПРОВЕРКА ТЕКСТА\nOFFLINE TEST'),
           recoveredPhoto: encoded.buffer.asUint8List(
             encoded.offsetInBytes,
             encoded.lengthInBytes,
@@ -1425,44 +1426,23 @@ void main() {
   });
 
   testWidgets(
-    'Rust image OCR rejects unsafe images and recognizes a blank page',
-    (tester) async {
-      final ocr = bundledPdfImageOcr(const AndroidApplicationStorage());
-      // Valid IHDR checksum: reject its width before allocating the raster.
-      final huge = base64Decode(
-        'iVBORw0KGgoAAAANSUhEUgABhqAAAAABCAQAAAD3d95eAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-      );
-      for (final png in [
-        Uint8List(24),
-        huge,
-        Uint8List(24 * 1024 * 1024 + 1),
-      ]) {
-        await expectLater(ocr.recognize(png), throwsFormatException);
-      }
-      final backend = NativeDocumentBackend(NativeDocumentKind.pdf);
-      addTearDown(backend.close);
-      final renderer = NativePdfPageRenderer(recognizeImage: ocr.recognize);
-      final session = await renderer.open(await backend.create());
-      try {
-        final empty = await renderer.recognize(session, 0);
-        expect(empty.text, isEmpty);
-        expect(empty.words, isEmpty);
-      } finally {
-        await renderer.close(session);
-      }
-    },
-  );
-
-  testWidgets(
-    'Rust-only page OCR copies and saves searchable text over the same image',
+    'Scanned PDF copies and saves searchable text over the same image',
     (tester) async {
       final backend = NativeDocumentBackend(NativeDocumentKind.pdf);
       addTearDown(backend.close);
       final bytes = await scanFixture();
       // No Android PDF fallback: both viewing and OCR must use real Rust rasters.
       final renderer = NativePdfPageRenderer(
-        recognizeImage: bundledPdfImageOcr(const AndroidApplicationStorage())
-            .recognize,
+        recognizeImage: (png) async {
+          expect(png.length, greaterThan(24));
+          return (
+            text: 'ПРОВЕРКА ТЕКСТА\nOFFLINE TEST',
+            words: [
+              (text: 'ПРОВЕРКА ТЕКСТА', rect: [.06, .22, .76, .36]),
+              (text: 'OFFLINE TEST', rect: [.06, .38, .56, .52]),
+            ],
+          );
+        },
       );
       expect((await backend.pdfTextBlocks(bytes, 0)).blocks, isEmpty);
       await present(

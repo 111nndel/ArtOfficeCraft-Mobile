@@ -63,12 +63,8 @@ jobs:
           build/host-smoke/word-index build/native-candidate/word-index-benchmark.json
           dart compile exe tools/benchmark_grid_merges.dart -o build/host-smoke/grid-merges
           build/host-smoke/grid-merges build/native-candidate/grid-merge-benchmark.json
-          runtime_dir="${PUB_CACHE:-$HOME/.pub-cache}/hosted/pub.dev/sherpa_onnx_linux-2.0.3/linux/x64"
-          test -f "$runtime_dir/libonnxruntime.so"
-          dart compile exe tools/smoke_image_ocr.dart -o build/host-smoke/image-ocr
           cd /tmp
           "$GITHUB_WORKSPACE/build/host-smoke/native-workers"
-          "$GITHUB_WORKSPACE/build/host-smoke/image-ocr" "$runtime_dir/libonnxruntime.so" "$GITHUB_WORKSPACE/assets/ocr/models"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: native-arm64
@@ -102,31 +98,41 @@ jobs:
           cp build/native-candidate/libartoffice_core.so android/app/src/main/jniLibs/arm64-v8a/
           cp build/native-candidate/rust-licenses.json assets/legal/rust-licenses.json
           cmp build/native-candidate/engines.lock.json upstream/engines.lock.json
-          python tools/structured_ocr.py --abi arm64-v8a
+          python tools/scan_runtime.py --abi arm64-v8a
       - name: Build ARM64 release application
         env:
-          OMNI_DEVICE_QA: ${{ github.ref == 'refs/heads/codex/omnialldoc-device-qa2' && '1' || '0' }}
+          OMNI_DEVICE_QA: ${{ github.ref == 'refs/heads/codex/omnialldoc-paddle-vl18' && '1' || '0' }}
         run: flutter build apk --release --split-per-abi --target-platform android-arm64
+      - name: Verify the separate scanning weights
+        run: python tools/offline_models.py --include-scan
       - name: Verify and package candidate
-        if: github.ref != 'refs/heads/codex/omnialldoc-device-qa2'
+        if: github.ref != 'refs/heads/codex/omnialldoc-paddle-vl18'
         env:
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
         run: python tools/ci/package_candidate.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.ref != 'refs/heads/codex/omnialldoc-device-qa2'
+        if: github.ref != 'refs/heads/codex/omnialldoc-paddle-vl18'
         with:
           name: apk-candidate
           path: build/apk-candidate/
           if-no-files-found: error
           retention-days: 7
       - name: Sign and verify the separate device QA APK
-        if: github.ref == 'refs/heads/codex/omnialldoc-device-qa2'
+        if: github.ref == 'refs/heads/codex/omnialldoc-paddle-vl18'
         id: device-qa
         run: python tools/ci/package_device_qa.py
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: github.ref == 'refs/heads/codex/omnialldoc-device-qa2'
+        if: github.ref == 'refs/heads/codex/omnialldoc-paddle-vl18'
         with:
           path: ${{ steps.device-qa.outputs.apk }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: github.ref == 'refs/heads/codex/omnialldoc-paddle-vl18'
+        with:
+          path: ${{ steps.device-qa.outputs.scan }}
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -166,8 +172,11 @@ jobs:
           bash tools/ci/build_native.sh x86_64-linux-android
           mkdir -p android/app/src/main/jniLibs/x86_64
           cp build/native-candidate/libartoffice_core.so android/app/src/main/jniLibs/x86_64/
-          bash tools/ci/install_android.sh 'platforms;android-36' 'build-tools;36.0.0'
-          python tools/structured_ocr.py --abi x86_64 --test-fixtures
+          bash tools/ci/install_android.sh 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          python tools/scan_runtime.py --abi x86_64
+      - name: Stage PaddleOCR for the offline emulator exercise
+        if: github.ref == 'refs/heads/codex/omnialldoc-paddle-vl18'
+        run: python tools/offline_models.py --include-scan
       - name: Run real-engine scenarios and ordinary-app checks
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
@@ -176,13 +185,14 @@ jobs:
           arch: x86_64
           profile: pixel_7
           cores: 2
-          ram-size: 3072M
+          ram-size: ${{ github.ref == 'refs/heads/codex/omnialldoc-paddle-vl18' && '6144M' || '3072M' }}
+          disk-size: 8G
           heap-size: 512M
           emulator-boot-timeout: 600
           disable-animations: true
           disable-spellchecker: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front none
-          script: python3 tools/ci/run_android_checks.py
+          script: python3 tools/ci/run_android_checks.py ${{ github.ref == 'refs/heads/codex/omnialldoc-paddle-vl18' && '--scan-only' || '' }}
       - name: Retain Android QA evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

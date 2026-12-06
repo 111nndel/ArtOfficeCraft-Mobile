@@ -11,10 +11,15 @@ class CaptureField {
 
 /// Reviewed text and fields from document capture.
 class CaptureData {
-  const CaptureData({this.text = '', this.fields = const []});
+  const CaptureData({
+    this.text = '',
+    this.fields = const [],
+    this.sheetRows = const [],
+  });
 
   final String text;
   final List<CaptureField> fields;
+  final List<List<String>> sheetRows;
 
   String get documentText => [
     for (final field in fields) '${field.label}: ${field.value}',
@@ -27,8 +32,11 @@ class CaptureData {
   }) => [
     if (fields.isNotEmpty) [fieldColumn, valueColumn],
     for (final field in fields) [field.label, field.value],
-    for (final line in text.trim().split('\n'))
-      if (line.trim().isNotEmpty) [line.trim()],
+    if (sheetRows.isNotEmpty)
+      ...sheetRows
+    else
+      for (final line in text.split('\n'))
+        if (line.trim().isNotEmpty) line.split('\t'),
   ];
 
   Future<Uint8List> createOfficeFile(
@@ -55,4 +63,35 @@ class CaptureData {
       await backend.close();
     }
   }
+}
+
+final _tableTokens = RegExp(
+  r'<(fcel|ecel|lcel|ucel|xcel|nl|ched|rhed|srow|fcel2|fcel3|fcel4)>',
+);
+
+/// Paddle's OTSL markers describe the grid. A continued span occupies a cell
+/// in the export so subsequent values stay in the correct columns.
+List<List<String>> parsePaddleTable(String text) {
+  final markers = _tableTokens.allMatches(text).toList();
+  if (markers.isEmpty) return const [];
+  final rows = <List<String>>[];
+  var row = <String>[];
+  for (final (index, marker) in markers.indexed) {
+    final token = marker[1];
+    if (token == 'nl') {
+      if (row.isNotEmpty) {
+        rows.add(row);
+        row = [];
+      }
+    } else if (const {'ecel', 'lcel', 'ucel', 'xcel'}.contains(token)) {
+      row.add('');
+    } else {
+      final end = index + 1 < markers.length
+          ? markers[index + 1].start
+          : text.length;
+      row.add(text.substring(marker.end, end).trim());
+    }
+  }
+  if (row.isNotEmpty) rows.add(row);
+  return rows;
 }

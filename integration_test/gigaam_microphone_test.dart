@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:io';
+import 'dart:ui' as ui;
 
-import 'package:artofficecraft_mobile/capture/structured_ocr.dart';
+import 'package:artofficecraft_mobile/capture/document_scan.dart';
 import 'package:artofficecraft_mobile/dictation/gigaam_dictation.dart';
 import 'package:artofficecraft_mobile/platform/application_storage.dart';
 import 'package:artofficecraft_mobile/main.dart';
@@ -11,6 +11,7 @@ import 'package:integration_test/integration_test.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  const withScanner = bool.fromEnvironment('OMNI_SCAN_QA');
 
   testWidgets(
     'The scanner opens and takes a picture with the Android camera offline',
@@ -31,7 +32,11 @@ void main() {
       expect(find.byType(BottomSheet), findsOneWidget);
       expect(find.byType(AndroidView), findsOneWidget);
       await tester.tap(shutter);
-      final review = find.byKey(const Key('capture-reviewed-text'));
+      final review = withScanner
+          ? find.text('Открыть камеру')
+          : find.text(
+              'Установите PaddleOCR-VL-1.8 в настройках «Офлайн-модели».',
+            );
       final captureLimit = DateTime.now().add(const Duration(minutes: 2));
       while (review.evaluate().isEmpty) {
         if (DateTime.now().isAfter(captureLimit)) {
@@ -86,33 +91,38 @@ void main() {
     expect(await recording.timeout(const Duration(seconds: 30)), isNotNull);
   }, timeout: const Timeout(Duration(minutes: 7)));
 
-  testWidgets(
-    'RussianDocsOCR reads fields from two synthetic offline documents',
-    (tester) async {
-      addTearDown(closeStructuredOcr);
-      final workspace = await const AndroidApplicationStorage()
-          .workspaceDirectory();
-      const fixtures = {
-        '2_SYN_BIRTHCERT_2010.jpg': (
-          'BIRTHCERT_1998',
-          ['БОРИСОВА', 'АНАСТАСИЯ АЛЕКСЕЕВНА', '22.06.2010'],
+  if (withScanner) {
+    testWidgets('PaddleOCR-VL-1.8 reads Russian and English offline', (
+      tester,
+    ) async {
+      const storage = AndroidApplicationStorage();
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder)..drawColor(Colors.white, BlendMode.src);
+      final painter = TextPainter(
+        text: const TextSpan(
+          text: 'ПРОВЕРКА ТЕКСТА\nOFFLINE TEST 001234',
+          style: TextStyle(
+            fontFamily: 'Roboto',
+            fontSize: 36,
+            color: Colors.black,
+          ),
         ),
-        '1_SYN_BIRTHCERT_2020.jpg': (
-          'BIRTHCERT_2018',
-          ['КАЗАКОВ', 'ЛЕОНИД ВАДИМОВИЧ', '15.10.2020'],
-        ),
-      };
-      for (final fixture in fixtures.entries) {
-        final photo = await File('${workspace.path}/${fixture.key}')
-            .readAsBytes();
-        final document = await readStructuredDocument(photo);
-        final (type, expected) = fixture.value;
-        expect(document?.type, type);
-        final values = document!.fields.map((field) => field.value);
-        expect(values, containsAll(expected));
-        expect(values.length, greaterThanOrEqualTo(8));
-      }
-    },
-    timeout: const Timeout(Duration(minutes: 7)),
-  );
+        textDirection: TextDirection.ltr,
+      )..layout();
+      painter.paint(canvas, const Offset(20, 25));
+      painter.dispose();
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(650, 176);
+      picture.dispose();
+      final data = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+      image.dispose();
+      final png = data.buffer.asUint8List(
+        data.offsetInBytes,
+        data.lengthInBytes,
+      );
+      final result = await const DocumentScanner(storage).recognize(png);
+      expect(result.text, contains('ПРОВЕРКА ТЕКСТА'));
+      expect(result.text, contains('OFFLINE TEST'));
+    }, timeout: const Timeout(Duration(minutes: 9)));
+  }
 }

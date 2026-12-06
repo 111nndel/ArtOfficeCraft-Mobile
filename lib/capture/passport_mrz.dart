@@ -1,7 +1,3 @@
-import 'dart:math' as math;
-import 'dart:typed_data';
-import 'dart:ui' as ui;
-
 import 'capture_data.dart';
 
 final _heading = RegExp(r'[PР][NHН][RК][UVУ][S5](?=[A-ZА-ЯЁ0-9<])');
@@ -17,19 +13,6 @@ final _td3Data = RegExp(
 );
 const _cler = 'ABVGDE2JZIQKLMNOPRSTUFHC34WXY9678';
 const _cyrillic = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ';
-
-bool looksLikeRussianPassport(String text) {
-  final compact = text.toUpperCase().replaceAll(RegExp(r'\s+'), '');
-  if (!compact.contains('<<')) return false;
-  return _heading.hasMatch(compact) ||
-      (RegExp(r'<{4,}').hasMatch(compact) &&
-          RegExp(r'\d{8,}').hasMatch(compact));
-}
-
-bool looksLikePassport(String text) =>
-    looksLikeRussianPassport(text) ||
-    RegExp(r'[PР]<[A-ZА-Я]{3}[A-ZА-Я]{2,}<<')
-        .hasMatch(text.toUpperCase().replaceAll(RegExp(r'\s+'), ''));
 
 List<CaptureField> parsePassportMrz(String text) {
   final russian = parseRussianPassportMrz(text);
@@ -185,86 +168,24 @@ String? _name(String data) {
       .join(' ');
 }
 
-/// Try the lower strip of a portrait photo from a full spread or a close-up.
-/// The app's OCR adapter owns the models and never sends this crop to a server.
-Future<List<CaptureField>> recognizePassportPhoto(
-  Uint8List png,
-  Future<String> Function(Uint8List) recognize,
-) async {
-  final codec = await ui.instantiateImageCodec(png);
-  try {
-    final frame = await codec.getNextFrame();
-    try {
-      final source = frame.image;
-      final results = <List<CaptureField>>[];
-      for (final (top, scale) in [(.81, 2), (.85, 3), (.70, 2)]) {
-        final crop = ui.Rect.fromLTRB(
-          (.015 * source.width).roundToDouble(),
-          (top * source.height).roundToDouble(),
-          (.985 * source.width).roundToDouble(),
-          (.966 * source.height).roundToDouble(),
-        );
-        if (crop.width < 1 || crop.height < 1) continue;
-        final width = math.min(2600, (crop.width * scale).round());
-        final height = math.max(1, (crop.height * width / crop.width).round());
-        if (height > 1500 || width * height > 4200000) continue;
-        final recorder = ui.PictureRecorder();
-        ui.Canvas(recorder).drawImageRect(
-          source,
-          crop,
-          ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-          ui.Paint()..filterQuality = ui.FilterQuality.high,
-        );
-        final picture = recorder.endRecording();
-        try {
-          final strip = await picture.toImage(width, height);
-          try {
-            final bytes = await strip.toByteData(
-              format: ui.ImageByteFormat.png,
-            );
-            if (bytes == null) continue;
-            final result = parsePassportMrz(
-              await recognize(
-                bytes.buffer.asUint8List(
-                  bytes.offsetInBytes,
-                  bytes.lengthInBytes,
-                ),
-              ),
-            );
-            if (result.isNotEmpty) {
-              results.add(result);
-              if (result.any(
-                (field) => field.label == 'ФИО' && field.value.isNotEmpty,
-              )) {
-                break;
-              }
-            }
-          } finally {
-            strip.dispose();
-          }
-        } finally {
-          picture.dispose();
-        }
-      }
-      if (results.isEmpty) return const [];
-      final numeric = results.first
-          .where((field) => field.label != 'ФИО')
-          .map((field) => field.value)
-          .join('|');
-      for (final result in results.skip(1)) {
-        if (result
-                .where((field) => field.label != 'ФИО')
-                .map((field) => field.value)
-                .join('|') !=
-            numeric) {
-          return const [];
-        }
-      }
-      return results.last;
-    } finally {
-      frame.image.dispose();
-    }
-  } finally {
-    codec.dispose();
+final _field = RegExp(r'^([A-Za-zА-Яа-яЁё][^:\t<>]{0,48}):\s*(.{1,200})$');
+
+List<CaptureField> documentFields(String text) {
+  final validated = parsePassportMrz(text);
+  if (validated.isNotEmpty) return validated;
+  final fields = <String, CaptureField>{};
+  final ambiguous = <String>{};
+  for (final line in text.split('\n')) {
+    final match = _field.firstMatch(line.trim());
+    if (match == null) continue;
+    final label = match[1]!.trim();
+    final value = match[2]!.trim();
+    if (value.isEmpty) continue;
+    final key = label.toLowerCase();
+    final previous = fields[key];
+    if (previous != null && previous.value != value) ambiguous.add(key);
+    fields[key] = CaptureField(label, value, needsReview: true);
   }
+  fields.removeWhere((key, _) => ambiguous.contains(key));
+  return fields.values.toList();
 }

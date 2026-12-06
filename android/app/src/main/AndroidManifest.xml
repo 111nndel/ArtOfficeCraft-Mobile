@@ -48,8 +48,8 @@
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
             </intent-filter>
         </activity>
-        <service android:name=".StructuredOcrService"
-            android:exported="false" android:process=":structured_ocr" />
+        <service android:name=".DocumentLayoutService"
+            android:exported="false" android:process=":document_layout" />
         <provider android:name=".AppUpdateFileProvider"
             android:authorities="${applicationId}.updates"
             android:exported="false" android:grantUriPermissions="true">

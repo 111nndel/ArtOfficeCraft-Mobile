@@ -18,7 +18,6 @@ mod grid_structure;
 mod deck;
 mod pdf;
 mod pdf_render;
-mod image_ocr;
 use wordcraft_doc::{Block, CharProps, Document, Paragraph};
 const MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;

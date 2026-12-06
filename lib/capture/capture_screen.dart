@@ -4,15 +4,13 @@ import 'package:flutter/services.dart';
 import '../l10n/app_strings.dart';
 import '../native/document_backend.dart' show NativeDocumentKind;
 import '../platform/application_storage.dart';
-import '../platform/bundled_pdf_image_ocr.dart';
 import '../platform/document_files.dart';
 import '../ui/plain_text_actions.dart';
 import '../workspace/editor_kind.dart';
 import 'capture_data.dart';
 import 'capture_platform.dart';
 import 'document_camera.dart';
-import 'passport_mrz.dart';
-import 'structured_ocr.dart';
+import 'document_scan.dart';
 
 class CaptureScreen extends StatefulWidget {
   const CaptureScreen({
@@ -20,6 +18,7 @@ class CaptureScreen extends StatefulWidget {
     required this.storage,
     required this.openFile,
     this.recoveredPhoto,
+    this.recognize,
     this.saveData = MobileDocumentFiles.saveData,
   });
 
@@ -27,6 +26,7 @@ class CaptureScreen extends StatefulWidget {
   final Future<void> Function(EditorKind kind, Uint8List bytes, String name)
   openFile;
   final Uint8List? recoveredPhoto;
+  final Future<CaptureData> Function(Uint8List photo)? recognize;
   final SaveDocumentData saveData;
 
   @override
@@ -38,7 +38,8 @@ class _CaptureScreenState extends State<CaptureScreen> {
   List<CaptureField> _fields = [];
   Uint8List? _photo;
   String? _status, _error;
-  bool _showFields = false, _readingFields = false, _takingPhoto = false;
+  bool _showFields = false, _takingPhoto = false;
+  CaptureData _scanResult = const CaptureData();
   late bool _showCamera = widget.recoveredPhoto == null;
   bool get _busy => _status != null;
   bool get _hasResult => _showFields
@@ -57,7 +58,6 @@ class _CaptureScreenState extends State<CaptureScreen> {
 
   @override
   void dispose() {
-    if (_readingFields) closeStructuredOcr().ignore();
     _text.dispose();
     super.dispose();
   }
@@ -99,63 +99,21 @@ class _CaptureScreenState extends State<CaptureScreen> {
 
   Future<void> _recognizePhoto(Uint8List photo) async {
     setState(() => _showCamera = false);
-    final ocr = bundledPdfImageOcr(widget.storage);
-    final result = await ocr.recognize(photo);
+    final recognize =
+        widget.recognize ?? DocumentScanner(widget.storage).recognize;
+    final result = await recognize(photo);
     if (!mounted) return;
-    final text = result.text.trim();
-    var fields = <CaptureField>[];
-    if (looksLikePassport(text)) {
-      try {
-        fields = await recognizePassportPhoto(photo, ocr.recognizeMrz);
-      } catch (_) {
-        // The first OCR pass is still available if MRZ recognition fails.
-      }
-    }
-    if (!mounted) return;
-    setState(() {
-      _photo = photo;
-      _fields = fields;
-      _showFields = fields.isNotEmpty;
-      _text.text = text;
-    });
-    if (text.isEmpty && fields.isEmpty) {
+    if (result.text.isEmpty) {
       throw const FormatException(
         'Текст не распознан. Попробуйте фото с лучшим освещением.',
       );
     }
-  }
-
-  Future<void> _recognizeDocumentFields() async {
-    final photo = _photo;
-    if (photo == null) return;
-    if (_fields.isNotEmpty) {
-      setState(() {
-        _showFields = true;
-        _error = null;
-      });
-      return;
-    }
-    await _run('Распознаём поля…', () async {
-      _readingFields = true;
-      try {
-        final structured = await readStructuredDocument(photo);
-        if (!mounted) return;
-        if (structured == null || structured.fields.isEmpty) {
-          throw const FormatException(
-            'Поля не найдены. Можно использовать распознанный текст.',
-          );
-        }
-        setState(() {
-          _fields = structured.fields;
-          _showFields = true;
-        });
-      } on PlatformException {
-        throw const FormatException(
-          'Не удалось распознать поля. Можно использовать распознанный текст.',
-        );
-      } finally {
-        _readingFields = false;
-      }
+    setState(() {
+      _photo = photo;
+      _scanResult = result;
+      _fields = [...result.fields];
+      _showFields = false;
+      _text.text = result.text;
     });
   }
 
@@ -167,7 +125,12 @@ class _CaptureScreenState extends State<CaptureScreen> {
                 CaptureField(tr(context, field.label), field.value),
           ],
         )
-      : CaptureData(text: _text.text);
+      : CaptureData(
+          text: _text.text,
+          sheetRows: _text.text == _scanResult.text
+              ? _scanResult.sheetRows
+              : const [],
+        );
 
   Future<void> _openOffice(EditorKind kind) {
     final name = '${tr(context, 'Результат распознавания')}.${kind.extension}';
@@ -279,7 +242,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
           ],
         ),
       ],
-      if (_photo != null) ...[
+      if (_fields.isNotEmpty) ...[
         const SizedBox(height: 8),
         Align(
           alignment: Alignment.centerLeft,
@@ -291,16 +254,10 @@ class _CaptureScreenState extends State<CaptureScreen> {
             selected: {_showFields},
             onSelectionChanged: _busy
                 ? null
-                : (selection) {
-                    if (selection.single) {
-                      _recognizeDocumentFields();
-                    } else {
-                      setState(() {
-                        _showFields = false;
-                        _error = null;
-                      });
-                    }
-                  },
+                : (selection) => setState(() {
+                    _showFields = selection.single;
+                    _error = null;
+                  }),
           ),
         ),
       ],

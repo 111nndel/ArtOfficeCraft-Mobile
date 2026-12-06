@@ -39,26 +39,28 @@ class OfflineModelTest(unittest.TestCase):
         with ZipFile(apk, 'w') as archive:
             archive.write(self.lock, models.APK_PREFIX + models.LOCK)
             for path, contents in self.contents.items():
+                if path.startswith(models.MODEL_DIRECTORIES[0]):
+                    continue
                 archive.writestr(models.APK_PREFIX + path, b'corrupt' if path == change else contents)
             if extra:
                 archive.writestr(extra, b'unexpected')
         return apk
 
     def test_reuses_verified_file_and_repairs_same_length_corruption(self):
-        name = 'assets/ocr/models/det.onnx'
+        name = 'assets/ocr/models/layout.onnx'
         path = self.root / name
         with patch.object(models, 'fetch', side_effect=lambda path, _: path.write_bytes(self.contents[name])) as fetch:
-            models.stage(self.root)
+            models.stage(self.root, include_scan=True)
             fetch.assert_not_called()
             path.write_bytes(b'x' * len(self.contents[name]))
-            models.stage(self.root)
+            models.stage(self.root, include_scan=True)
             fetch.assert_called_once()
         self.assertEqual(path.read_bytes(), self.contents[name])
 
     def test_correct_apk_and_model_notice_are_verified(self):
         models.verify_apk(self.package(), self.root)
-        with self.assertRaisesRegex(ValueError, 'RussianDocsOCR-NOTICE'):
-            models.verify_apk(self.package(change='assets/ocr/models/RussianDocsOCR-NOTICE.txt'), self.root)
+        with self.assertRaisesRegex(ValueError, 'paddleocr'):
+            models.verify_apk(self.package(change='assets/legal/paddleocr.txt'), self.root)
 
     def test_legacy_and_undeclared_assets_are_rejected(self):
         for name, error in [
@@ -98,7 +100,7 @@ class OfflineModelTest(unittest.TestCase):
     def test_signing_accepts_an_intact_pack_and_rejects_a_changed_asset(self):
         destination = self.root / 'packs'
         models.export_packs(destination, self.root)
-        pack = destination / 'Omnialldoc-paddle-model.zip'
+        pack = destination / 'Omnialldoc-scan-model.zip'
         key = self.root / 'test.p12'
         signing_key = ['-keystore', str(key), '-storepass', 'android']
         subprocess.run([
@@ -113,6 +115,6 @@ class OfflineModelTest(unittest.TestCase):
         damaged = destination / 'changed.zip'
         with ZipFile(pack) as signed, ZipFile(damaged, 'w') as copy:
             for entry in signed.namelist():
-                copy.writestr(entry, b'changed' if entry == 'files/det.onnx' else signed.read(entry))
+                copy.writestr(entry, b'changed' if entry == 'files/layout.onnx' else signed.read(entry))
         result = subprocess.run([*check, str(damaged), 'test'], capture_output=True)
         self.assertNotEqual(result.returncode, 0)

@@ -41,9 +41,6 @@ final class PdfCraftBridge {
   late final DartCoreTwo _raster = _library
       .lookupFunction<NativeCoreTwo, DartCoreTwo>('ac_pdf_render');
 
-  late final DartCoreTwo _ocr = _library
-      .lookupFunction<NativeCoreTwo, DartCoreTwo>('ac_image_ocr');
-
   late final DartCoreThree _merge = _library
       .lookupFunction<NativeCoreThree, DartCoreThree>('ac_pdf_merge');
 
@@ -121,9 +118,6 @@ final class PdfCraftBridge {
 
   Uint8List raster(Uint8List bytes, Map<String, dynamic> request) =>
       _request(bytes, request, _raster);
-
-  Uint8List recognizeImage(Uint8List png, Map<String, dynamic> options) =>
-      _request(png, options, _ocr);
 
   Uint8List _request(
     Uint8List bytes,

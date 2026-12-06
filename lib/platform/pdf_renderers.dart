@@ -2,13 +2,13 @@ import 'dart:io';
 
 import '../native/pdf_page_renderer.dart';
 import '../native/native_pdf_page_renderer.dart';
-import 'bundled_pdf_image_ocr.dart';
+import '../capture/document_scan.dart';
 import 'application_storage.dart';
 
 PdfPageRenderer createPdfPageRenderer({
   ApplicationStorage storage = const AndroidApplicationStorage(),
 }) => NativePdfPageRenderer(
   recognizeImage: Platform.isAndroid
-      ? bundledPdfImageOcr(storage).recognize
+      ? DocumentScanner(storage).recognizePdf
       : null,
 );

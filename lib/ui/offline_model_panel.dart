@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_file_dialog/flutter_file_dialog.dart';
 
+import '../capture/document_scan.dart';
 import '../l10n/app_strings.dart';
 import '../platform/application_storage.dart';
 import '../platform/offline_models.dart';
 
 const offlineModelKinds = [
-  (id: 'paddle', format: 'paddle-db-ctc-v5', label: 'Текст на фото и сканах'),
-  (id: 'russianDocs', format: 'rdocs-latin-ctc', label: 'Поля паспорта'),
+  (
+    id: scanModelId,
+    format: scanModelFormat,
+    label: 'Текст и таблицы на сканах',
+  ),
   (id: 'dictation', format: 'sherpa-nemo-ctc-16k-64', label: 'Диктовка'),
 ];
 
@@ -26,6 +30,7 @@ class _OfflineModelPanelState extends State<OfflineModelPanel> {
 
   Future<List<({String id, String label, String name, bool imported})>>
   _readModels() async {
+    final missing = tr(context, 'Пакет не установлен');
     final catalog = await loadOfflineModels();
     final workspace = await widget.storage.workspaceDirectory();
     final result = <({String id, String label, String name, bool imported})>[];
@@ -35,7 +40,11 @@ class _OfflineModelPanelState extends State<OfflineModelPanel> {
       result.add((
         id: kind.id,
         label: kind.label,
-        name: selected?.pack.name ?? bundled.name,
+        name:
+            selected?.pack.name ??
+            (kind.id == scanModelId
+                ? '${bundled.name} · $missing'
+                : bundled.name),
         imported: selected != null,
       ));
     }
@@ -51,7 +60,9 @@ class _OfflineModelPanelState extends State<OfflineModelPanel> {
     try {
       if (restore != null) {
         await widget.storage.restoreBundledModel(restore);
-        _notice = 'Выбрана встроенная модель.';
+        _notice = restore == scanModelId
+            ? 'Пакет модели удалён.'
+            : 'Выбрана встроенная модель.';
       } else {
         final path = await FlutterFileDialog.pickFile(
           params: const OpenFileDialogParams(
@@ -67,7 +78,7 @@ class _OfflineModelPanelState extends State<OfflineModelPanel> {
     } catch (_) {
       _notice = restore == null
           ? 'Не удалось установить пакет. Проверьте подпись, совместимость и свободное место.'
-          : 'Не удалось выбрать встроенную модель.';
+          : 'Не удалось изменить выбранную модель.';
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -94,8 +105,17 @@ class _OfflineModelPanelState extends State<OfflineModelPanel> {
                   trailing: model.imported
                       ? IconButton(
                           onPressed: _working ? null : () => _change(model.id),
-                          tooltip: tr(context, 'Вернуть встроенную модель'),
-                          icon: const Icon(Icons.restore),
+                          tooltip: tr(
+                            context,
+                            model.id == scanModelId
+                                ? 'Удалить пакет модели'
+                                : 'Вернуть встроенную модель',
+                          ),
+                          icon: Icon(
+                            model.id == scanModelId
+                                ? Icons.delete_outline
+                                : Icons.restore,
+                          ),
                         )
                       : null,
                 ),
