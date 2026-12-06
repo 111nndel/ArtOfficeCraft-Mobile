@@ -1102,6 +1102,17 @@ void main() {
     await tester.enterText(text, '001234\n=1+2');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
+    final scanScroll = find
+        .descendant(
+          of: find.byType(CaptureScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('Сохранить TXT'),
+      180,
+      scrollable: scanScroll,
+    );
     await press(tester, 'Сохранить TXT');
     await until(tester, () => exportedText != null, 'photo TXT export');
     expect(exportedText, '001234\n=1+2');
@@ -1109,6 +1120,11 @@ void main() {
       (EditorKind.excel, 'В Excel'),
       (EditorKind.word, 'В Word'),
     ]) {
+      await tester.scrollUntilVisible(
+        find.text(label),
+        180,
+        scrollable: scanScroll,
+      );
       await press(tester, label);
       await until(tester, () => output.containsKey(kind), 'export $label');
       await tester.pumpAndSettle();
