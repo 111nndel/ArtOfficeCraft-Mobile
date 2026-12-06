@@ -120,7 +120,7 @@ jobs:
     name: Android 16 emulator and editor scenarios
     if: ${{ !startsWith(github.ref, 'refs/heads/codex/release-v') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

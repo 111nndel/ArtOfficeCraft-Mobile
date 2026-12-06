@@ -6,6 +6,7 @@ Never upload or distribute the integration APK as a preview.
 """
 import argparse
 from contextlib import contextmanager
+from copy import copy
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,7 @@ from tempfile import TemporaryDirectory
 import time
 import urllib.request
 from urllib.parse import unquote, urlparse
+from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from structured_ocr import BUILD as STRUCTURED_OCR_BUILD, TEST_FIXTURES, verify_apk as verify_structured_ocr
@@ -127,6 +129,30 @@ def dictation_check(device, adb, output):
 
 
 
+def update_fixture_apk(source, target, build_tools, log):
+    """Keep the real app and its native libraries in a smaller, test-only APK."""
+    weights = (
+        'assets/flutter_assets/assets/dictation/',
+        'assets/flutter_assets/assets/ocr/',
+        'assets/structured-ocr/document_processing/models/',
+    )
+    unaligned = target.with_suffix('.unaligned.apk')
+    removed = 0
+    with ZipFile(source) as original, ZipFile(unaligned, 'w') as fixture:
+        for entry in original.infolist():
+            if entry.filename.startswith(weights) and entry.filename.endswith('.onnx'):
+                removed += 1
+            else:
+                with original.open(entry) as src, fixture.open(copy(entry), 'w') as dst:
+                    shutil.copyfileobj(src, dst)
+    if removed == 0:
+        raise RuntimeError('No bundled ONNX weights found in the APK fixture')
+    run([build_tools / 'zipalign', '-f', '-P', '16', '4', unaligned, target], log)
+    unaligned.unlink()
+    print(f'Update fixture {target.name}: {target.stat().st_size} bytes, {removed} weights omitted',
+          flush=True)
+
+
 def update_checks(device, adb, apks, private, key, build_tools, output):
     """Real app updater against HTTPS fixtures; QA signing keys never leave runner."""
     staging = ROOT / 'build/update-fixture'
@@ -146,7 +172,8 @@ def update_checks(device, adb, apks, private, key, build_tools, output):
          f'--build-name={next_version}', f'--build-number={number + 1}'],
         output / 'update-future-build.log')
     unsigned = private / 'future-unsigned.apk'
-    shutil.copy2(apks / 'app-x86_64-release.apk', unsigned)
+    update_fixture_apk(apks / 'app-x86_64-release.apk', unsigned,
+                       build_tools, output / 'update-future-align.log')
     other_key = private / 'wrong-key.p12'
     run(['keytool', '-genkeypair', '-storetype', 'PKCS12', '-keystore', other_key,
          '-storepass', 'android', '-alias', 'qa', '-keyalg', 'RSA', '-keysize', '2048',
@@ -160,9 +187,12 @@ def update_checks(device, adb, apks, private, key, build_tools, output):
          f'--build-name={current_version}', f'--build-number={number}'],
         output / 'update-qa-app-build.log')
     qa_app = staging / 'old.apk'
+    old_unsigned = private / 'old-unsigned.apk'
+    update_fixture_apk(apks / 'app-x86_64-release.apk', old_unsigned,
+                       build_tools, output / 'update-old-align.log')
     run([build_tools / 'apksigner', 'sign', '--ks', key,
          '--ks-key-alias', 'qa', '--ks-pass', 'pass:android', '--out', qa_app,
-         apks / 'app-x86_64-release.apk'], output / 'update-sign-qa-app.log')
+         old_unsigned], output / 'update-sign-qa-app.log')
     badging = capture([build_tools / 'aapt', 'dump', 'badging', staging / 'valid.apk'])
     next_code = int(re.search(r"versionCode='([0-9]+)'", badging)[1])
     fixture = {'currentVersion': current_version, 'nextVersion': next_version, 'nextCode': next_code}
