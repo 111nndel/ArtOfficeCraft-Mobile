@@ -5,9 +5,11 @@ plugins {
 }
 
 val structuredOcr = layout.projectDirectory.dir("build/structured-ocr")
+val deviceQa = providers.environmentVariable("OMNI_DEVICE_QA").orNull == "1"
+val appNamespace = "ai.artofficecraft.artofficecraft_mobile"
 
 android {
-    namespace = "ai.artofficecraft.artofficecraft_mobile"
+    namespace = appNamespace
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
     compileOptions {
@@ -17,7 +19,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "ai.artofficecraft.artofficecraft_mobile"
+        applicationId = if (deviceQa) "$appNamespace.qa" else appNamespace
+        manifestPlaceholders["omniAppLabel"] = if (deviceQa) "Omnialldoc QA" else "Omnialldoc"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
