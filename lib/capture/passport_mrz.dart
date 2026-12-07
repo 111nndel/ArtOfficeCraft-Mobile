@@ -81,10 +81,11 @@ List<CaptureField> parsePassportMrz(String text) {
     CaptureField(
       'Номер',
       number,
+      id: 'Licence_number',
       needsReview: RegExp(r'[A-Z]').hasMatch(number),
     ),
-    CaptureField('Дата рождения', birth),
-    CaptureField('Действителен до', expires),
+    CaptureField('Дата рождения', birth, id: 'Birth_date'),
+    CaptureField('Действителен до', expires, id: 'Expiration_date'),
     CaptureField('Государство выдачи', headers.single.substring(2, 5)),
   ];
 }
@@ -133,14 +134,36 @@ List<CaptureField> parseRussianPassportMrz(String text) {
       names.length == 1 ? names.single : '',
       needsReview: true,
     ),
-    CaptureField('Серия', line.substring(0, 3) + line[28]),
-    CaptureField('Номер', line.substring(3, 9)),
-    CaptureField('Дата рождения', birth),
-    CaptureField('Дата выдачи', issue),
+    CaptureField(
+      'Серия',
+      line.substring(0, 3) + line[28],
+      id: 'Licence_number',
+    ),
+    CaptureField('Номер', line.substring(3, 9), id: 'Licence_number'),
+    CaptureField('Дата рождения', birth, id: 'Birth_date'),
+    CaptureField('Дата выдачи', issue, id: 'Issue_date'),
     CaptureField(
       'Код подразделения',
       '${subdivision.substring(0, 3)}-${subdivision.substring(3)}',
+      id: 'Issue_organisation_code',
     ),
+  ];
+}
+
+/// Preserve nonempty MRZ values and add the labeled fields read from the photo.
+List<CaptureField> completePassportFields(
+  List<CaptureField> mrz,
+  List<CaptureField> visual,
+) {
+  final mrzIds = {
+    for (final field in mrz)
+      if (field.value.trim().isNotEmpty && field.id != null) field.id,
+  };
+  return [
+    for (final field in mrz)
+      if (field.value.trim().isNotEmpty) field,
+    for (final field in visual)
+      if (!mrzIds.contains(field.id)) field,
   ];
 }
 

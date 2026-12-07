@@ -1,3 +1,4 @@
+import 'package:artofficecraft_mobile/capture/capture_data.dart';
 import 'package:artofficecraft_mobile/capture/passport_mrz.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -42,6 +43,35 @@ void main() {
       fields.map((f) => f.value),
     );
   });
+
+  test(
+    'visual fields complete a passport without replacing the MRZ number',
+    () {
+      final mrz = parseRussianPassportMrz('$heading\n$line');
+      final fields = completePassportFields(mrz, const [
+        CaptureField('Номер документа', '0017 000128', id: 'Licence_number'),
+        CaptureField('Место рождения', 'ТЕСТОВЫЙ ГОРОД', id: 'Birth_place_ru'),
+        CaptureField(
+          'Кем выдан',
+          'ТЕСТОВОЕ УПРАВЛЕНИЕ',
+          id: 'Issue_organization_ru',
+        ),
+      ]);
+      final data = CaptureData(fields: fields);
+      expect(data.rows(fieldColumn: 'Поле', valueColumn: 'Значение'), [
+        ['Поле', 'Значение'],
+        ['ФИО', 'ТЕСТОВ ИВАН ТЕСТОВИЧ'],
+        ['Серия', '0017'],
+        ['Номер', '000123'],
+        ['Дата рождения', '05.04.01'],
+        ['Дата выдачи', '12.04.23'],
+        ['Код подразделения', '111-002'],
+        ['Место рождения', 'ТЕСТОВЫЙ ГОРОД'],
+        ['Кем выдан', 'ТЕСТОВОЕ УПРАВЛЕНИЕ'],
+      ]);
+      expect(data.documentText, contains('Кем выдан: ТЕСТОВОЕ УПРАВЛЕНИЕ'));
+    },
+  );
 
   test(
     'mixed alphabet noise and altered control digits do not export a passport',

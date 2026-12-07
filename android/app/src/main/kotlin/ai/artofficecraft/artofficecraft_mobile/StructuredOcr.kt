@@ -29,6 +29,7 @@ internal object StructuredOcr {
                     val fields = view.fields.mapNotNull { field ->
                         val value = (field.normalized ?: field.value)?.trim()
                         if (value.isNullOrEmpty()) null else mapOf(
+                            "id" to field.name,
                             "label" to field.display,
                             "value" to value,
                             "needsReview" to (result.fieldChecks[field.name]?.status != "verified"),
@@ -38,7 +39,7 @@ internal object StructuredOcr {
                         .mapNotNull { it.text?.trim()?.takeIf(String::isNotEmpty) }
                         .joinToString(" ")
                     if (address.isNotEmpty()) {
-                        fields.add(mapOf("label" to "Адрес регистрации", "value" to address, "needsReview" to true))
+                        fields.add(mapOf("id" to "Address", "label" to "Адрес регистрации", "value" to address, "needsReview" to true))
                     }
                     if (fields.isEmpty()) null else mapOf("type" to type, "fields" to fields)
                 }

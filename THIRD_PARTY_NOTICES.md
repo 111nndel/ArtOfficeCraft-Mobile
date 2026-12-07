@@ -43,7 +43,7 @@ The Android structured document recognizer is staged by
 | OpenCV Android 4.13.0 and kotlinx.serialization 1.11.0 | Apache-2.0. The structured OCR assets contain each upstream LICENSE and OpenCV’s native dependency notices. The ARM64 and x86-64 libraries in the Maven AAR match the official Android SDK binaries. |
 | Android OpenJDK desugaring library 2.1.5 | GPL-2.0 with Classpath Exception. The APK carries the license and exception notices from [the corresponding upstream source](https://github.com/google/desugar_jdk_libs/tree/73170c345e6a762fc6a1f0301bb15218850023ef). |
 
-The two synthetic birth certificates are used by emulator tests only. The
+The synthetic document fixtures are used by emulator tests only. The
 application ships the recognition templates and keeps document processing on
 the device. Full RussianDocsOCR engine and asset revisions are changed in the
 staging script and built into the APK. The existing downloadable RussianDocsOCR

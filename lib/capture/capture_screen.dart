@@ -38,7 +38,8 @@ class _CaptureScreenState extends State<CaptureScreen> {
   List<CaptureField> _fields = [];
   Uint8List? _photo;
   String? _status, _error;
-  bool _showFields = false, _readingFields = false, _takingPhoto = false;
+  bool _showFields = false, _fieldsComplete = false;
+  bool _readingFields = false, _takingPhoto = false;
   late bool _showCamera = widget.recoveredPhoto == null;
   bool get _busy => _status != null;
   bool get _hasResult => _showFields
@@ -102,8 +103,9 @@ class _CaptureScreenState extends State<CaptureScreen> {
     final ocr = bundledPdfImageOcr(widget.storage);
     final text = (await ocr.recognizePhoto(photo)).trim();
     if (!mounted) return;
+    final passport = looksLikePassport(text);
     var fields = <CaptureField>[];
-    if (looksLikePassport(text)) {
+    if (passport) {
       try {
         fields = await recognizePassportPhoto(photo, ocr.recognizeMrz);
       } catch (_) {
@@ -114,6 +116,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
     setState(() {
       _photo = photo;
       _fields = fields;
+      _fieldsComplete = false;
       _showFields = fields.isNotEmpty;
       _text.text = text;
     });
@@ -122,40 +125,59 @@ class _CaptureScreenState extends State<CaptureScreen> {
         'Текст не распознан. Попробуйте фото с лучшим освещением.',
       );
     }
+    if (passport) {
+      setState(() => _status = 'Распознаём поля…');
+      await _readDocumentFields(photo);
+    }
   }
 
   Future<void> _recognizeDocumentFields() async {
     final photo = _photo;
     if (photo == null) return;
-    if (_fields.isNotEmpty) {
+    if (_fieldsComplete) {
       setState(() {
         _showFields = true;
         _error = null;
       });
       return;
     }
-    await _run('Распознаём поля…', () async {
-      _readingFields = true;
-      try {
-        final structured = await readStructuredDocument(photo);
-        if (!mounted) return;
-        if (structured == null || structured.fields.isEmpty) {
+    await _run('Распознаём поля…', () => _readDocumentFields(photo));
+  }
+
+  Future<void> _readDocumentFields(Uint8List photo) async {
+    _readingFields = true;
+    try {
+      final structured = await readStructuredDocument(photo);
+      if (!mounted) return;
+      if (structured == null || structured.fields.isEmpty) {
+        throw const FormatException(
+          'Поля не найдены. Можно использовать распознанный текст.',
+        );
+      }
+      if (_fields.isNotEmpty) {
+        final internal = _fields.any((field) => field.label == 'Серия');
+        final matchingPassport = internal
+            ? structured.type.startsWith('INTPASSPORT_')
+            : structured.type.startsWith('EXTPASSPORT_') ||
+                  structured.type.startsWith('EXTPASSPORTBIO_');
+        if (!matchingPassport) {
           throw const FormatException(
-            'Поля не найдены. Можно использовать распознанный текст.',
+            'Тип паспорта не подтверждён. Проверьте распознанные поля.',
           );
         }
-        setState(() {
-          _fields = structured.fields;
-          _showFields = true;
-        });
-      } on PlatformException {
-        throw const FormatException(
-          'Не удалось распознать поля. Можно использовать распознанный текст.',
-        );
-      } finally {
-        _readingFields = false;
       }
-    });
+      setState(() {
+        _fields = completePassportFields(_fields, structured.fields);
+        _fieldsComplete = true;
+        _showFields = true;
+      });
+    } on PlatformException {
+      throw const FormatException(
+        'Не удалось распознать поля. Можно использовать распознанный текст.',
+      );
+    } finally {
+      _readingFields = false;
+    }
   }
 
   CaptureData get _data => _showFields
@@ -309,6 +331,14 @@ class _CaptureScreenState extends State<CaptureScreen> {
         UiText(status),
       ],
       if (_error case final String error) _errorMessage(error),
+      if (_showFields && !_fieldsComplete && !_busy)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: _recognizeDocumentFields,
+            child: const UiText('Дополнить поля'),
+          ),
+        ),
       const SizedBox(height: 16),
       if (_showFields)
         for (final (index, field) in _fields.indexed)
@@ -334,6 +364,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
                 _fields[index] = CaptureField(
                   field.label,
                   text,
+                  id: field.id,
                   needsReview: field.needsReview,
                 );
               }),

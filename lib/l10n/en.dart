@@ -863,6 +863,9 @@ const english = <String, String>{
   "Распознанный текст": "Recognized text",
   "Результат распознавания": "Recognition result",
   "Поля документа": "Document fields",
+  "Дополнить поля": "Read remaining fields",
+  "Тип паспорта не подтверждён. Проверьте распознанные поля.":
+      "The passport type could not be confirmed. Review the recognized fields.",
   "Поля не найдены. Можно использовать распознанный текст.":
       "No fields found. The recognized text is still available.",
   "Не удалось распознать поля. Можно использовать распознанный текст.":

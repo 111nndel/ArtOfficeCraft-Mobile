@@ -62,6 +62,13 @@ MODEL_LOCK = Path('document_processing/models.lock.json')
 TEST_FIXTURES = (
     Path('samples/BIRTHCERT_1998/2_SYN_BIRTHCERT_2010.jpg'),
     Path('samples/BIRTHCERT_2018/1_SYN_BIRTHCERT_2020.jpg'),
+    Path('conformance/material/INTPASSPORTADDR_ALL/synth_01_INTPASSPORTADDR_ALL.jpg'),
+    Path('conformance/material/MIGRATIONCARD_ALL/synth_01_MIGRATIONCARD_ALL.png'),
+    Path('conformance/material/SNILS_1996/synth_01_SNILS_1996.jpg'),
+    Path('conformance/material/STS_1996/synth_01_STS_1996.jpg'),
+    Path('conformance/material/STS_2019/synth_01_STS_2019.jpg'),
+    Path('conformance/material/STSBACK_1996/synth_01_STSBACK_1996.jpg'),
+    Path('conformance/material/STSBACK_2019/synth_01_STSBACK_2019.jpg'),
 )
 UNUSED_MODELS = ('OCR/cyrillic_fast/', 'OCR/latin_fast/', 'OCR/stamp_v4/',
                  'RegistrationRefs/', 'StampFields/')

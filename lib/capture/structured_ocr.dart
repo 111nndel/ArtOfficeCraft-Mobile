@@ -18,11 +18,12 @@ Future<({String type, List<CaptureField> fields})?> readStructuredDocument(
   final fields = [
     for (final field in document['fields'] as List<Object?>)
       if (field case {
+        'id': final String id,
         'label': final String label,
         'value': final String value,
         'needsReview': final bool needsReview,
       })
-        CaptureField(label, value, needsReview: needsReview),
+        CaptureField(label, value, id: id, needsReview: needsReview),
   ];
   return (type: document['type'] as String, fields: fields);
 }

@@ -156,7 +156,7 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 7)));
 
   testWidgets(
-    'RussianDocsOCR reads fields from two synthetic offline documents',
+    'RussianDocsOCR reads the available synthetic templates offline',
     (tester) async {
       addTearDown(closeStructuredOcr);
       final workspace = await const AndroidApplicationStorage()
@@ -180,6 +180,24 @@ void main() {
         final values = document!.fields.map((field) => field.value);
         expect(values, containsAll(expected));
         expect(values.length, greaterThanOrEqualTo(8));
+      }
+      const types = [
+        'INTPASSPORTADDR_ALL',
+        'MIGRATIONCARD_ALL',
+        'SNILS_1996',
+        'STS_1996',
+        'STS_2019',
+        'STSBACK_1996',
+        'STSBACK_2019',
+      ];
+      for (final type in types) {
+        final extension = type == 'MIGRATIONCARD_ALL' ? 'png' : 'jpg';
+        final photo = await File('${workspace.path}/synth_01_$type.$extension')
+            .readAsBytes();
+        final document = await readStructuredDocument(photo);
+        expect(document?.type, type, reason: type);
+        expect(document?.fields, isNotEmpty, reason: type);
+        debugPrint('RussianDocsOCR $type: ${document!.fields.length} fields');
       }
     },
     timeout: const Timeout(Duration(minutes: 7)),
