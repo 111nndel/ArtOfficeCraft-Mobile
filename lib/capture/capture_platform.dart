@@ -2,18 +2,27 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+
+import '../platform/desktop_bundle.dart';
 
 const _captureChannel = MethodChannel('omni/capture');
 
 Future<Uint8List?> pickCapturePhoto() async {
-  final selected = await ImagePicker().pickImage(
-    source: ImageSource.gallery,
-    maxWidth: 2800,
-    maxHeight: 2800,
-    imageQuality: 94,
-  );
+  final selected = isDesktopBundle
+      ? await FileSelectorPlatform.instance.openFile(
+          acceptedTypeGroups: const [
+            XTypeGroup(extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp']),
+          ],
+        )
+      : await ImagePicker().pickImage(
+          source: ImageSource.gallery,
+          maxWidth: 2800,
+          maxHeight: 2800,
+          imageQuality: 94,
+        );
   return selected == null ? null : readCapturePhoto(selected);
 }
 

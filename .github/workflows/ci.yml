@@ -2,7 +2,7 @@ name: Mobile checks and APK
 
 on:
   push:
-    branches: [main, 'codex/**']
+    branches: [main, 'codex/**', '!codex/omnialldoc-desktop-preview']
     tags: ['v*-alpha.*']
   pull_request:
   workflow_dispatch:

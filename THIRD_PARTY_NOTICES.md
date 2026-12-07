@@ -49,6 +49,11 @@ the device. Full RussianDocsOCR engine and asset revisions are changed in the
 staging script and built into the APK. The existing downloadable RussianDocsOCR
 pack replaces the Latin MRZ recognizer independently.
 
+Desktop previews bundle the MIT-licensed RussianDocsOCR .NET port from the
+same pinned port revision. Its local worker uses the CPU redistribution of
+Microsoft.ML.OnnxRuntime and the slim OpenCvSharp runtime. The portable folder
+includes the model, port, and runtime notices under `lib/fields/licenses`.
+
 Copies of each upstream NOTICE, LICENSE-MIT, and LICENSE-APACHE from pinned
 revisions are included in licenses/upstream/. Selected crates from all four
 engines are compiled into Android binaries. A binary release must include all required license

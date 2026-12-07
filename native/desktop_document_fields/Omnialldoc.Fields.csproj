@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../RussianDocs.DocumentProcessing/RussianDocs.DocumentProcessing.csproj" />
+  </ItemGroup>
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>omnialldoc-fields</AssemblyName>
+  </PropertyGroup>
+</Project>

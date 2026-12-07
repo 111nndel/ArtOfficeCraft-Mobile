@@ -38,6 +38,7 @@ class HomeScreen extends StatefulWidget {
     this.drafts,
     this.storage = const AndroidApplicationStorage(),
     this.files = const MobileDocumentFiles(),
+    this.saveData = MobileDocumentFiles.saveData,
     this.pdfRenderer,
     this.clipboard,
     this.incoming,
@@ -48,6 +49,7 @@ class HomeScreen extends StatefulWidget {
   final DraftStore? drafts;
   final ApplicationStorage storage;
   final DocumentFiles files;
+  final SaveDocumentData saveData;
   final PdfPageRenderer? pdfRenderer;
   final GridClipboard? clipboard;
   final IncomingDocuments? incoming;
@@ -305,6 +307,7 @@ class _HomeScreenState extends State<HomeScreen> {
           onDocumentChanged: documentChanged,
           draft: session,
           files: widget.files,
+          saveData: widget.saveData,
         ),
       };
       await _pushPage(screen);
@@ -482,6 +485,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: CaptureScreen(
             storage: widget.storage,
             recoveredPhoto: photo,
+            saveData: widget.saveData,
             openFile: (kind, bytes, name) async {
               Navigator.pop(context, (kind: kind, bytes: bytes, name: name));
             },

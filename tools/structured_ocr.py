@@ -137,8 +137,7 @@ def copy_verified(source, target, spec=None):
         pending.unlink(missing_ok=True)
 
 
-def stage_document_models(build, reference, port, local_model_dir):
-    assets = build / 'assets/structured-ocr'
+def stage_document_assets(assets, reference, local_model_dir):
     assets.mkdir(parents=True, exist_ok=True)
     lock = json.loads((reference / MODEL_LOCK).read_bytes())
     base = 'https://github.com/protei300/RussianDocsOCR/releases/download'
@@ -189,6 +188,12 @@ def stage_document_models(build, reference, port, local_model_dir):
         copy_verified(source, assets / path)
         files.append({'path': path.as_posix(), 'size': source.stat().st_size,
                       'sha256': digest_file(source)})
+    return files, lock['models_version']
+
+
+def stage_document_models(build, reference, port, local_model_dir):
+    assets = build / 'assets/structured-ocr'
+    files, version = stage_document_assets(assets, reference, local_model_dir)
     notices = (
         ('RussianDocsOCR-LICENSE.txt', reference / 'LICENSE'),
         ('RussianDocsOCR-NOTICE.txt', reference / 'NOTICE'),
@@ -238,7 +243,7 @@ def stage_document_models(build, reference, port, local_model_dir):
         expected_occurrences=9,
     )
     index.write_text(json.dumps(files, separators=(',', ':')), encoding='utf-8')
-    print(f'RussianDocsOCR {lock["models_version"]}: {len(files)} verified Android model inputs')
+    print(f'RussianDocsOCR {version}: {len(files)} verified Android model inputs')
 
 
 def patch_upstream(path, original, replacement, *, expected_occurrences=1):

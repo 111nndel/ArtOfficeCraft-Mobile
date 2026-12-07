@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../native/native_pdf_image_ocr.dart';
 import 'application_storage.dart';
+import 'desktop_bundle.dart';
 import 'offline_models.dart';
 
 Future<void> _modelWrites = Future.value();
@@ -37,6 +38,10 @@ NativePdfImageOcr bundledPdfImageOcr(ApplicationStorage storage) {
   Future<({String paddle, String? mrz})>? prepared;
 
   Future<({String paddle, String? mrz})> resolve() async {
+    if (isDesktopBundle) {
+      final path = desktopAssets.resolve('assets/ocr/models/').toFilePath();
+      return (paddle: path, mrz: path);
+    }
     final catalog = await loadOfflineModels();
     final root = await storage.workspaceDirectory();
     final paddle = await installedOfflineModel(
@@ -67,7 +72,7 @@ NativePdfImageOcr bundledPdfImageOcr(ApplicationStorage storage) {
       });
 
   return NativePdfImageOcr(
-    library: 'libonnxruntime.so',
+    library: isDesktopBundle ? desktopOnnxRuntime : 'libonnxruntime.so',
     models: () async => (await prepare()).paddle,
     mrzModels: () async => (await prepare()).mrz,
   );

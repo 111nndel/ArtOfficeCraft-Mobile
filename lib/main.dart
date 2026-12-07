@@ -1,9 +1,11 @@
 import 'native/grid_clipboard.dart';
 import 'platform/application_storage.dart';
+import 'platform/desktop_bundle.dart';
 import 'platform/document_files.dart';
 import 'native/pdf_page_renderer.dart';
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -25,13 +27,25 @@ export 'workspace/editor_kind.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   registerNativeLicenses();
-  final appearance = ThemeSettings();
-  final documentColors = DocumentColorSettings();
+  final ApplicationStorage storage = isDesktopBundle
+      ? DirectoryApplicationStorage(
+          Directory.fromUri(desktopBundleRoot.resolve('Omnialldoc-data/')),
+        )
+      : const AndroidApplicationStorage();
+  final appearance = ThemeSettings(storage: storage);
+  final documentColors = DocumentColorSettings(storage: storage);
   await Future.wait([appearance.load(), documentColors.load()]);
   runApp(
     OmnialldocApp(
       themeSettings: appearance,
       documentColorSettings: documentColors,
+      storage: storage,
+      files: isDesktopBundle
+          ? const DesktopDocumentFiles()
+          : const MobileDocumentFiles(),
+      saveData: isDesktopBundle
+          ? DesktopDocumentFiles.saveData
+          : MobileDocumentFiles.saveData,
     ),
   );
 }
@@ -44,6 +58,7 @@ class OmnialldocApp extends StatefulWidget {
     this.documentColorSettings,
     this.storage = const AndroidApplicationStorage(),
     this.files = const MobileDocumentFiles(),
+    this.saveData = MobileDocumentFiles.saveData,
     this.pdfRenderer,
     this.clipboard,
     this.updates,
@@ -51,6 +66,7 @@ class OmnialldocApp extends StatefulWidget {
   final String? initialLanguage;
   final ApplicationStorage storage;
   final DocumentFiles files;
+  final SaveDocumentData saveData;
   final PdfPageRenderer? pdfRenderer;
   final GridClipboard? clipboard;
   final AppUpdates? updates;
@@ -168,6 +184,7 @@ class _OmnialldocAppState extends State<OmnialldocApp>
           updates: updates,
           storage: widget.storage,
           files: widget.files,
+          saveData: widget.saveData,
           pdfRenderer: widget.pdfRenderer,
           clipboard: widget.clipboard,
           appearance: appearance,

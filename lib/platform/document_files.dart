@@ -1,5 +1,7 @@
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter_file_dialog/flutter_file_dialog.dart';
 
 import '../workspace/editor_kind.dart';
@@ -53,4 +55,53 @@ final class MobileDocumentFiles implements DocumentFiles {
       mimeTypesFilter: [mimeType],
     ),
   );
+}
+
+final class DesktopDocumentFiles implements DocumentFiles {
+  const DesktopDocumentFiles();
+
+  @override
+  Future<String?> open(EditorKind kind) async {
+    final file = await FileSelectorPlatform.instance.openFile(
+      acceptedTypeGroups: [
+        XTypeGroup(extensions: [kind.extension]),
+      ],
+    );
+    return file?.path;
+  }
+
+  @override
+  Future<String?> save({
+    required EditorKind kind,
+    required Uint8List bytes,
+    required String name,
+  }) => saveData(bytes: bytes, name: name, mimeType: kind.mimeType);
+
+  static Future<String?> saveData({
+    required Uint8List bytes,
+    required String name,
+    required String mimeType,
+  }) async {
+    final dot = name.lastIndexOf('.');
+    final extension = dot < 0 ? null : name.substring(dot + 1);
+    final location = await FileSelectorPlatform.instance.getSaveLocation(
+      suggestedName: name,
+      acceptedTypeGroups: [
+        if (extension != null) XTypeGroup(extensions: [extension]),
+      ],
+    );
+    if (location == null) return null;
+    final destination = File(location.path);
+    // Write beside the selected file, so a failed write or full drive
+    // leaves an existing document intact.
+    final staging = await destination.parent.createTemp('.omnialldoc-');
+    try {
+      final pending = File.fromUri(staging.uri.resolve('document'));
+      await pending.writeAsBytes(bytes, flush: true);
+      await pending.rename(destination.path);
+    } finally {
+      await staging.delete(recursive: true);
+    }
+    return destination.path;
+  }
 }

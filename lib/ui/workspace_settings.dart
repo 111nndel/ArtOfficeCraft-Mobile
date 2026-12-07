@@ -220,10 +220,11 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
           ),
           const SizedBox(height: 20),
         ],
-        _SettingsSection(
-          title: 'Обновления приложения',
-          child: UpdatePanel(updates: updates),
-        ),
+        if (widget.storage is! DirectoryApplicationStorage)
+          _SettingsSection(
+            title: 'Обновления приложения',
+            child: UpdatePanel(updates: updates),
+          ),
         if (widget.storage case final AndroidApplicationStorage storage) ...[
           const SizedBox(height: 20),
           _SettingsSection(

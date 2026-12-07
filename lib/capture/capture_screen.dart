@@ -5,6 +5,7 @@ import '../l10n/app_strings.dart';
 import '../native/document_backend.dart' show NativeDocumentKind;
 import '../platform/application_storage.dart';
 import '../platform/bundled_pdf_image_ocr.dart';
+import '../platform/desktop_bundle.dart';
 import '../platform/document_files.dart';
 import '../ui/plain_text_actions.dart';
 import '../workspace/editor_kind.dart';
@@ -40,7 +41,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
   String? _status, _error;
   bool _showFields = false, _fieldsComplete = false;
   bool _readingFields = false, _takingPhoto = false;
-  late bool _showCamera = widget.recoveredPhoto == null;
+  late bool _showCamera = !isDesktopBundle && widget.recoveredPhoto == null;
   bool get _busy => _status != null;
   bool get _hasResult => _showFields
       ? _fields.any((field) => field.value.trim().isNotEmpty)
@@ -284,14 +285,15 @@ class _CaptureScreenState extends State<CaptureScreen> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            TextButton.icon(
-              onPressed: () => setState(() {
-                _showCamera = true;
-                _error = null;
-              }),
-              icon: const Icon(Icons.photo_camera_outlined),
-              label: const UiText('Открыть камеру'),
-            ),
+            if (!isDesktopBundle)
+              TextButton.icon(
+                onPressed: () => setState(() {
+                  _showCamera = true;
+                  _error = null;
+                }),
+                icon: const Icon(Icons.photo_camera_outlined),
+                label: const UiText('Открыть камеру'),
+              ),
             TextButton.icon(
               onPressed: _pick,
               icon: const Icon(Icons.photo_library_outlined),
