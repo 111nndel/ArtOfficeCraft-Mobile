@@ -105,26 +105,26 @@ jobs:
           python tools/structured_ocr.py --abi arm64-v8a
       - name: Build ARM64 release application
         env:
-          OMNI_DEVICE_QA: ${{ github.ref == 'refs/heads/codex/omnialldoc-fields-qa6' && '1' || '0' }}
+          OMNI_DEVICE_QA: ${{ github.ref == 'refs/heads/codex/omnialldoc-release-ocr-qa7' && '1' || '0' }}
         run: flutter build apk --release --split-per-abi --target-platform android-arm64
       - name: Verify and package candidate
-        if: github.ref != 'refs/heads/codex/omnialldoc-fields-qa6'
+        if: github.ref != 'refs/heads/codex/omnialldoc-release-ocr-qa7'
         env:
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
         run: python tools/ci/package_candidate.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.ref != 'refs/heads/codex/omnialldoc-fields-qa6'
+        if: github.ref != 'refs/heads/codex/omnialldoc-release-ocr-qa7'
         with:
           name: apk-candidate
           path: build/apk-candidate/
           if-no-files-found: error
           retention-days: 7
       - name: Sign and verify the separate device QA APK
-        if: github.ref == 'refs/heads/codex/omnialldoc-fields-qa6'
+        if: github.ref == 'refs/heads/codex/omnialldoc-release-ocr-qa7'
         id: device-qa
         run: python tools/ci/package_device_qa.py
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: github.ref == 'refs/heads/codex/omnialldoc-fields-qa6'
+        if: github.ref == 'refs/heads/codex/omnialldoc-release-ocr-qa7'
         with:
           path: ${{ steps.device-qa.outputs.apk }}
           archive: false
@@ -182,7 +182,7 @@ jobs:
           disable-animations: true
           disable-spellchecker: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front none
-          script: python3 tools/ci/run_android_checks.py ${{ github.ref == 'refs/heads/codex/omnialldoc-fields-qa6' && '--recognition-only' || '' }}
+          script: python3 tools/ci/run_android_checks.py ${{ github.ref == 'refs/heads/codex/omnialldoc-release-ocr-qa7' && '--recognition-only' || '' }}
       - name: Retain Android QA evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

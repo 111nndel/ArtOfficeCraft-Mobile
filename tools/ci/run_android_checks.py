@@ -23,7 +23,12 @@ from urllib.parse import unquote, urlparse
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from structured_ocr import BUILD as STRUCTURED_OCR_BUILD, TEST_FIXTURES, verify_apk as verify_structured_ocr
+from structured_ocr import (
+    BUILD as STRUCTURED_OCR_BUILD,
+    RELEASE_OCR_FIXTURES,
+    TEST_FIXTURES,
+    verify_apk as verify_structured_ocr,
+)
 from verify_android_apk import verify_release_manifest, verify_update_permissions
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -81,11 +86,11 @@ def screenshot_names(directory):
 
 
 @contextmanager
-def emulator_onnx_runtime():
+def emulator_onnx_runtime(variant='debug'):
     config = json.loads((ROOT / '.dart_tool/package_config.json').read_text())
     package = next(p for p in config['packages'] if p['name'] == 'sherpa_onnx_android_x86_64')
     source = Path(unquote(urlparse(package['rootUri']).path)) / 'android/src/main/jniLibs/x86_64'
-    destination = ROOT / 'android/app/src/debug/jniLibs/x86_64'
+    destination = ROOT / f'android/app/src/{variant}/jniLibs/x86_64'
     destination.mkdir(parents=True, exist_ok=True)
     added = []
     try:
@@ -126,6 +131,61 @@ def dictation_check(device, adb, output):
              '--driver=test_driver/ci_integration.dart', f'--target={target}',
              f'--use-application-binary={apk}', '-d', device],
             output / 'gigaam-microphone.log')
+    finally:
+        for radio in ('wifi', 'data'):
+            capture([*adb, 'shell', 'svc', radio, 'enable'])
+
+
+def release_structured_ocr_check(adb, sdk, output):
+    """Exercise JNI after R8 with the same private service and QA app identity."""
+    package = 'ai.artofficecraft.artofficecraft_mobile.qa7'
+    activity = 'ai.artofficecraft.artofficecraft_mobile.MainActivity'
+    target = 'integration_test/structured_ocr_release_probe.dart'
+    source = ROOT / 'build/app/outputs/flutter-apk/app-release.apk'
+    build_tools = sdk / 'build-tools/36.0.0'
+    fixtures = ROOT / 'assets/ocr/models'
+    staged = []
+    try:
+        for fixture in RELEASE_OCR_FIXTURES:
+            path = fixtures / fixture.name
+            with path.open('xb') as dst:
+                staged.append(path)
+                with (STRUCTURED_OCR_BUILD / 'test-fixtures' / fixture.name).open('rb') as src:
+                    shutil.copyfileobj(src, dst)
+        with emulator_onnx_runtime('release'):
+            run(['flutter', 'build', 'apk', '--release', '--no-pub',
+                 '--target-platform=android-x64', f'--target={target}'],
+                output / 'release-ocr-build.log', env={**os.environ, 'OMNI_DEVICE_QA': '1'})
+    finally:
+        for path in staged:
+            path.unlink()
+
+    with TemporaryDirectory(prefix='release-ocr-') as private:
+        apk = Path(private) / 'probe.apk'
+        run([build_tools / 'apksigner', 'sign', '--ks', Path.home() / '.android/debug.keystore',
+             '--ks-key-alias', 'androiddebugkey', '--ks-pass', 'pass:android',
+             '--out', apk, source], output / 'release-ocr-sign.log')
+        run([build_tools / 'apksigner', 'verify', '--verbose', apk],
+            output / 'release-ocr-signature.log')
+        run([*adb, 'install', '-g', '-r', apk], output / 'release-ocr-install.log')
+
+    for radio in ('wifi', 'data'):
+        capture([*adb, 'shell', 'svc', radio, 'disable'])
+    try:
+        capture([*adb, 'logcat', '-c'])
+        run([*adb, 'shell', 'am', 'start', '-W', '-n', f'{package}/{activity}'],
+            output / 'release-ocr-launch.log')
+        deadline = time.monotonic() + 210
+        while time.monotonic() < deadline:
+            logs = capture([*adb, 'logcat', '-d', '-s', 'flutter:I', 'AndroidRuntime:E'])
+            (output / 'release-ocr-results.log').write_text(logs, encoding='utf-8')
+            if 'OMNI_RELEASE_OCR_PASS' in logs:
+                print('\n'.join(line for line in logs.splitlines() if 'OMNI_RELEASE_OCR' in line))
+                return
+            if 'OMNI_RELEASE_OCR_FAIL' in logs:
+                break
+            time.sleep(2)
+        raise RuntimeError(f'Release OCR failed; see {output / "release-ocr-results.log"}')
     finally:
         for radio in ('wifi', 'data'):
             capture([*adb, 'shell', 'svc', radio, 'enable'])
@@ -266,6 +326,8 @@ def checks(device, output, *, recognition_only=False):
             report['offlineModelPreparation'] = True
             report['paddleV6Offline'] = True
             if recognition_only:
+                release_structured_ocr_check(adb, sdk, output)
+                report['structuredOcrReleaseOffline'] = True
                 report['passed'] = True
                 return
             for suite in SUITES:

@@ -70,6 +70,10 @@ TEST_FIXTURES = (
     Path('conformance/material/STSBACK_1996/synth_01_STSBACK_1996.jpg'),
     Path('conformance/material/STSBACK_2019/synth_01_STSBACK_2019.jpg'),
 )
+RELEASE_OCR_FIXTURES = (
+    Path('samples/INTPASSPORT_2011/6_CR_INTPASSPORT_2011.jpg'),
+    Path('conformance/material/SNILS_1996/synth_01_SNILS_1996.jpg'),
+)
 UNUSED_MODELS = ('OCR/cyrillic_fast/', 'OCR/latin_fast/', 'OCR/stamp_v4/',
                  'RegistrationRefs/', 'StampFields/')
 
@@ -356,18 +360,19 @@ def main():
         port = source_checkout(BUILD, 'russian-docs-ports', RDOCS_PORT, RDOCS_PORT_COMMIT,
                                ['java/docproc/src/main/kotlin'], args.port_source)
         reference_paths = ['document_processing/config', TEMPLATES.as_posix()]
+        fixtures = tuple(dict.fromkeys((*TEST_FIXTURES, *RELEASE_OCR_FIXTURES)))
         if args.test_fixtures:
-            reference_paths.extend(path.parent.as_posix() for path in TEST_FIXTURES)
+            reference_paths.extend(path.parent.as_posix() for path in fixtures)
         reference = source_checkout(
             BUILD, 'russian-docs-reference', RDOCS_REFERENCE, RDOCS_REFERENCE_COMMIT,
             reference_paths, args.reference_source,
         )
         stage_document_models(BUILD, reference, port, args.model_cache)
         if args.test_fixtures:
-            if args.reference_source is None and not all((reference / path).is_file() for path in TEST_FIXTURES):
+            if args.reference_source is None and not all((reference / path).is_file() for path in fixtures):
                 subprocess.run(['git', 'sparse-checkout', 'add', *reference_paths],
                                cwd=reference, check=True)
-            for path in TEST_FIXTURES:
+            for path in fixtures:
                 copy_verified(reference / path, BUILD / 'test-fixtures' / path.name)
 
 
