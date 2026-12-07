@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:artofficecraft_mobile/capture/structured_ocr.dart';
 import 'package:artofficecraft_mobile/dictation/gigaam_dictation.dart';
@@ -20,6 +22,7 @@ void main() {
     final folder = await storage.workspaceDirectory();
     final png = await File('${folder.path}/ocr-android.png').readAsBytes();
     final ocr = bundledPdfImageOcr(storage);
+    List<double>? uprightFirstBox;
     for (final pass in ['cold', 'warm']) {
       final elapsed = Stopwatch()..start();
       final result = await ocr.recognize(png);
@@ -27,7 +30,55 @@ void main() {
       expect(result.text, contains('ПРОВЕРКА ТЕКСТА'));
       expect(result.text, contains('OFFLINE TEST'));
       expect(result.words, isNotEmpty);
+      uprightFirstBox = result.words.first.rect;
     }
+
+    final codec = await ui.instantiateImageCodec(png);
+    final source = (await codec.getNextFrame()).image;
+    codec.dispose();
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder)
+      ..translate(source.height.toDouble(), 0)
+      ..rotate(math.pi / 2)
+      ..drawImage(source, ui.Offset.zero, ui.Paint());
+    final picture = recorder.endRecording();
+    final sideways = await picture.toImage(source.height, source.width);
+    picture.dispose();
+    final encoded = (await sideways.toByteData(
+      format: ui.ImageByteFormat.png,
+    ))!;
+    sideways.dispose();
+    final elapsed = Stopwatch()..start();
+    final result = await ocr.recognize(encoded.buffer.asUint8List());
+    debugPrint('PP-OCRv6 sideways: ${elapsed.elapsedMilliseconds} ms');
+    expect(result.text, contains('ПРОВЕРКА ТЕКСТА'));
+    expect(result.text, contains('OFFLINE TEST'));
+    final [left, top, right, bottom] = uprightFirstBox!;
+    final expected = [1 - bottom, left, 1 - top, right];
+    for (var i = 0; i < expected.length; i++) {
+      expect(result.words.first.rect[i], closeTo(expected[i], 0.02));
+    }
+
+    final photoRecorder = ui.PictureRecorder();
+    ui.Canvas(photoRecorder)
+      ..drawColor(const Color(0xff3c3833), BlendMode.src)
+      ..translate(150, 85)
+      ..transform(
+        (Matrix4.identity()
+              ..setEntry(3, 0, 0.00011)
+              ..setEntry(3, 1, -0.00014))
+            .storage,
+      )
+      ..drawImage(source, ui.Offset.zero, ui.Paint());
+    final photoPicture = photoRecorder.endRecording();
+    final photo = await photoPicture.toImage(1250, 630);
+    photoPicture.dispose();
+    source.dispose();
+    final photoPng = (await photo.toByteData(format: ui.ImageByteFormat.png))!;
+    photo.dispose();
+    final text = await ocr.recognizePhoto(photoPng.buffer.asUint8List());
+    expect(text, contains('ПРОВЕРКА ТЕКСТА'));
+    expect(text, contains('OFFLINE TEST'));
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets(

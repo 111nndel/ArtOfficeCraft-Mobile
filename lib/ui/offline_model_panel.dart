@@ -8,7 +8,7 @@ import '../platform/offline_models.dart';
 const offlineModelKinds = [
   (
     id: 'paddle',
-    format: 'paddle-db-ctc-v6-medium',
+    format: 'paddle-db-ctc-v6-medium-geometry',
     label: 'Текст на фото и сканах',
   ),
   (id: 'russianDocs', format: 'rdocs-latin-ctc', label: 'Поля паспорта'),

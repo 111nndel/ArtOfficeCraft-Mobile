@@ -19,7 +19,7 @@ Future<String> preparePdfOcrModels(
     final directory = await Directory('${root.path}/${models.ocrCache}')
         .create(recursive: true);
     for (final file in [
-      ...models.requirePack('paddle', 'paddle-db-ctc-v6-medium').files,
+      ...models.requirePack('paddle', 'paddle-db-ctc-v6-medium-geometry').files,
       ...models.requirePack('russianDocs', 'rdocs-latin-ctc').files,
     ]) {
       await file.unpack(directory, assets: assets);
@@ -42,7 +42,7 @@ NativePdfImageOcr bundledPdfImageOcr(ApplicationStorage storage) {
     final paddle = await installedOfflineModel(
       root,
       'paddle',
-      catalog.requirePack('paddle', 'paddle-db-ctc-v6-medium'),
+      catalog.requirePack('paddle', 'paddle-db-ctc-v6-medium-geometry'),
       verifyModels: true,
     );
     final mrz = await installedOfflineModel(

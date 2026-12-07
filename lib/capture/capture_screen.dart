@@ -100,9 +100,8 @@ class _CaptureScreenState extends State<CaptureScreen> {
   Future<void> _recognizePhoto(Uint8List photo) async {
     setState(() => _showCamera = false);
     final ocr = bundledPdfImageOcr(widget.storage);
-    final result = await ocr.recognize(photo);
+    final text = (await ocr.recognizePhoto(photo)).trim();
     if (!mounted) return;
-    final text = result.text.trim();
     var fields = <CaptureField>[];
     if (looksLikePassport(text)) {
       try {

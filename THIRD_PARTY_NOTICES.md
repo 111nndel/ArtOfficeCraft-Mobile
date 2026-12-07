@@ -26,6 +26,8 @@ of their license and notice files. The app includes these texts in its licenses.
 | --- | --- |
 | PP-OCRv6 Medium detection | Apache-2.0, PaddlePaddle's pinned ONNX export |
 | PP-OCRv6 Medium Cyrillic recognition | Apache-2.0, Metrika Labs' pinned ONNX export and matching alphabet. The APK and model pack include the upstream license and notice. |
+| PP-LCNet_x1_0_doc_ori | Apache-2.0, [PaddlePaddle's pinned ONNX export](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx/tree/7330ab7039123e46af2dc03154b9969aa412c61d). The PaddleOCR license is included in the APK and model pack. |
+| UVDoc photo correction | Apache-2.0 for [PaddlePaddle's pinned ONNX export](https://huggingface.co/PaddlePaddle/UVDoc_onnx/tree/3bcf535371727d11e783101f79a504c68848aae3). The APK and model pack also include the MIT license from [the original UVDoc project](https://github.com/tanguymagne/UVDoc/tree/4c9b82b537057aff2526e6dd118a847cdd072e82). |
 | RussianDocsOCR Latin recognizer and configuration | MIT grant from the copyright holder's pinned source and NOTICE. The same bytes are listed in its model lock under `models-v4`, whose historical tag carries Apache-2.0. |
 | GigaAM-v4 CTC E2E INT8 and tokens | MIT, GigaAM authors' model and ai-babai's pinned ONNX export |
 | ONNX Runtime 1.28.2 in sherpa-onnx 2.0.3 | MIT and upstream third-party notices from revision `33ca9628233dc8f002435e868d4c2e9f82766ca1`, identified by the Android binary's embedded build metadata |

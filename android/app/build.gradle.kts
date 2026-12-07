@@ -19,8 +19,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = if (deviceQa) "$appNamespace.qa4" else appNamespace
-        manifestPlaceholders["omniAppLabel"] = if (deviceQa) "Omnialldoc QA 4" else "Omnialldoc"
+        applicationId = if (deviceQa) "$appNamespace.qa5" else appNamespace
+        manifestPlaceholders["omniAppLabel"] = if (deviceQa) "Omnialldoc QA 5" else "Omnialldoc"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

@@ -19,6 +19,7 @@ struct Models {
     directory: PathBuf,
     mrz_directory: PathBuf,
     detector: Session,
+    orientation: Option<Session>,
     reader: Option<(Session, Vec<char>)>,
     mrz: Option<(Session, Vec<char>)>,
 }
@@ -40,9 +41,18 @@ impl Models {
             directory: directory.to_owned(),
             mrz_directory: mrz_directory.to_owned(),
             detector: session(&directory.join("det.onnx"))?,
+            orientation: None,
             reader: None,
             mrz: None,
         })
+    }
+
+    fn rotation(&mut self, image: &Image) -> Result<Rotation, String> {
+        let model = match &mut self.orientation {
+            Some(model) => model,
+            slot @ None => slot.insert(session(&self.directory.join("orient.onnx"))?),
+        };
+        classify_orientation(image, model)
     }
 
     fn reader(&mut self, mrz: bool) -> Result<&mut (Session, Vec<char>), String> {
@@ -115,6 +125,181 @@ impl Image {
             a * (1. - dy) + b * dy
         })
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Rotation {
+    None,
+    Counterclockwise,
+    Half,
+    Clockwise,
+}
+
+impl Rotation {
+    fn apply(self, image: Image) -> Image {
+        if self == Self::None {
+            return image;
+        }
+        let Image {
+            pixels,
+            width,
+            height,
+            channels,
+        } = image;
+        let (out_width, out_height) = if self == Self::Half {
+            (width, height)
+        } else {
+            (height, width)
+        };
+        let mut rotated = vec![0; pixels.len()];
+        for y in 0..out_height {
+            for x in 0..out_width {
+                let (sx, sy) = match self {
+                    Self::Counterclockwise => (width - 1 - y, x),
+                    Self::Half => (width - 1 - x, height - 1 - y),
+                    Self::Clockwise => (y, height - 1 - x),
+                    Self::None => unreachable!(),
+                };
+                let source = (sy * width + sx) * channels;
+                let target = (y * out_width + x) * channels;
+                rotated[target..target + channels]
+                    .copy_from_slice(&pixels[source..source + channels]);
+            }
+        }
+        Image {
+            pixels: rotated,
+            width: out_width,
+            height: out_height,
+            channels,
+        }
+    }
+
+    fn original_rect(self, [left, top, right, bottom]: [f32; 4]) -> [f32; 4] {
+        match self {
+            Self::None => [left, top, right, bottom],
+            Self::Counterclockwise => [1. - bottom, left, 1. - top, right],
+            Self::Half => [1. - right, 1. - bottom, 1. - left, 1. - top],
+            Self::Clockwise => [top, 1. - right, bottom, 1. - left],
+        }
+    }
+}
+
+fn classify_orientation(image: &Image, model: &mut Session) -> Result<Rotation, String> {
+    // PP-LCNet resizes the shorter side to 256, then takes a 224px RGB center crop.
+    const SIZE: usize = 224;
+    let step = image.width.min(image.height) as f32 / 256.;
+    let mut input = vec![0.; 3 * SIZE * SIZE];
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let [blue, green, red] = image.bgr(
+                (image.width as f32 - 1.) / 2. + (x as f32 - 111.5) * step,
+                (image.height as f32 - 1.) / 2. + (y as f32 - 111.5) * step,
+            );
+            for (channel, pixel) in [red, green, blue].into_iter().enumerate() {
+                input[channel * SIZE * SIZE + y * SIZE + x] = (pixel / 255.
+                    - [0.485, 0.456, 0.406][channel])
+                    / [0.229, 0.224, 0.225][channel];
+            }
+        }
+    }
+    let input = TensorRef::from_array_view(([1, 3, SIZE, SIZE], input.as_slice()))
+        .map_err(|e| e.to_string())?;
+    let result = model.run(ort::inputs![input]).map_err(|e| e.to_string())?;
+    let (shape, scores) = result[0]
+        .try_extract_tensor::<f32>()
+        .map_err(|e| e.to_string())?;
+    if shape.as_ref() != [1, 4] {
+        return Err("Unexpected OCR orientation output".into());
+    }
+    // These labels describe the corrective turn. Leave ambiguous pages alone.
+    Ok(scores
+        .iter()
+        .zip([
+            Rotation::None,
+            Rotation::Counterclockwise,
+            Rotation::Half,
+            Rotation::Clockwise,
+        ])
+        .find(|(score, _)| **score >= 0.88)
+        .map_or(Rotation::None, |(_, rotation)| rotation))
+}
+
+fn has_paper_margins(image: &Image) -> bool {
+    const SAMPLES: [f32; 7] = [0.14, 0.26, 0.38, 0.50, 0.62, 0.74, 0.86];
+    let lightness = |x, y| {
+        let [b, g, r] = image.bgr(x * (image.width - 1) as f32, y * (image.height - 1) as f32);
+        (0.114 * b + 0.587 * g + 0.299 * r) as u8
+    };
+    let mut center = Vec::with_capacity(25);
+    for &y in &SAMPLES[1..6] {
+        for &x in &SAMPLES[1..6] {
+            center.push(lightness(x, y));
+        }
+    }
+    center.sort_unstable();
+    let paper = center[12];
+    if paper < 145 {
+        return false;
+    }
+    // UVDoc works best on a visible sheet. Require contrasting background
+    // along all four edges so we leave tight crops and full-bleed scans alone.
+    [
+        SAMPLES.map(|u| lightness(u, 0.025)),
+        SAMPLES.map(|u| lightness(u, 0.975)),
+        SAMPLES.map(|u| lightness(0.025, u)),
+        SAMPLES.map(|u| lightness(0.975, u)),
+    ]
+    .iter()
+    .all(|side| {
+        side.iter()
+            .filter(|&&v| paper.saturating_sub(v) >= 42)
+            .count()
+            >= 4
+    })
+}
+
+fn unwarp_photo(image: &Image, directory: &Path) -> Result<Image, String> {
+    // The official UVDoc ONNX export accepts and returns planar BGR in [0, 1].
+    // Cap its working image to keep its input and output below 27 MiB each.
+    let scale = (1536. / image.width.max(image.height) as f32).min(1.);
+    let width = ((image.width as f32 * scale).round() as usize).max(1);
+    let height = ((image.height as f32 * scale).round() as usize).max(1);
+    let size = width * height;
+    let mut input = vec![0.; 3 * size];
+    for y in 0..height {
+        for x in 0..width {
+            let bgr = image.bgr(
+                (x as f32 + 0.5) * image.width as f32 / width as f32 - 0.5,
+                (y as f32 + 0.5) * image.height as f32 / height as f32 - 0.5,
+            );
+            for (c, value) in bgr.into_iter().enumerate() {
+                input[c * size + y * width + x] = value / 255.;
+            }
+        }
+    }
+    let input = TensorRef::from_array_view(([1, 3, height, width], input.as_slice()))
+        .map_err(|e| e.to_string())?;
+    let mut model = session(&directory.join("unwarp.onnx"))?;
+    let result = model.run(ort::inputs![input]).map_err(|e| e.to_string())?;
+    let (shape, data) = result[0]
+        .try_extract_tensor::<f32>()
+        .map_err(|e| e.to_string())?;
+    if shape.as_ref() != [1, 3, height as i64, width as i64] {
+        return Err("Unexpected OCR photo correction output".into());
+    }
+    let mut pixels = Vec::with_capacity(3 * size);
+    for i in 0..size {
+        pixels.extend(
+            [data[2 * size + i], data[size + i], data[i]]
+                .map(|value| (value.clamp(0., 1.) * 255.).round() as u8),
+        );
+    }
+    Ok(Image {
+        pixels,
+        width,
+        height,
+        channels: 3,
+    })
 }
 
 fn pixels(bytes: &[u8]) -> Result<Image, String> {
@@ -376,7 +561,9 @@ fn recognize_region(
     } else {
         // Pad to the published 640-pixel recognition width.
         // Leave the additional padding recommended for long text crops.
-        (content + content.div_ceil(2)).max(640).next_multiple_of(16)
+        (content + content.div_ceil(2))
+            .max(640)
+            .next_multiple_of(16)
     };
     let crop = |x, y| {
         let [px, py] = region.point(
@@ -566,6 +753,13 @@ fn apply_word_spacing(text: &str, words: &[String]) -> Option<String> {
     original.next().is_none().then_some(spaced)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Profile {
+    Pdf,
+    Photo,
+    Mrz,
+}
+
 fn recognize(bytes: &[u8], request: &Value) -> Result<Vec<u8>, String> {
     let image = pixels(bytes)?;
     let directory = Path::new(
@@ -589,7 +783,11 @@ fn recognize(bytes: &[u8], request: &Value) -> Result<Vec<u8>, String> {
     {
         return Err("OCR requires application-owned models and runtime".into());
     }
-    let mrz = request["profile"].as_str() == Some("mrz");
+    let profile = match request["profile"].as_str() {
+        Some("mrz") => Profile::Mrz,
+        Some("photo") => Profile::Photo,
+        _ => Profile::Pdf,
+    };
     let mut runtime = OCR.lock().unwrap_or_else(|p| p.into_inner());
     if runtime
         .as_ref()
@@ -598,7 +796,33 @@ fn recognize(bytes: &[u8], request: &Value) -> Result<Vec<u8>, String> {
         *runtime = Some(Models::open(directory, mrz_directory, library)?);
     }
     let models = runtime.as_mut().ok_or("OCR models unavailable")?;
-    let mut regions = detect(&image, &mut models.detector, mrz)?;
+    let rotation = if profile == Profile::Mrz {
+        Rotation::None
+    } else {
+        models.rotation(&image)?
+    };
+    let image = rotation.apply(image);
+    if profile == Profile::Photo
+        && has_paper_margins(&image)
+        && let Ok(flattened) = unwarp_photo(&image, directory)
+        && let Ok((text, _)) = read_page(&flattened, models, Rotation::None, profile)
+        && !text.trim().is_empty()
+    {
+        return serde_json::to_vec(&json!({"text": text, "words": []})).map_err(|e| e.to_string());
+    }
+    // Keep the input available in case correction produces no usable text.
+    let (text, words) = read_page(&image, models, rotation, profile)?;
+    serde_json::to_vec(&json!({"text": text, "words": words})).map_err(|e| e.to_string())
+}
+
+fn read_page(
+    image: &Image,
+    models: &mut Models,
+    rotation: Rotation,
+    profile: Profile,
+) -> Result<(String, Vec<Value>), String> {
+    let mrz = profile == Profile::Mrz;
+    let mut regions = detect(image, &mut models.detector, mrz)?;
     regions.sort_by(|a, b| a.center[1].total_cmp(&b.center[1]));
 
     // DB may return several words on one printed line. Sort each group by x.
@@ -623,14 +847,15 @@ fn recognize(bytes: &[u8], request: &Value) -> Result<Vec<u8>, String> {
             let parts: Vec<String> = line
                 .into_iter()
                 .map(|region| {
-                    let part = recognize_region(&image, region, reader, alphabet, mrz)?;
+                    let part = recognize_region(image, region, reader, alphabet, mrz)?;
                     let part = if mrz {
                         part
                     } else {
-                        restore_spaces(&image, region, reader, alphabet, part)?
+                        restore_spaces(image, region, reader, alphabet, part)?
                     };
-                    if !mrz && !part.trim().is_empty() {
-                        words.push(json!({"text": part.trim(), "rect": region.rect(&image)}));
+                    if profile == Profile::Pdf && !part.trim().is_empty() {
+                        let rect = rotation.original_rect(region.rect(image));
+                        words.push(json!({"text": part.trim(), "rect": rect}));
                     }
                     Ok(part.trim().to_owned())
                 })
@@ -653,7 +878,7 @@ fn recognize(bytes: &[u8], request: &Value) -> Result<Vec<u8>, String> {
             }
         }
     }
-    serde_json::to_vec(&json!({"text": text, "words": words})).map_err(|e| e.to_string())
+    Ok((text, words))
 }
 
 #[unsafe(no_mangle)]

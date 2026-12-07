@@ -11,7 +11,10 @@ import 'package:flutter_test/flutter_test.dart';
 class Models extends CachingAssetBundle {
   static const directory = 'assets/ocr/models';
   static const manifestPacks = {
-    'paddle': ('paddle-db-ctc-v6-medium', ['det.onnx', 'rec.onnx', 'rec.txt']),
+    'paddle': (
+      'paddle-db-ctc-v6-medium-geometry',
+      ['det.onnx', 'rec.onnx', 'rec.txt', 'orient.onnx', 'unwarp.onnx'],
+    ),
     'russianDocs': ('rdocs-latin-ctc', ['mrz.onnx', 'mrz.json']),
   };
 
@@ -60,11 +63,11 @@ void main() {
         preparePdfOcrModels(storage, assets: assets),
       ]);
       expect(paths[0], paths[1]);
-      expect(assets.loads.length, 5);
+      expect(assets.loads.length, 7);
       final model = File('${paths[0]}/rec.onnx');
       await model.writeAsString('wrong!!!');
       await preparePdfOcrModels(storage, assets: assets);
-      expect(assets.loads.length, 6);
+      expect(assets.loads.length, 8);
       expect(await model.readAsString(), 'rec.onnx');
       expect(
         Directory(paths[0])
