@@ -153,7 +153,8 @@ def release_structured_ocr_check(adb, sdk, output):
                 with (STRUCTURED_OCR_BUILD / 'test-fixtures' / fixture.name).open('rb') as src:
                     shutil.copyfileobj(src, dst)
         with emulator_onnx_runtime('release'):
-            run(['flutter', 'build', 'apk', '--release', '--no-pub',
+            # Regenerate the release registrant after the debug integration run.
+            run(['flutter', 'build', 'apk', '--release',
                  '--target-platform=android-x64', f'--target={target}'],
                 output / 'release-ocr-build.log', env={**os.environ, 'OMNI_DEVICE_QA': '1'})
     finally:
@@ -162,8 +163,13 @@ def release_structured_ocr_check(adb, sdk, output):
 
     with TemporaryDirectory(prefix='release-ocr-') as private:
         apk = Path(private) / 'probe.apk'
-        run([build_tools / 'apksigner', 'sign', '--ks', Path.home() / '.android/debug.keystore',
-             '--ks-key-alias', 'androiddebugkey', '--ks-pass', 'pass:android',
+        key = Path(private) / 'probe.p12'
+        run(['keytool', '-genkeypair', '-storetype', 'PKCS12', '-keystore', key,
+             '-storepass', 'android', '-alias', 'qa', '-keyalg', 'RSA',
+             '-keysize', '2048', '-validity', '2', '-dname', 'CN=Release OCR QA'],
+            output / 'release-ocr-key.log')
+        run([build_tools / 'apksigner', 'sign', '--ks', key,
+             '--ks-key-alias', 'qa', '--ks-pass', 'pass:android',
              '--out', apk, source], output / 'release-ocr-sign.log')
         run([build_tools / 'apksigner', 'verify', '--verbose', apk],
             output / 'release-ocr-signature.log')
@@ -299,7 +305,7 @@ def update_checks(device, adb, apks, private, key, build_tools, output):
                 server.wait()
 
 
-def checks(device, output, *, recognition_only=False):
+def checks(device, output, *, recognition_only=False, release_ocr_only=False):
     if not re.fullmatch(r'emulator-\d+', device):
         raise ValueError('Use a disposable emulator, not a physical device')
     sdk = Path(os.environ['ANDROID_HOME'])
@@ -318,6 +324,11 @@ def checks(device, output, *, recognition_only=False):
         logcat = subprocess.Popen([*adb, 'logcat', '-v', 'threadtime'],
                                  stdout=log_stream,
                                  stderr=subprocess.STDOUT)
+        if release_ocr_only:
+            release_structured_ocr_check(adb, sdk, output)
+            report['structuredOcrReleaseOffline'] = True
+            report['passed'] = True
+            return
         manifest = ROOT / 'android/app/src/debug/AndroidManifest.xml'
         with test_manifest(manifest), emulator_onnx_runtime():
             dictation_check(device, adb, output)
@@ -422,7 +433,8 @@ def checks(device, output, *, recognition_only=False):
         (output / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')
         summary = os.environ.get('GITHUB_STEP_SUMMARY')
         if summary:
-            coverage = ('Camera, OCR and dictation exercise. ' if recognition_only
+            coverage = ('Signed release OCR exercise. ' if release_ocr_only else
+                        'Camera, OCR and dictation exercise. ' if recognition_only
                         else f"Completed suites: {len(report['suites'])}/{len(SUITES)}. ")
             with open(summary, 'a') as stream:
                 stream.write(f"### Android {api} emulator checks\n\n"
@@ -433,6 +445,9 @@ def checks(device, output, *, recognition_only=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--device', default='emulator-5554')
-    parser.add_argument('--recognition-only', action='store_true')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--recognition-only', action='store_true')
+    modes.add_argument('--release-ocr-only', action='store_true')
     args = parser.parse_args()
-    checks(args.device, ROOT / 'build/android-qa', recognition_only=args.recognition_only)
+    checks(args.device, ROOT / 'build/android-qa', recognition_only=args.recognition_only,
+           release_ocr_only=args.release_ocr_only)

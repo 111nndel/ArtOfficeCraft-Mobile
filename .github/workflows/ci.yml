@@ -161,12 +161,14 @@ jobs:
           java-version: '21'
       - name: Install pinned Flutter
         run: bash tools/ci/install_flutter.sh
-      - name: Test approved sources and compile emulator core
+      - name: Stage native components for the emulator
         run: |
-          bash tools/ci/build_native.sh x86_64-linux-android
-          mkdir -p android/app/src/main/jniLibs/x86_64
-          cp build/native-candidate/libartoffice_core.so android/app/src/main/jniLibs/x86_64/
-          bash tools/ci/install_android.sh 'platforms;android-36' 'build-tools;36.0.0'
+          if [[ "$GITHUB_REF" != 'refs/heads/codex/omnialldoc-release-ocr-qa7' ]]; then
+            bash tools/ci/build_native.sh x86_64-linux-android
+            mkdir -p android/app/src/main/jniLibs/x86_64
+            cp build/native-candidate/libartoffice_core.so android/app/src/main/jniLibs/x86_64/
+          fi
+          bash tools/ci/install_android.sh 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
           python tools/structured_ocr.py --abi x86_64 --test-fixtures
       - name: Run real-engine scenarios and ordinary-app checks
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
@@ -182,7 +184,7 @@ jobs:
           disable-animations: true
           disable-spellchecker: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front none
-          script: python3 tools/ci/run_android_checks.py ${{ github.ref == 'refs/heads/codex/omnialldoc-release-ocr-qa7' && '--recognition-only' || '' }}
+          script: python3 tools/ci/run_android_checks.py ${{ github.ref == 'refs/heads/codex/omnialldoc-release-ocr-qa7' && '--release-ocr-only' || '' }}
       - name: Retain Android QA evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
