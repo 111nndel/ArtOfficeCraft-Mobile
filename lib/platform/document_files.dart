@@ -85,7 +85,7 @@ final class DesktopDocumentFiles implements DocumentFiles {
     final dot = name.lastIndexOf('.');
     final extension = dot < 0 ? null : name.substring(dot + 1);
     final location = await FileSelectorPlatform.instance.getSaveLocation(
-      suggestedName: name,
+      options: SaveDialogOptions(suggestedName: name),
       acceptedTypeGroups: [
         if (extension != null) XTypeGroup(extensions: [extension]),
       ],

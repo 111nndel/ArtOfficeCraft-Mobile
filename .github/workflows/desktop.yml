@@ -50,7 +50,9 @@ jobs:
           }
           Join-Path $sdk bin >> $env:GITHUB_PATH
       - name: Prepare build inputs
+        shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           flutter --version
           rustup toolchain install 1.99.1 --profile minimal
           python tools/offline_models.py

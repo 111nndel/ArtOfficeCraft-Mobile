@@ -4,6 +4,7 @@
 *.rs text eol=lf
 *.md text eol=lf
 assets/ocr/models/rec.txt text eol=lf
+assets/legal/gigaam-model.txt text eol=lf
 
 # Approved HTML UI design is documentation, not app runtime code.
 design/*.html linguist-documentation
