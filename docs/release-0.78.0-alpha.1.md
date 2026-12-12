@@ -9,10 +9,9 @@
 - WordCraft 0.21.0 is included in the DOCX editor. GridCraft 0.20.0, DeckCraft 0.20.0 and PDFCraft 0.23.2 support the other editors.
 - The Android APK retains the public application identity and signing certificate. The separately identified QA edition keeps its own workspace.
 
-## Desktop Packages
+## Upgrading
 
-- [Windows x64 portable ZIP](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases/download/v0.78.0-alpha.1/Omnialldoc-Windows-x64.zip)
-- [Linux x64 portable archive](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases/download/v0.78.0-alpha.1/Omnialldoc-Linux-x64.tar.gz)
+The in-app downloader in version 0.75.0 allows APKs up to 160 MB. Install the new APK directly over that version to keep its workspace. The separately identified QA edition can export copies for import into the public app.
 
 Extract the entire archive to a writable folder and launch the executable. Close the previous copy before moving `Omnialldoc-data` to the new folder.
 

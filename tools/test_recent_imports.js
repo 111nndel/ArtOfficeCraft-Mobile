@@ -114,17 +114,16 @@ async function clearHistory() {
   await pause(600);
   command(['shell','am','force-stop',pkg]);
   if(update)command(['install','-r',path.resolve(update)]);
-  command(['shell','am','start','-n',pkg+'/.MainActivity','-f','0x10008000']);
-  tap(await waitFor(n=>n.class==='android.widget.EditText','Find a file'));
-  command(['shell','input','text',runKey]);
-  command(['shell','input','keyevent','4']);
-  const a=await waitFor(n=>n.label.startsWith(first),'First recent survives');
-  await waitFor(n=>n.label.startsWith(second),'Second recent survives');
+  command(['shell','am','start','-W','-n',pkg+'/.MainActivity','-f','0x10008000']);
+  await waitFor(n=>n.package===pkg && /^Files(?:\n|$)/.test(n.label),'Workspace after update');
+  await reveal(n=>n.label.startsWith(first));
+  await reveal(n=>n.label.startsWith(second));
   shot('both-recents-after-force-stop');
-  tap(a); await waitFor(n=>n.label.startsWith(first),'Reopened first');
+  tap(await reveal(n=>n.label.startsWith(first)));
+  await waitFor(n=>n.label.startsWith(first),'Reopened first');
   await waitFor(/Imported merged title/);
   command(['shell','input','keyevent','4']);
-  tap(await waitFor(n=>n.label.startsWith(second),'Second recent'));
+  tap(await reveal(n=>n.label.startsWith(second)));
   await waitFor(n=>n.label.startsWith(second),'Reopened second');
   await waitFor(/Imported merged title/);
 
@@ -199,11 +198,8 @@ async function clearHistory() {
 
   async function findTestCopies() {
     tap(await waitFor(/^Files(?:\n|$)/));
-    tap(await reveal(n => n.class === 'android.widget.EditText'));
-    command(['shell', 'input', 'text', runKey]);
-    command(['shell', 'input', 'keyevent', '4']);
-    await waitFor(n => n.label.startsWith(first));
-    await waitFor(n => n.label.startsWith(second));
+    await reveal(n => n.label.startsWith(first));
+    await reveal(n => n.label.startsWith(second));
   }
   async function expectOlderFirst() {
     const older = rect(await waitFor(n => n.label.startsWith(second)));
