@@ -1,7 +1,9 @@
 //! Pinned PDFCraft page structure, annotations and text edits.
 //! Navigation reads the upstream outline without executing bookmark actions.
 use std::{fmt::Write as _, sync::Arc};
-use pdfcraft_annot::{Meta, NewAnnotation, NoteIcon, Shape, Style, add_annotation};
+use pdfcraft_annot::{
+    Meta, NewAnnotation, NoteIcon, Shape, Style, add_annotation, delete_annotation, set_contents,
+};
 use pdfcraft_cos::{Document,Dict,Object,SaveOptions,write_full};
 use pdfcraft_edit::{BlockStyle, TextBlock, TextSession, reading_blocks_checked, stamp, text::register_text_font, text_blocks};
 use pdfcraft_fonts::{document_latin_fonts, embedding::covers, pdf::Metrics, wrap_with};
@@ -11,15 +13,20 @@ use super::{AcResult,decode,protect,MAX_INPUT_BYTES,MAX_TEXT_BYTES};
 
 fn parse(data:&[u8])->Result<Document,String>{
     if !data.starts_with(b"%PDF-"){return Err("Expected PDF header %PDF-".into());}
-    Document::open(Arc::new(data.to_vec())).map_err(|e|format!("PDFCraft open: {e}"))
+    open_pdf(Arc::new(data.to_vec()))
+}
+fn open_pdf(data: Arc<Vec<u8>>) -> Result<Document, String> {
+    Document::open(data).map_err(|e| format!("PDFCraft open: {e}"))
 }
 fn save(doc:&Document)->Result<Vec<u8>,String>{
     let out=write_full(doc,&SaveOptions::default())
         .map_err(|e|format!("PDFCraft write: {e}"))?;
     if out.len()>MAX_INPUT_BYTES{return Err("PDF output larger than 64 MiB".into());}
-    let reread=parse(&out)?;
+    let out = Arc::new(out);
+    let reread = open_pdf(Arc::clone(&out))?;
     if pages(&reread).is_empty(){return Err("Saved PDF has no readable pages".into());}
-    Ok(out)
+    drop(reread);
+    Ok(Arc::unwrap_or_clone(out))
 }
 /// Replace a possibly nested page tree with a flat tree, preserving effective
 /// inherited attributes on every page. No attempt to fix complex form/bookmark
@@ -30,13 +37,10 @@ fn set_order(doc:&mut Document,sequence:&[Page])->Result<(),String>{
     let root=doc.get(catalog).as_dict()
         .and_then(|d|d.reference(b"Pages")).ok_or("No PDF page-tree root")?;
     for page in sequence {
-        let mut attrs=page.dict.clone();
-        let original=page.obj;
-        attrs.set(b"Parent".to_vec(),Object::Ref(root));
-        doc.update_dict(original,|d|{
+        doc.update_dict(page.obj,|d|{
             for k in [b"Resources".as_slice(),b"MediaBox",b"CropBox",b"Rotate"] {
                 if !d.contains(k) {
-                    if let Some(value)=attrs.get(k) {d.set(k.to_vec(),value.clone());}
+                    if let Some(value)=page.dict.get(k) {d.set(k.to_vec(),value.clone());}
                 }
             }
             d.set(b"Parent".to_vec(),Object::Ref(root));
@@ -61,18 +65,47 @@ fn blank_page(doc:&mut Document,width:f64,height:f64)->Page{
     Page{obj,dict:d}
 }
 
+// PDF annotation /F flags. Locked protects placement/deletion; LockedContents
+// protects the text. ReadOnly protects both.
+const NOTE_READ_ONLY: i64 = 1 << 6;
+const NOTE_LOCKED: i64 = 1 << 7;
+const NOTE_LOCKED_CONTENTS: i64 = 1 << 9;
+const NOTE_EDIT_FORBIDDEN: i64 = NOTE_READ_ONLY | NOTE_LOCKED_CONTENTS;
+const NOTE_DELETE_FORBIDDEN: i64 = NOTE_READ_ONLY | NOTE_LOCKED;
+
+fn can_annotate(doc: &Document) -> bool {
+    doc.permissions().is_none_or(|permissions| permissions.annotate())
+}
+
+fn note_text_and_flags(doc: &Document, entry: &Object) -> Option<(String, i64)> {
+    let item = doc.resolve(entry);
+    let dict = item.as_dict()?;
+    if dict.name(b"Subtype") != Some(b"Text") { return None; }
+    let contents = doc.resolve(dict.get(b"Contents")?);
+    let text = contents.as_string().filter(|text| text.bytes.len() <= 16 * 1024)?;
+    let flags = dict.get(b"F").and_then(|value| doc.resolve(value).as_int()).unwrap_or(0);
+    Some((text.to_text(), flags))
+}
+
+fn requested_note_text(request: &J) -> Result<&str, String> {
+    request["text"].as_str().map(str::trim)
+        .filter(|text| !text.is_empty() && text.len() <= 4096 && !text.contains('\0'))
+        .ok_or_else(|| "Expected a non-empty PDF note up to 4096 bytes".into())
+}
+
 fn text_notes(doc: &Document, all: &[Page]) -> Vec<J> {
     let mut notes = Vec::new();
+    let allowed = can_annotate(doc);
     for (page, source) in all.iter().enumerate() {
         let Some(entries) = source.dict.get(b"Annots").map(|value| doc.resolve(value)) else { continue };
         let Some(entries) = entries.as_array() else { continue };
-        for entry in entries.iter().take(4096) {
-            let item = doc.resolve(entry);
-            let Some(dict) = item.as_dict() else { continue };
-            if dict.name(b"Subtype") != Some(b"Text") { continue; }
-            let Some(value) = dict.get(b"Contents").map(|value| doc.resolve(value)) else { continue };
-            let Some(text) = value.as_string().filter(|text| text.bytes.len() <= 16 * 1024) else { continue };
-            notes.push(json!({"page":page,"text":text.to_text()}));
+        for (annotation, entry) in entries.iter().take(4096).enumerate() {
+            let Some((text, flags)) = note_text_and_flags(doc, entry) else { continue };
+            notes.push(json!({
+                "page": page, "text": text, "annotation": annotation,
+                "editable": allowed && flags & NOTE_EDIT_FORBIDDEN == 0,
+                "removable": allowed && flags & NOTE_DELETE_FORBIDDEN == 0,
+            }));
             if notes.len() == 1024 { return notes; }
         }
     }
@@ -429,6 +462,9 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
         let mut all=pages(&doc);
         if all.len()>10000{return Err("PDF too many pages".into());}
         if index>=all.len(){return Err("PDF page out of range".into());}
+        if matches!(action, "add_note" | "edit_note" | "delete_note") && !can_annotate(&doc) {
+            return Err("This PDF restricts annotation editing".into());
+        }
         match action {
             "add_ocr_layer" => add_ocr_layer(&mut doc, &all[index], index, &j)?,
             "insert_text" => insert_text(&mut doc, &all[index], index, &j)?,
@@ -455,9 +491,7 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                     .map_err(|err| err.to_string())?;
             },
             "add_note" => {
-                let text = j["text"].as_str().map(str::trim)
-                    .filter(|text| !text.is_empty() && text.len() <= 4096 && !text.contains('\0'))
-                    .ok_or("Expected a non-empty PDF note up to 4096 bytes")?;
+                let text = requested_note_text(&j)?;
                 let [left, bottom, right, top] = all[index].crop(&doc);
                 let margin = 12.0_f64.min((right-left).abs()/4.0).min((top-bottom).abs()/4.0);
                 let shape = Shape::Note { at: [left+margin, top-margin], icon: NoteIcon::Comment };
@@ -469,6 +503,30 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                     author: String::new(),
                 };
                 add_annotation(&mut doc, &note, &Meta::default()).map_err(|err| err.to_string())?;
+            },
+            "edit_note" | "delete_note" => {
+                let annotation = j["annotation"].as_u64().and_then(|n| usize::try_from(n).ok())
+                    .filter(|&slot| slot < 4096).ok_or("Missing PDF note identifier")?;
+                let note = all[index].dict.get(b"Annots").map(|value| doc.resolve(value))
+                    .and_then(|value| note_text_and_flags(&doc, value.as_array()?.get(annotation)?));
+                let (original, flags) = note.ok_or("The selected PDF note is unavailable or has changed")?;
+                if j["original"].as_str() != Some(original.as_str()) {
+                    return Err("The selected PDF note is unavailable or has changed".into());
+                }
+                if action == "edit_note" {
+                    if flags & NOTE_EDIT_FORBIDDEN != 0 {
+                        return Err("This PDF note is protected".into());
+                    }
+                    let text = requested_note_text(&j)?;
+                    if original == text { return Ok(input.to_vec()); }
+                    set_contents(&mut doc, index, annotation, text, &Meta::default())
+                        .map_err(|err| err.to_string())?;
+                } else {
+                    if flags & NOTE_DELETE_FORBIDDEN != 0 {
+                        return Err("This PDF note is protected".into());
+                    }
+                    delete_annotation(&mut doc, index, annotation).map_err(|err| err.to_string())?;
+                }
             },
             "extract_pages" => {
                 if doc.permissions().is_some_and(|p| !p.extract_pages()) {
@@ -514,12 +572,14 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                 set_order(&mut doc,&all)?;
             },
             "delete"=>{
-                if all.len()<=1{return Err("Cannot delete the last PDF page".into());}
-                if all[index].dict.contains(b"Annots"){
-                    return Err("Deleting pages with annotations is not yet supported".into());
+                if doc.permissions().is_some_and(|p| !p.modify() && !p.assemble()) {
+                    return Err("This PDF restricts page organization".into());
                 }
-                all.remove(index);
-                set_order(&mut doc,&all)?;
+                let indices: Vec<_> = page_range(&j, index, all.len())?.collect();
+                if indices.len() == all.len() {
+                    return Err("Cannot delete all PDF pages".into());
+                }
+                pdfcraft_organize::delete_pages(&mut doc, &indices).map_err(|error| error.to_string())?;
             },
             "move_to"=>{
                 let target=j.get("to").and_then(J::as_u64).and_then(|n|usize::try_from(n).ok()).ok_or("Missing target page")?;
@@ -548,9 +608,70 @@ mod tests{
         super::super::ac_result_free(r);
         if code==0{Ok(data)}else{Err(String::from_utf8_lossy(&data).into_owned())}
     }
+    fn apply(input: &[u8], request: J) -> Result<Vec<u8>, String> {
+        let request = request.to_string();
+        result(ac_pdf_edit(input.as_ptr(), input.len(), request.as_ptr(), request.len()))
+    }
     fn edit(input:&[u8],action:&str,page:usize)->Vec<u8>{
-        let s=json!({"action":action,"page":page}).to_string();
-        result(ac_pdf_edit(input.as_ptr(),input.len(),s.as_ptr(),s.len())).unwrap()
+        apply(input, json!({"action":action,"page":page})).unwrap()
+    }
+    #[test]
+    fn deleting_a_range_keeps_the_other_pages_and_their_annotations() {
+        let mut data = result(ac_pdf_create(std::ptr::null(), 0)).unwrap();
+        for page in 0..3 {
+            data = edit(&data, "insert_blank", page);
+        }
+        data = edit(&data, "rotate_cw", 3);
+        data = apply(&data, json!({"action":"add_note","page":1,"text":"Remove me"})).unwrap();
+        data = apply(&data, json!({"action":"add_note","page":3,"text":"Keep me"})).unwrap();
+
+        assert!(apply(&data, json!({"action":"delete","page":0,"through":3})).is_err());
+        assert!(apply(&data, json!({"action":"delete","page":2,"through":1})).is_err());
+        let shortened = apply(&data, json!({"action":"delete","page":1,"through":2})).unwrap();
+        let reopened = parse(&shortened).unwrap();
+        let pages = pages(&reopened);
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].rotation(&reopened), 0);
+        assert_eq!(pages[1].rotation(&reopened), 90);
+        let preview = summary(&reopened, &pages);
+        assert_eq!(preview["notes"][0]["page"], 1);
+        assert_eq!(preview["notes"][0]["text"], "Keep me");
+        assert_eq!(preview["notes"].as_array().unwrap().len(), 1);
+    }
+    #[test]
+    fn edits_the_addressed_note_and_keeps_other_notes_and_locks() {
+        let mut input = result(ac_pdf_create(std::ptr::null(), 0)).unwrap();
+        for _ in 0..2 {
+            input = apply(&input, json!({"action":"add_note","page":0,"text":"Одинаковый текст"})).unwrap();
+        }
+        let before = parse(&input).unwrap();
+        let slot = text_notes(&before, &pages(&before))[1]["annotation"].as_u64().unwrap();
+        assert!(slot > 1, "the first note's pop-up also occupies an annotation slot");
+        let mut edit = json!({"action":"edit_note","page":0,"annotation":slot,
+            "original":"Одинаковый текст","text":"Исправлено ✓"});
+        let changed = apply(&input, edit.clone()).unwrap();
+        assert!(apply(&changed, edit.clone()).is_err());
+        let mut reopened = parse(&changed).unwrap();
+        let all = pages(&reopened);
+        let list = text_notes(&reopened, &all);
+        assert_eq!(list[0]["text"], "Одинаковый текст");
+        assert_eq!(list[1]["text"], "Исправлено ✓");
+        edit["action"] = json!("delete_note");
+        edit["original"] = json!("Исправлено ✓");
+        let deleted = parse(&apply(&changed, edit.clone()).unwrap()).unwrap();
+        assert_eq!(text_notes(&deleted, &pages(&deleted)), list[..1]);
+
+        let entries = reopened.resolve(all[0].dict.get(b"Annots").unwrap());
+        let target = entries.as_array().unwrap()[slot as usize].as_ref().unwrap();
+        reopened.update_dict(target, |dict| {
+            dict.set(b"F".to_vec(), Object::Int(NOTE_READ_ONLY));
+        }).unwrap();
+        let locked = save(&reopened).unwrap();
+        assert_eq!(text_notes(&reopened, &all)[1]["editable"], false);
+        assert_eq!(text_notes(&reopened, &all)[1]["removable"], false);
+        assert_eq!(apply(&locked, edit.clone()).unwrap_err(), "This PDF note is protected");
+        edit["action"] = json!("edit_note");
+        assert_eq!(apply(&locked, edit).unwrap_err(), "This PDF note is protected");
     }
     #[test]
     fn merge_keeps_source_order_orientation_and_bookmarks() {

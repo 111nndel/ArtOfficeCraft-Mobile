@@ -7,6 +7,7 @@ import '../platform/app_update_installer.dart';
 const updateRepository = '111nndel/ArtOfficeCraft-Mobile';
 const previewCertificate =
     '4e16cc21d19cdcde840361cd34fbdcfbf901b48c6f8ff66ef473e7ddf4a05005';
+const maxUpdateApkBytes = 768 * 1024 * 1024;
 
 class UpdateRelease {
   UpdateRelease.fromJson(Map<String, dynamic> data)
@@ -21,7 +22,7 @@ class UpdateRelease {
         code < 1 ||
         code > 2100000000 ||
         size < 1 ||
-        size > 160 * 1024 * 1024 ||
+        size > maxUpdateApkBytes ||
         !RegExp(r'^[0-9a-f]{64}$').hasMatch(hash) ||
         uri.scheme != 'https' ||
         uri.host != 'github.com' ||
@@ -215,7 +216,9 @@ class GitHubUpdates implements UpdateSource {
     if (response.contentLength >= 0 && response.contentLength != release.size) {
       throw const FormatException('APK length mismatch');
     }
-    final output = destination.openWrite();
+    const writeSize = 256 * 1024;
+    final output = await destination.open(mode: FileMode.write);
+    final buffer = BytesBuilder(copy: false);
     var received = 0;
     try {
       await for (final chunk in response.timeout(const Duration(seconds: 30))) {
@@ -223,14 +226,18 @@ class GitHubUpdates implements UpdateSource {
         if (received > release.size) {
           throw const FormatException('APK exceeds expected size');
         }
-        output.add(chunk);
+        buffer.add(chunk);
+        // Keep disk writes bounded without flushing for every network packet.
+        if (buffer.length >= writeSize) {
+          await output.writeFrom(buffer.takeBytes());
+        }
         progress(received);
-        // Apply backpressure instead of buffering a whole APK on a slow device.
-        await output.flush();
       }
-      await output.flush();
       if (received != release.size) {
         throw const FormatException('Incomplete APK');
+      }
+      if (buffer.isNotEmpty) {
+        await output.writeFrom(buffer.takeBytes());
       }
     } finally {
       await output.close();

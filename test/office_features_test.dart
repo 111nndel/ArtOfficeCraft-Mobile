@@ -56,6 +56,46 @@ Future<void> historyAction(WidgetTester tester, bool undo) async {
 }
 
 void main() {
+  testWidgets('Worksheet appearance can be edited and undone', (tester) async {
+    final backend = FeaturesBackend({
+      'sheets': [
+        {'name': 'Бюджет', 'cells': <String, dynamic>{}},
+      ],
+    });
+    await setup(
+      tester,
+      const Size(393, 873),
+      1.6,
+      NativeGridScreen(
+        backend: backend,
+        launch: EditorLaunch(bytes: await backend.create()),
+      ),
+    );
+    final panel = find.byType(EditorToolPanel);
+    final sections = tester.widget<EditorToolPanel>(panel).sections;
+    tester.state<EditorToolPanelState>(panel)
+        .openTool(sections.indexWhere((section) => section.label == 'Вид'), []);
+    await tester.pumpAndSettle();
+    await press(tester, 'Скрыть линии сетки');
+    expect(backend.viewed!['layout']['showGridlines'], false);
+    expect(find.text('Показать линии сетки'), findsOneWidget);
+
+    await tool(tester, 'Вид', 'Управление листами');
+    await press(tester, 'Цвет вкладки листа');
+    await press(tester, 'Синий');
+    expect(backend.viewed!['sheets'][0]['tabColor'], '#3565CA');
+    await tester.tap(find.byTooltip('Свернуть инструменты'));
+    await tester.pumpAndSettle();
+    final marker = find.byKey(const ValueKey('grid-sheet-tab-color-0'));
+    expect(marker, findsOneWidget);
+    await historyAction(tester, true);
+    expect(marker, findsNothing);
+    expect(backend.viewed!['layout']['showGridlines'], false);
+    await historyAction(tester, true);
+    expect(backend.viewed!['layout'], isNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Word lazily mounts paragraphs and finds a match near the end', (
     tester,
   ) async {
@@ -261,6 +301,42 @@ void main() {
     },
   );
 
+  testWidgets('An inserted oval is selected and supports undo and redo', (
+    tester,
+  ) async {
+    final backend = FeaturesBackend({
+      'width': 960,
+      'height': 540,
+      'slides': [
+        {'id': 0, 'shapes': []},
+      ],
+    });
+    await setup(
+      tester,
+      const Size(360, 740),
+      1.6,
+      NativeDeckScreen(
+        backend: backend,
+        launch: EditorLaunch(bytes: await backend.create()),
+      ),
+    );
+    await tool(tester, 'Вставка', 'Фигура');
+    await press(tester, 'Овал');
+    expect(backend.requests.single, {
+      'action': 'add_shape',
+      'slide': 0,
+      'preset': 'ellipse',
+    });
+    final oval = find.byKey(const ValueKey('deck-object-0-42'));
+    expect(oval, findsOneWidget);
+    expect(find.byKey(const Key('deck-object-resize')), findsOneWidget);
+    await historyAction(tester, true);
+    expect(oval, findsNothing);
+    await historyAction(tester, false);
+    expect(oval, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Slide reorder is reversible and failed restore leaves history available for retry',
     (tester) async {
@@ -386,6 +462,43 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('PDF page-range deletion confirms the range and supports undo', (
+    tester,
+  ) async {
+    final backend = FeaturesBackend({
+      'pages': [
+        for (var i = 0; i < 4; i++)
+          {'index': i, 'width': 595, 'height': 842, 'rotation': 0},
+      ],
+    });
+    await setup(
+      tester,
+      const Size(393, 873),
+      1.6,
+      NativePdfScreen(
+        backend: backend,
+        renderer: MemoryPdfRenderer(),
+        launch: EditorLaunch(bytes: await backend.create()),
+      ),
+    );
+    await tool(tester, 'Страницы', 'Удалить диапазон страниц');
+    final first = find.byKey(const Key('pdf-range-first'));
+    final last = find.byKey(const Key('pdf-range-last'));
+    await tester.enterText(first, '2');
+    await tester.enterText(last, '3');
+    await press(tester, 'Удалить выбранные страницы');
+    expect(find.text('Удалить страницы 2–3?'), findsOneWidget);
+    await press(tester, 'Отмена');
+    expect(backend.requests, isEmpty);
+    await press(tester, 'Удалить выбранные страницы');
+    await press(tester, 'Удалить');
+    expect(backend.requests.single, {'action': 'delete', 'page': 1, 'through': 2});
+    expect((backend.viewed!['pages'] as List).map((page) => page['index']), [0, 3]);
+    await historyAction(tester, true);
+    expect(backend.viewed!['pages'], hasLength(4));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'PDF rotation uses displayed dimensions once and renderer failures do not consume undo',

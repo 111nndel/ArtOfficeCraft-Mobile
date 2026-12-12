@@ -1,5 +1,5 @@
 //! Bounded paragraph editing through the pinned WordCraft document model.
-use std::{collections::HashMap, sync::Arc};
+use std::{borrow::Cow, collections::HashMap, sync::Arc};
 use serde_json::{json, Value as J};
 use wordcraft_doc::{Block, CharProps, Document, ListKind, Paragraph};
 use wordcraft_doc::numbering::Counters;
@@ -65,6 +65,9 @@ fn patch(p:&mut Paragraph,j:&J)->Result<(),String>{
     if let Some(v)=number(j,"indentFirst",-72.0,144.0)? {p.props.indent_first=Some(v)}
     if let Some(v)=number(j,"spaceAfter",0.0,72.0)? {p.props.space_after=Some(v)}
     if let Some(v)=number(j,"lineSpacing",1.0,3.0)? {p.props.line_spacing=Some(LineSpacing::Multiple(v))}
+    if let Some(value) = bool_field(j, "pageBreakBefore")? {
+        p.props.page_break_before = Some(value);
+    }
     p.touch();Ok(())
 }
 fn editable(p:&Paragraph)->bool {
@@ -108,9 +111,40 @@ fn list_reference(doc: &mut Document, at: usize, kind: &J) -> Result<NumRef, Str
         .try_add_list(kind).map_err(|error| error.to_string())?;
     Ok(NumRef { num, level: 0 })
 }
-fn replace_matches(doc:&mut wordcraft_doc::Document,j:&J,all:bool)->Result<(),String> {
+fn apply_proofreading(
+    paragraph: &mut Paragraph, start: usize, original: &str, replacement: &str,
+) -> Result<(), String> {
+    // Diff the bounded selection only. Equal pieces retain their original runs.
+    let offsets = |text: &str| {
+        text.char_indices().map(|(i, _)| i).chain(std::iter::once(text.len()))
+            .collect::<Vec<_>>()
+    };
+    let original_offsets = offsets(original);
+    let replacement_offsets = offsets(replacement);
+    let diff = similar::TextDiff::from_chars(original, replacement);
+    for edit in diff.ops().iter().rev() {
+        if edit.tag() == similar::DiffTag::Equal {
+            continue;
+        }
+        let old = edit.old_range();
+        let new = edit.new_range();
+        let a = start + original_offsets[old.start];
+        let b = start + original_offsets[old.end];
+        let props = paragraph.props_at(a).clone();
+        paragraph.delete(a, b).map_err(|error| error.to_string())?;
+        paragraph.insert_text(
+            a, &replacement[replacement_offsets[new.start]..replacement_offsets[new.end]], &props,
+        ).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn replace_matches(doc:&mut wordcraft_doc::Document,j:&J,all:bool,proofread:bool)->Result<(),String> {
     let find=j.get("find").and_then(J::as_str).filter(|s|!s.is_empty() && s.len()<=1024).ok_or("Find text must contain 1..1024 bytes")?;
     let replacement=j.get("replacement").and_then(J::as_str).filter(|s|s.len()<=65536 && !s.contains('\0') && !s.contains(wordcraft_doc::para::OBJ)).ok_or("Invalid replacement text")?;
+    if proofread && replacement.len() > 4096 {
+        return Err("Proofreading replacement exceeds 4 KiB".into())
+    }
     let index=if all {None} else {Some(j.get("block").and_then(J::as_u64).and_then(|n|usize::try_from(n).ok()).ok_or("Invalid paragraph index")?)};
     if index.is_some_and(|n|n>=doc.body.len()) {return Err("Paragraph not found".into())}
     let mut count=0usize;
@@ -133,6 +167,10 @@ fn replace_matches(doc:&mut wordcraft_doc::Document,j:&J,all:bool)->Result<(),St
         let added=ranges.len().checked_mul(replacement.len()).ok_or("Replacement too large")?;
         if p.text.len()-removed+added>65536 {return Err("Replacement paragraph exceeds 64 KiB".into())}
         for (a,b) in ranges.into_iter().rev() {
+            if proofread {
+                apply_proofreading(p, a, find, replacement)?;
+                continue;
+            }
             let props=p.props_of_char(a).clone();
             p.delete(a,b).map_err(|e|e.to_string())?;
             p.insert_text(a,replacement,&props).map_err(|e|e.to_string())?;
@@ -150,8 +188,8 @@ pub extern "C" fn ac_docx_edit(data:*const u8,len:usize,req:*const u8,req_len:us
         let mut doc=wordcraft_docx::read(decode(data,len,MAX_INPUT_BYTES)?).map_err(|e|e.to_string())?;
         if doc.settings.protection.is_some() || doc.settings.protect_formatting {return Err("Protected DOCX cannot be edited".into())}
         if doc.settings.track_changes {return Err("Track changes must be resolved in a full editor first".into())}
-        if action=="replace_one" || action=="replace_all" {
-            replace_matches(&mut doc,&j,action=="replace_all")?;
+        if matches!(action, "replace_one" | "replace_all" | "proofread") {
+            replace_matches(&mut doc, &j, action == "replace_all", action == "proofread")?;
             return wordcraft_docx::write(&doc).map_err(|e|e.to_string())
         }
         if action=="insert_paragraph" {
@@ -160,8 +198,11 @@ pub extern "C" fn ac_docx_edit(data:*const u8,len:usize,req:*const u8,req_len:us
             if j.as_object().ok_or("Invalid edit request")?.keys().any(|key|!matches!(key.as_str(),"action"|"block"|"before")) {return Err("Insertion accepts only an anchor and side".into())}
             let Block::Para(anchor)=doc.body.get(index).ok_or("Paragraph not found")?.as_ref() else {return Err("Selected block is not a paragraph".into())};
             if !editable(anchor) {return Err("Protected inline content cannot anchor an insertion".into())}
-            // Inherit formatting, never duplicate runs, objects or section breaks.
+            // Inherit formatting without duplicating runs, objects or breaks.
             let mut p=Paragraph::with_text("",anchor.mark.unlinked());p.props=anchor.props.formatting();
+            let style = p.props.style.as_deref().unwrap_or("Normal");
+            let inherits_break = doc.styles.para_style_props(style).0.page_break_before == Some(true);
+            p.props.page_break_before = inherits_break.then_some(false);
             doc.body.insert(index+if before {0}else{1},Arc::new(Block::Para(p)));
             return wordcraft_docx::write(&doc).map_err(|e|e.to_string())
         }
@@ -221,24 +262,34 @@ pub fn preview(doc:&Document)->Vec<J>{
         let editable=editable(p) && !doc.settings.track_changes && doc.settings.protection.is_none() && !doc.settings.protect_formatting;
         // Direct outline level 9 suppresses an inherited heading. Resolve each
         // style chain once, including localized/custom styles and defaults.
-        let (inherited_outline, inherited_number) = if p.props.outline_level.is_none() || p.props.numbering.is_none() {
+        let (inherited_outline, inherited_number, inherited_break) = if p.props.outline_level.is_none()
+            || p.props.numbering.is_none() || p.props.page_break_before.is_none()
+        {
             let style=p.props.style.as_deref().unwrap_or("Normal");
             *styles.entry(style).or_insert_with(|| {
                 let props = doc.styles.para_style_props(style).0;
-                (props.outline_level, props.numbering)
+                (props.outline_level, props.numbering, props.page_break_before)
             })
         } else {
-            (None, None)
+            (None, None, None)
         };
         let outline = p.props.outline_level.or(inherited_outline).filter(|level| *level < 9);
         let marker = p.props.numbering.or(inherited_number)
             .filter(|reference| reference.num != 0)
             .and_then(|reference| counters.next_label(&doc.numbering, reference.num, reference.level))
             .map(|(label, _)| label);
-        let mut block=json!({"block":index,"outlineLevel":outline,"text":p.plain_text(),"editable":editable,"runs":runs,
+        let text = if p.text.contains(wordcraft_doc::para::OBJ) {
+            Cow::Owned(p.plain_text())
+        } else {
+            Cow::Borrowed(p.text.as_str())
+        };
+        let mut block=json!({"block":index,"outlineLevel":outline,"text":text,"editable":editable,"runs":runs,
             "align":p.props.align.unwrap_or(Align::Left),"indentLeft":p.props.indent_left.unwrap_or(0.0),
             "indentFirst":p.props.indent_first.unwrap_or(0.0),"spaceAfter":p.props.space_after.unwrap_or(12.0),
             "lineSpacing":match p.props.line_spacing {Some(LineSpacing::Multiple(v))=>Some(v),_=>None}});
+        if p.props.page_break_before.or(inherited_break) == Some(true) {
+            block["pageBreakBefore"] = J::Bool(true);
+        }
         if let Some(marker) = marker.filter(|label| !label.is_empty()) {
             block["listMarker"] = json!(marker);
         }
@@ -256,6 +307,46 @@ mod tests{
  use super::*;
  fn bytes(r:AcResult)->Result<Vec<u8>,String>{let status=r.status;let v=if r.len==0{vec![]}else{unsafe{std::slice::from_raw_parts(r.ptr,r.len).to_vec()}};super::super::ac_result_free(r);if status==0{Ok(v)}else{Err(String::from_utf8_lossy(&v).into())}}
  fn edit(input:&[u8],request:J)->Result<Vec<u8>,String>{let request=request.to_string();bytes(ac_docx_edit(input.as_ptr(),input.len(),request.as_ptr(),request.len()))}
+ #[test]
+ fn page_break_before_roundtrips_with_text_and_style_overrides() {
+     let mut doc = Document::new();
+     let styles = &mut Arc::make_mut(&mut doc.styles).styles;
+     let mut parent = wordcraft_doc::styles::Style { id: "PageStart".into(), ..Default::default() };
+     parent.para.page_break_before = Some(true);
+     styles.push(parent);
+     styles.push(wordcraft_doc::styles::Style {
+         id: "Chapter".into(), based_on: Some("PageStart".into()), ..Default::default()
+     });
+     doc.body = [
+         Paragraph::with_text("First", CharProps::default()),
+         Paragraph::with_text("Second", CharProps::default()),
+         Paragraph::with_text("Chapter", CharProps::default()).styled("Chapter"),
+     ].into_iter().map(|paragraph| Arc::new(Block::Para(paragraph))).collect();
+
+     let original = wordcraft_docx::write(&doc).unwrap();
+     let added = edit(&original, json!({"action":"paragraph","block":1,"text":"Новый абзац 😀","pageBreakBefore":true})).unwrap();
+     let reopened = wordcraft_docx::read(&added).unwrap();
+     assert_eq!(reopened.body[1].as_para().unwrap().props.page_break_before, Some(true));
+     let view = preview(&reopened);
+     assert!(view[0].get("pageBreakBefore").is_none());
+     assert_eq!(view[1]["text"], "Новый абзац 😀");
+     assert_eq!(view[1]["pageBreakBefore"], true);
+     assert_eq!(view[2]["pageBreakBefore"], true);
+
+     let inserted = edit(&added, json!({"action":"insert_paragraph","block":2,"before":false})).unwrap();
+     let view = preview(&wordcraft_docx::read(&inserted).unwrap());
+     assert_eq!(view[2]["pageBreakBefore"], true);
+     assert_eq!(view[3]["text"], "");
+     assert!(view[3].get("pageBreakBefore").is_none());
+
+     let removed = edit(&added, json!({"action":"paragraph","block":2,"pageBreakBefore":false})).unwrap();
+     let reopened = wordcraft_docx::read(&removed).unwrap();
+     assert_eq!(reopened.body[2].as_para().unwrap().props.page_break_before, Some(false));
+     let view = preview(&reopened);
+     assert_eq!(view[1]["pageBreakBefore"], true);
+     assert!(view[2].get("pageBreakBefore").is_none());
+     assert!(edit(&added, json!({"action":"paragraph","block":1,"pageBreakBefore":"false"})).is_err());
+ }
  #[test]
  fn list_markers_survive_reopening_and_do_not_change_paragraph_text() {
      let mut doc = Document::new();
@@ -319,6 +410,25 @@ mod tests{
   let mut p=Paragraph::with_text("До ",CharProps{bold:Some(true),..Default::default()});
   p.insert_text(p.len(),"после",&CharProps{italic:Some(true),..Default::default()}).unwrap();
   replace_text(&mut p,"До слова после").unwrap();assert_eq!(p.props_at(1).bold,Some(true));assert_eq!(p.props_of_char(p.len()-1).italic,Some(true));
+ }
+ #[test]
+ fn proofreading_keeps_styles_between_edits() {
+     let text = "😀 We recieved invoice 00123 yesturday.";
+     let input = bytes(super::super::ac_docx_create(text.as_ptr(), text.len())).unwrap();
+     let styled = edit(&input, json!({
+         "action": "paragraph", "block": 0, "start": 15, "end": 28,
+         "char": {"bold": true}
+     })).unwrap();
+     let updated = edit(&styled, json!({
+         "action": "proofread", "block": 0, "start": 3, "end": text.encode_utf16().count(),
+         "find": "We recieved invoice 00123 yesturday.",
+         "replacement": "We received invoice 00123 yesterday."
+     })).unwrap();
+     let doc = wordcraft_docx::read(&updated).unwrap();
+     let para = doc.body[0].as_para().unwrap();
+     assert_eq!(para.text, "😀 We received invoice 00123 yesterday.");
+     let number = para.text.find("00123").unwrap();
+     assert_eq!(para.props_of_char(number).bold, Some(true));
  }
  #[test]fn invalid_selection_and_protected_file_fail(){
   let t="A😀B";let input=bytes(super::super::ac_docx_create(t.as_ptr(),t.len())).unwrap();

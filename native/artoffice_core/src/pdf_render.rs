@@ -9,6 +9,7 @@ use super::{AcResult, MAX_INPUT_BYTES, decode, protect};
 struct Session {
     renderer: PageRenderer,
     sizes: Vec<(f64, f64)>,
+    copy_allowed: bool,
 }
 #[derive(Default)]
 struct Sessions { next: u64, documents: BTreeMap<u64, Session> }
@@ -18,7 +19,8 @@ fn integer(request: &Value, field: &str) -> Result<u64, String> {
     request[field].as_u64().ok_or_else(|| format!("Invalid PDF raster {field}"))
 }
 
-/// JSON commands: open (PDF input), page (session/page/width), close (session).
+/// JSON commands: open (PDF input), page (session/page/width), text (session/page),
+/// close (session).
 /// Tile adds device-pixel [x,y,width,height] at the requested full-page width.
 /// Open returns {session,pageCount} and optionally a structural summary;
 /// page returns a white-composited RGB PNG.
@@ -45,6 +47,7 @@ pub extern "C" fn ac_pdf_render(data: *const u8, len: usize, request: *const u8,
                 }
                 let summary = (request["inspect"] == true)
                     .then(|| super::pdf::summary(&doc, &pages));
+                let copy_allowed = doc.permissions().is_none_or(|permission| permission.copy());
                 drop(pages);
                 drop(doc);
                 let renderer = PageRenderer::new(shared, RenderConfig { reject_oversize: true, ..RenderConfig::default() });
@@ -57,12 +60,29 @@ pub extern "C" fn ac_pdf_render(data: *const u8, len: usize, request: *const u8,
                 }
                 let response = serde_json::to_vec(&opened).map_err(|e| e.to_string())?;
                 sessions.next = id;
-                sessions.documents.insert(id, Session { renderer, sizes });
+                sessions.documents.insert(id, Session { renderer, sizes, copy_allowed });
                 Ok(response)
             }
             Some("close") => {
                 sessions.documents.remove(&integer(&request,"session")?);
                 Ok(Vec::new())
+            }
+            Some("text") => {
+                const MAX_PAGE_TEXT: usize = 128 * 1024;
+                let id = integer(&request, "session")?;
+                let page = usize::try_from(integer(&request, "page")?)
+                    .map_err(|_| "PDF page index overflow")?;
+                let session = sessions.documents.get_mut(&id).ok_or("PDF raster session is closed")?;
+                if !session.copy_allowed { return Err("This PDF restricts text extraction".into()); }
+                if page >= session.sizes.len() { return Err("PDF page not found".into()); }
+                let result = session.renderer.filtered_text(page, pdfcraft_render::text::TextFilter::default())?;
+                let mut text = result.plain_text();
+                let truncated = result.truncated || text.len() > MAX_PAGE_TEXT;
+                if text.len() > MAX_PAGE_TEXT {
+                    text.truncate(text.floor_char_boundary(MAX_PAGE_TEXT));
+                }
+                serde_json::to_vec(&json!({"text": text.trim(), "truncated": truncated}))
+                    .map_err(|e| e.to_string())
             }
             Some("page" | "tile") => {
                 let id = integer(&request,"session")?;
@@ -177,6 +197,26 @@ mod tests {
         assert!(call(&pdf,json!({"op":"open"})).is_err());
         for session in [id,second["session"].as_u64().unwrap(),id] { call(&[],json!({"op":"close","session":session})).unwrap(); }
         assert!(call(&[],json!({"op":"page","session":id,"page":0,"width":600})).is_err());
+        assert!(call(&[],json!({"op":"text","session":id,"page":0})).is_err());
+        let with_layer = json!({
+            "action": "add_ocr_layer", "page": 0, "words": [
+                {"text": "Кириллица", "rect": [0.15,0.1,0.28,0.14]},
+                {"text": "English", "rect": [0.31,0.1,0.4,0.14]},
+            ],
+        }).to_string();
+        let layered = take(crate::pdf::ac_pdf_edit(
+            pdf.as_ptr(), pdf.len(), with_layer.as_ptr(), with_layer.len(),
+        )).unwrap();
+        let opened: Value = serde_json::from_slice(
+            &call(&layered, json!({"op":"open"})).unwrap()
+        ).unwrap();
+        let layered_id = opened["session"].as_u64().unwrap();
+        let from_layer: Value = serde_json::from_slice(
+            &call(&[], json!({"op":"text","session":layered_id,"page":0})).unwrap()
+        ).unwrap();
+        assert_eq!(from_layer, json!({"text":"Кириллица English","truncated":false}));
+        assert!(call(&[],json!({"op":"text","session":layered_id,"page":1})).is_err());
+        call(&[], json!({"op":"close","session":layered_id})).unwrap();
         assert!(take(ac_pdf_render(std::ptr::null(),0,std::ptr::null(),1025)).is_err());
     }
 }

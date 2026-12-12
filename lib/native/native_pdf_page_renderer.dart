@@ -26,7 +26,12 @@ class _Session {
 }
 
 /// Portable Rust rasterization on the serial document worker; image OCR is injectable.
-final class NativePdfPageRenderer implements PdfPageRenderer, PdfTileRenderer, PdfInspectingPageRenderer {
+final class NativePdfPageRenderer
+    implements
+        PdfPageRenderer,
+        PdfTileRenderer,
+        PdfInspectingPageRenderer,
+        PdfReadingPageRenderer {
   NativePdfPageRenderer({
     this.recognizeImage,
     this.workerEntry = _pdfRasterWorker,
@@ -143,6 +148,23 @@ final class NativePdfPageRenderer implements PdfPageRenderer, PdfTileRenderer, P
     }
     nativeRenders++;
     return png;
+  }
+
+  @override
+  Future<PdfReadingText> readText(int session, int page) async {
+    if (page < 0) throw RangeError.value(page, 'page');
+    final state = _get(session);
+    final bytes = await _worker!.request('raster', {
+      'op': 'text',
+      'session': state.native,
+      'page': page,
+    }) as TransferableTypedData;
+    if (state.closed) throw StateError('PDF raster session is closed');
+    final result = jsonDecode(utf8.decode(bytes.materialize().asUint8List()));
+    if (result case {'text': String text, 'truncated': bool truncated}) {
+      return (text: text, truncated: truncated);
+    }
+    throw const FormatException('Invalid PDF text response');
   }
 
   @override

@@ -25,7 +25,7 @@ void main() {
   testWidgets(
     'English Home, file menu and nested tool sections have English labels',
     (tester) async {
-      await tester.pumpWidget(const ArtOfficeCraftApp(initialLanguage: 'en'));
+      await tester.pumpWidget(const OmnialldocApp(initialLanguage: 'en'));
       await tester.pumpAndSettle();
       expect(find.text('Spreadsheet'), findsOneWidget);
       expect(find.byTooltip('Settings'), findsOneWidget);

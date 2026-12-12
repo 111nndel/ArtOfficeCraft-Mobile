@@ -2,7 +2,7 @@ name: Mobile checks and APK
 
 on:
   push:
-    branches: [main, 'codex/**']
+    branches: [main, 'codex/**', '!codex/omnialldoc-desktop-preview']
     tags: ['v*-alpha.*']
   pull_request:
   workflow_dispatch:
@@ -63,14 +63,12 @@ jobs:
           build/host-smoke/word-index build/native-candidate/word-index-benchmark.json
           dart compile exe tools/benchmark_grid_merges.dart -o build/host-smoke/grid-merges
           build/host-smoke/grid-merges build/native-candidate/grid-merge-benchmark.json
-          sudo apt-get update -qq
-          sudo apt-get install -y libtesseract5
-          ocr_library="$(ldconfig -p | awk '/libtesseract.so.5 / && !found {print $NF; found=1}')"
-          test -n "$ocr_library"
+          runtime_dir="${PUB_CACHE:-$HOME/.pub-cache}/hosted/pub.dev/sherpa_onnx_linux-2.0.3/linux/x64"
+          test -f "$runtime_dir/libonnxruntime.so"
           dart compile exe tools/smoke_image_ocr.dart -o build/host-smoke/image-ocr
           cd /tmp
           "$GITHUB_WORKSPACE/build/host-smoke/native-workers"
-          "$GITHUB_WORKSPACE/build/host-smoke/image-ocr" "$ocr_library" "$GITHUB_WORKSPACE/assets/ocr/tessdata"
+          "$GITHUB_WORKSPACE/build/host-smoke/image-ocr" "$runtime_dir/libonnxruntime.so" "$GITHUB_WORKSPACE/assets/ocr/models"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: native-arm64
@@ -104,16 +102,32 @@ jobs:
           cp build/native-candidate/libartoffice_core.so android/app/src/main/jniLibs/arm64-v8a/
           cp build/native-candidate/rust-licenses.json assets/legal/rust-licenses.json
           cmp build/native-candidate/engines.lock.json upstream/engines.lock.json
-      - name: Build ordinary release application
+          python tools/structured_ocr.py --abi arm64-v8a
+      - name: Build ARM64 release application
+        env:
+          OMNI_DEVICE_QA: ${{ github.ref == 'refs/heads/codex/omnialldoc-release-ocr-qa7' && '1' || '0' }}
         run: flutter build apk --release --split-per-abi --target-platform android-arm64
       - name: Verify and package candidate
+        if: github.ref != 'refs/heads/codex/omnialldoc-release-ocr-qa7'
         env:
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
         run: python tools/ci/package_candidate.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.ref != 'refs/heads/codex/omnialldoc-release-ocr-qa7'
         with:
           name: apk-candidate
           path: build/apk-candidate/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Sign and verify the separate device QA APK
+        if: github.ref == 'refs/heads/codex/omnialldoc-release-ocr-qa7'
+        id: device-qa
+        run: python tools/ci/package_device_qa.py
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: github.ref == 'refs/heads/codex/omnialldoc-release-ocr-qa7'
+        with:
+          path: ${{ steps.device-qa.outputs.apk }}
+          archive: false
           if-no-files-found: error
           retention-days: 7
 
@@ -121,7 +135,7 @@ jobs:
     name: Android 16 emulator and editor scenarios
     if: ${{ !startsWith(github.ref, 'refs/heads/codex/release-v') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -147,12 +161,15 @@ jobs:
           java-version: '21'
       - name: Install pinned Flutter
         run: bash tools/ci/install_flutter.sh
-      - name: Test approved sources and compile emulator core
+      - name: Stage native components for the emulator
         run: |
-          bash tools/ci/build_native.sh x86_64-linux-android
-          mkdir -p android/app/src/main/jniLibs/x86_64
-          cp build/native-candidate/libartoffice_core.so android/app/src/main/jniLibs/x86_64/
-          bash tools/ci/install_android.sh 'platforms;android-36' 'build-tools;36.0.0'
+          if [[ "$GITHUB_REF" != 'refs/heads/codex/omnialldoc-release-ocr-qa7' ]]; then
+            bash tools/ci/build_native.sh x86_64-linux-android
+            mkdir -p android/app/src/main/jniLibs/x86_64
+            cp build/native-candidate/libartoffice_core.so android/app/src/main/jniLibs/x86_64/
+          fi
+          bash tools/ci/install_android.sh 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          python tools/structured_ocr.py --abi x86_64 --test-fixtures
       - name: Run real-engine scenarios and ordinary-app checks
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
@@ -166,8 +183,8 @@ jobs:
           emulator-boot-timeout: 600
           disable-animations: true
           disable-spellchecker: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: python3 tools/ci/run_android_checks.py
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front none
+          script: python3 tools/ci/run_android_checks.py ${{ github.ref == 'refs/heads/codex/omnialldoc-release-ocr-qa7' && '--release-ocr-only' || '' }}
       - name: Retain Android QA evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -205,12 +222,17 @@ jobs:
           [[ "$tag_sha" == "$GITHUB_SHA" ]] || { echo 'Existing tag points to another commit'; exit 1; }
           gh api --method POST "repos/$GH_REPO/actions/workflows/ci.yml/dispatches" -f "ref=$tag"
 
+  desktop:
+    name: Build portable release archives
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v') && github.repository == '111nndel/ArtOfficeCraft-Mobile'
+    uses: ./.github/workflows/desktop.yml
+
   publish:
     name: Sign and publish verified preview
-    needs: [android, emulator]
+    needs: [android, emulator, desktop]
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v') && github.repository == '111nndel/ArtOfficeCraft-Mobile'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     environment: android-preview
     permissions:
       contents: write
@@ -273,6 +295,12 @@ jobs:
           "$bt/apksigner" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$apk" candidate/app-arm64-v8a-release.apk
           "$bt/apksigner" verify --verbose --print-certs "$apk" > deliver/signature.txt
           grep -F 'Signer #1 certificate SHA-256 digest: 4e16cc21d19cdcde840361cd34fbdcfbf901b48c6f8ff66ef473e7ddf4a05005' deliver/signature.txt
+          for pack in candidate/Omnialldoc-*-model.zip; do
+            output="deliver/$(basename "$pack")"
+            jarsigner -keystore "$key" -storepass android -keypass android \
+              -sigalg SHA256withRSA -digestalg SHA-256 -signedjar "$output" "$pack" androiddebugkey
+            jarsigner -verify -strict -keystore "$key" -storepass android "$output" androiddebugkey
+          done
           "$bt/zipalign" -c -P 16 4 "$apk"
           "$bt/aapt" dump badging "$apk" > deliver/badging.txt
           if grep -Fxq 'application-debuggable' deliver/badging.txt; then
@@ -284,10 +312,10 @@ jobs:
           from pathlib import Path
           permissions = Path('deliver/permissions.txt').read_text()
           names = set(re.findall(r"uses-permission(?:-sdk-23)?: name='(android\.permission\.[^']+)'", permissions))
-          assert names == {'android.permission.INTERNET', 'android.permission.REQUEST_INSTALL_PACKAGES'}
+          assert names == {'android.permission.CAMERA', 'android.permission.INTERNET', 'android.permission.RECORD_AUDIO', 'android.permission.REQUEST_INSTALL_PACKAGES'}
           PY
           python - <<'PY'
-          import hashlib, json, os, zipfile
+          import hashlib, json, os, shutil, zipfile
           from pathlib import Path
           j = json.load(open('candidate/build-info.json'))
           apk = next(Path('deliver').glob('*.apk'))
@@ -297,9 +325,21 @@ jobs:
                    signing='existing development certificate', tag=os.environ['RELEASE_TAG'],
                    signingCertificateSha256='4e16cc21d19cdcde840361cd34fbdcfbf901b48c6f8ff66ef473e7ddf4a05005')
           Path('deliver/build-info.json').write_text(json.dumps(j, indent=2) + '\n')
-          Path('deliver/SHA256SUMS.txt').write_text(f'{j["sha256"]}  {apk.name}\n')
+          # The legacy asset name remains readable by installed pre-rename updaters.
+          branded = apk.with_name(f'Omnialldoc-{j["version"]}-arm64-preview.apk')
+          shutil.copyfile(apk, branded)
+          checksums = [f'{j["sha256"]}  {name}\n' for name in (branded.name, apk.name)]
+          for pack in sorted(Path('deliver').glob('Omnialldoc-*-model.zip')):
+              with pack.open('rb') as stream:
+                  checksums.append(f'{hashlib.file_digest(stream, "sha256").hexdigest()}  {pack.name}\n')
+          Path('deliver/SHA256SUMS.txt').write_text(''.join(checksums))
           PY
           cp candidate/rust-licenses.json candidate/release-notes.md deliver/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: Omnialldoc-*-x64
+          path: desktop/
+          merge-multiple: true
       - name: Publish verified preview
         env:
           GH_TOKEN: ${{ github.token }}
@@ -312,8 +352,9 @@ jobs:
           if gh release view "$RELEASE_TAG" --json isDraft > "$RUNNER_TEMP/release-state.json" 2>/dev/null; then
             python -c 'import json,sys; assert json.load(open(sys.argv[1]))["isDraft"], "Refusing to overwrite a published release"' "$RUNNER_TEMP/release-state.json"
           else
-            gh release create "$RELEASE_TAG" --verify-tag --target "$SOURCE_COMMIT" --draft --prerelease --title "ArtOfficeCraft Mobile $RELEASE_TAG" --notes-file deliver/release-notes.md
+            gh release create "$RELEASE_TAG" --verify-tag --target "$SOURCE_COMMIT" --draft --prerelease --title "Omnialldoc $RELEASE_TAG" --notes-file deliver/release-notes.md
           fi
-          gh release upload "$RELEASE_TAG" deliver/*.apk deliver/SHA256SUMS.txt deliver/build-info.json deliver/rust-licenses.json deliver/signature.txt --clobber
+          (cd desktop && sha256sum Omnialldoc-Windows-x64.zip Omnialldoc-Linux-x64.tar.gz) >> deliver/SHA256SUMS.txt
+          gh release upload "$RELEASE_TAG" deliver/*.apk deliver/Omnialldoc-*-model.zip deliver/SHA256SUMS.txt deliver/build-info.json deliver/rust-licenses.json deliver/signature.txt desktop/Omnialldoc-Windows-x64.zip desktop/Omnialldoc-Linux-x64.tar.gz --clobber
           gh release edit "$RELEASE_TAG" --draft=false
           gh release view "$RELEASE_TAG" --json url,assets

@@ -29,29 +29,15 @@ file uses the editor's default reading mode. Invalid modes and path-like format
 identifiers are rejected.
 
 `NativePdfPageRenderer` passes a bounded 1440-pixel-wide page PNG to an injectable
-`PdfImageOcr` function. The shared Dart OCR service starts an owned worker; Rust
-decodes PNGs, composites transparency on white and calls Tesseract's C API.
-A process-wide mutex bounds recognition to one native OCR engine at a time.
-The native code module remains mapped for the process lifetime so runtime-owned
-threads cannot return into unloaded code. Engine/model, text, iterator and decoder
-allocations are released on each request;
-the OCR worker drains before termination. Rendering runs on its separate worker.
-Closing a document discards late recognition results.
+`PdfImageOcr` function. The Dart OCR service starts an owned worker. Rust decodes
+PNGs, composites transparency on white and runs ONNX models. The cached sessions
+are serialized under one mutex. Rendering continues on its separate worker.
 
-Dart copies the pinned Russian/English Flutter model assets atomically into an
-application-owned tessdata folder, serializes concurrent preparations and repairs
-incomplete files. Android packaging includes only native binaries from the
-hash-checked OCR AAR, with no Java OCR wrapper or Kotlin OCR channel. The native
-binaries remain the Tesseract4Android build and retain their attribution and JNI
-exports; no JNI OCR entry point or Android Bitmap API is used by the new adapter.
-
-Linux CI exercises the same Rust/Dart OCR path through an AOT executable from a
-changed working directory using system Tesseract and the app's exact model files.
-It requires Russian/English text and word bounds across repeated recognition.
-Android uses the bundled Tesseract 5.5.1 runtime. The Unix and Windows loaders
-resolve only configured bundle/absolute paths; desktop/iOS OCR packaging and
-end-to-end UI remain future work. This is a portable adapter to a C/C++ OCR engine,
-not a Rust replacement for Tesseract.
+Dart installs the pinned Flutter OCR assets atomically into app-private storage.
+Android reuses the ONNX Runtime shipped with sherpa-onnx. Linux CI uses the same
+Rust/Dart OCR path and exact models from an AOT executable. The Android workspace
+bridge streams the larger speech model to disk off the UI thread. Recognition
+uses local files on each platform where the runtime is packaged.
 
 `GridClipboard` owns an immutable, bounded workbook snapshot in Dart and orders
 reads/writes through an injectable `SystemClipboard`. Android exports selected

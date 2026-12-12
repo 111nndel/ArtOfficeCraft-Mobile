@@ -1,0 +1,25 @@
+Omnialldoc Desktop Preview
+==========================
+
+Extract the whole archive to a writable folder on your drive. Open
+omnialldoc.exe on Windows 10/11 x64 or omnialldoc on Linux x64.
+Keep the data and library folders beside the program.
+
+Omnialldoc-data is created beside the executable. It contains local copies,
+drafts and settings. To move the workspace, close the app and copy this folder
+together with the program. Save a copy to export changes to a document.
+
+Linux target: Ubuntu 22.04/24.04 or a compatible GTK 3 desktop with a
+writable location that allows launching executables. Microphone capture uses
+the host's PulseAudio-compatible tools. OCR and document editing work offline.
+Choose a photo from disk for scanning.
+
+Предварительная версия
+======================
+
+Распакуйте папку целиком на флешку или диск с доступом на запись.
+Откройте omnialldoc.exe в Windows или omnialldoc в Linux. Папка
+Omnialldoc-data рядом с программой содержит рабочие копии, черновики и
+настройки. Для переноса закрывайте приложение и копируйте всю папку.
+Для распознавания выберите фотографию с диска. Сканирование и редактирование
+документов работают офлайн.

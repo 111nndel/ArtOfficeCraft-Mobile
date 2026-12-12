@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 typedef PdfOcrWord = ({String text, List<double> rect});
 typedef PdfOcrResult = ({String text, List<PdfOcrWord> words});
+typedef PdfReadingText = ({String text, bool truncated});
 
 /// Recognizes a bounded page PNG without opening or parsing a PDF.
 typedef PdfImageOcr = Future<PdfOcrResult> Function(Uint8List png);
@@ -55,6 +56,11 @@ abstract interface class PdfInspectingPageRenderer {
   Future<({int session, Map<String, dynamic>? summary})> openInspected(
     Uint8List pdf,
   );
+}
+
+/// Uses the already open document, without rasterizing or reopening the file.
+abstract interface class PdfReadingPageRenderer {
+  Future<PdfReadingText> readText(int session, int page);
 }
 
 /// Validate native or injected OCR results at the shared Dart boundary.

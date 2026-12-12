@@ -64,20 +64,29 @@ class FeaturesBackend implements DocumentBackend {
             .map((b) => b['text'])
             .toList();
       case 'sheet_structure':
-        if (request['operation'] != 'add') {
-          throw UnsupportedError('Sheet actions use real-engine integration tests');
-        }
         if (request['value'] != null) {
           data['sheets'][request['sheet']]['cells'][request['address']] = {
             'input': request['value'], 'display': request['value'],
           };
         }
         final sheets = data['sheets'] as List;
-        sheets.add({
-          'name': request['name'] ?? 'Sheet${sheets.length + 1}',
-          'cells': <String, dynamic>{},
-        });
-        data['activeSheet'] = sheets.length - 1;
+        switch (request['operation']) {
+          case 'add':
+            sheets.add({
+              'name': request['name'] ?? 'Sheet${sheets.length + 1}',
+              'cells': <String, dynamic>{},
+            });
+            data['activeSheet'] = sheets.length - 1;
+          case 'gridlines':
+            data['layout'] = {
+              ...?data['layout'] as Map?,
+              'showGridlines': request['on'],
+            };
+          case 'tab_color':
+            sheets[request['sheet']]['tabColor'] = request['color'];
+          default:
+            throw UnsupportedError('Sheet actions use real-engine integration tests');
+        }
       case 'format_range':
       case 'clear_range':
         final range = GridSelection.parse(request['range'] as String)!;
@@ -108,6 +117,15 @@ class FeaturesBackend implements DocumentBackend {
         final shapes = data['slides'][request['slide']]['shapes'] as List;
         shapes.firstWhere((s) => s['id'] == request['shape'])['text'] =
             request['text'];
+      case 'add_shape':
+        final shapes = data['slides'][request['slide']]['shapes'] as List;
+        shapes.add({
+          'id': 42,
+          'geometry': {'name': request['preset']},
+          'fillRgb': '#CC6243',
+          'movable': true,
+          'rect': {'x': 320, 'y': 160, 'w': 320, 'h': 220},
+        });
       case 'rotate_cw':
         final page = data['pages'][request['page']] as Map;
         page['rotation'] = ((page['rotation'] as int) + 90) % 360;
@@ -120,6 +138,11 @@ class FeaturesBackend implements DocumentBackend {
           request['to'] as int,
           pages.removeAt(request['page'] as int),
         );
+      case 'delete':
+        final pages = data['pages'] as List;
+        final first = request['page'] as int;
+        final last = request['through'] as int? ?? first;
+        pages.removeRange(first, last + 1);
       default:
         if (request['value'] != null) {
           data['sheets'][request['sheet']]['cells'][request['address']] = {

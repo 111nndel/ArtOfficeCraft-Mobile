@@ -50,7 +50,7 @@ class AppUpdates(private val activity: Activity, messenger: BinaryMessenger, pri
                         val file = File(path).canonicalFile
                         require(file.parentFile == directory.canonicalFile &&
                             (file.name == "update.apk" || file.name.matches(Regex("update-[0-9]+\\.part"))))
-                        require(file.isFile && file.length() in 1..160L * 1024 * 1024)
+                        require(file.isFile && file.length() in 1L..768L * 1024 * 1024)
                         val digest = MessageDigest.getInstance("SHA-256")
                         file.inputStream().use { stream ->
                             val buffer = ByteArray(32768)

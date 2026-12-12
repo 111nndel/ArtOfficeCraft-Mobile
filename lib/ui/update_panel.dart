@@ -108,7 +108,7 @@ class UpdatePanel extends StatelessWidget {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: UiText(
-                                  'Разрешите установку из ArtOfficeCraft в настройках Android, затем нажмите «Установить» ещё раз.',
+                                  'Разрешите установку из Omnialldoc в настройках Android, затем нажмите «Установить» ещё раз.',
                                 ),
                               ),
                             );

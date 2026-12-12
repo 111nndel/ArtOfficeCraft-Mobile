@@ -24,26 +24,18 @@ class FakeDocumentBackend implements DocumentBackend {
   int calls = 0;
   bool failEdits = false;
   Map<String, dynamic>? lastEdit;
-  Uint8List bytes() => Uint8List.fromList(utf8.encode('%PDF-$text'));
+  Uint8List bytes({bool pageBreakBefore = false}) => Uint8List.fromList(
+    utf8.encode(
+      kind == NativeDocumentKind.word
+          ? jsonEncode({'text': text, 'pageBreakBefore': pageBreakBefore})
+          : '%PDF-$text',
+    ),
+  );
   @override
   Future<Uint8List> create([String value = '']) async => bytes();
   @override
   Future<Map<String, dynamic>> inspect(Uint8List bytes) async => switch (kind) {
-    NativeDocumentKind.word => {
-      'paragraphs': [text],
-      'tables': 0,
-      'blocks': [
-        {
-          'block': 0,
-          'text': text,
-          'editable': true,
-          'align': 'justify',
-          'runs': [
-            {'text': text},
-          ],
-        },
-      ],
-    },
+    NativeDocumentKind.word => wordPreview(bytes),
     NativeDocumentKind.grid => {
       'sheets': [
         {'name': 'Лист 1', 'cells': cells},
@@ -71,12 +63,40 @@ class FakeDocumentBackend implements DocumentBackend {
       ],
     },
   };
+
+  Map<String, dynamic> wordPreview(Uint8List bytes) {
+    final paragraph = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+    return {
+      'paragraphs': [paragraph['text']],
+      'tables': 0,
+      'blocks': [
+        {
+          ...paragraph,
+          'block': 0,
+          'editable': true,
+          'align': 'justify',
+          'runs': [
+            {'text': paragraph['text']},
+          ],
+        },
+      ],
+    };
+  }
+
   @override
   Future<Uint8List> edit(Uint8List old, Map<String, dynamic> request) async {
     calls++;
     lastEdit = request;
     if (failEdits) throw StateError("Intentional native failure");
     await Future<void>.delayed(const Duration(milliseconds: 80));
+    if (kind == NativeDocumentKind.word) {
+      final paragraph = jsonDecode(utf8.decode(old)) as Map<String, dynamic>;
+      text = (request['text'] ?? paragraph['text']) as String;
+      return bytes(
+        pageBreakBefore:
+            (request['pageBreakBefore'] ?? paragraph['pageBreakBefore']) as bool,
+      );
+    }
     if (request['address'] != null) {
       cells[request['address']] = {
         'input': request['value'],
@@ -256,6 +276,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(backend.text, 'Отредактированный текст');
     expect(tester.takeException(), isNull);
+  });
+  testWidgets('Word page break commits typed text and supports undo and removal', (
+    tester,
+  ) async {
+    final backend = FakeDocumentBackend(NativeDocumentKind.word);
+    await setup(
+      tester,
+      const Size(393, 873),
+      1,
+      NativeWordScreen(
+        backend: backend,
+        launch: const EditorLaunch(create: true),
+      ),
+    );
+    await tester.tap(find.text('Проверяемый абзац'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('word-inline-input')),
+      'Новый абзац 😀',
+    );
+    await tester.tap(find.byTooltip('Развернуть инструменты'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tool-section-caption')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Вставка'));
+    await tester.pumpAndSettle();
+    final add = find.text('Начать с новой страницы');
+    await tester.ensureVisible(add);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(backend.calls, 1);
+    expect(backend.lastEdit?['text'], 'Новый абзац 😀');
+    expect(backend.lastEdit?['pageBreakBefore'], true);
+    expect(find.text('Разрыв страницы'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Отменить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Разрыв страницы'), findsNothing);
+    expect(find.text('Проверяемый абзац'), findsOneWidget);
+    await tester.tap(find.byTooltip('Повторить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Разрыв страницы'), findsOneWidget);
+    expect(find.text('Новый абзац 😀'), findsOneWidget);
+
+    final remove = find.text('Убрать разрыв страницы');
+    await tester.ensureVisible(remove);
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(backend.lastEdit?['pageBreakBefore'], false);
+    expect(backend.lastEdit!.containsKey('text'), false);
+    expect(find.text('Разрыв страницы'), findsNothing);
+    expect(find.text('Новый абзац 😀'), findsOneWidget);
   });
   testWidgets('Grid ignores cell changes while a commit is pending', (
     tester,

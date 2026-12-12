@@ -25,7 +25,7 @@ class PdfViewport extends StatefulWidget {
     this.highlight,
     this.renderTile,
   });
-  final Future<Uint8List>? image;
+  final Future<Uint8List?>? image;
   final double pageWidth, pageHeight;
   final Axis? turnAxis;
   final ValueChanged<int>? onTurn;
@@ -166,7 +166,7 @@ class PdfPageImage extends StatelessWidget {
     this.pageIdentity,
   });
 
-  final Future<Uint8List>? image;
+  final Future<Uint8List?>? image;
   final BoxFit fit;
   final Rect? highlight;
   final Size? pageSize;
@@ -180,7 +180,7 @@ class PdfPageImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ColoredBox(
     color: DocumentColors.of(context).paper,
-    child: FutureBuilder<Uint8List>(
+    child: FutureBuilder<Uint8List?>(
       future: image,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {

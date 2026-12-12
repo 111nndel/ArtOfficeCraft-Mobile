@@ -11,6 +11,7 @@ import 'pdf_ocr_panel.dart';
 import 'pdf_outline_panel.dart';
 import 'pdf_page_range_panel.dart';
 import 'pdf_text_panel.dart';
+import 'pdf_text_export_dialog.dart';
 import '../workspace/draft_store.dart';
 import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
@@ -20,6 +21,7 @@ import '../ui/editor_file_title.dart';
 import '../workspace/editor_launch.dart';
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -30,6 +32,15 @@ import 'imported_filename.dart';
 import 'unsaved_changes_guard.dart';
 
 import 'pdf_page_renderer.dart';
+import 'pdf_page_previews.dart';
+
+typedef _PdfNote = ({
+  int page,
+  String text,
+  int? annotation,
+  bool editable,
+  bool removable,
+});
 
 class NativePdfScreen extends StatefulWidget {
   const NativePdfScreen({
@@ -42,6 +53,7 @@ class NativePdfScreen extends StatefulWidget {
     this.files = const MobileDocumentFiles(),
     this.storage = const AndroidApplicationStorage(),
     this.renderer,
+    this.saveData = MobileDocumentFiles.saveData,
   });
   final EditorLaunch? launch;
   final RememberFile? onRemember;
@@ -51,6 +63,7 @@ class NativePdfScreen extends StatefulWidget {
   final DocumentFiles files;
   final ApplicationStorage storage;
   final PdfPageRenderer? renderer;
+  final SaveDocumentData saveData;
   @override
   State<NativePdfScreen> createState() => _NativePdfScreenState();
 }
@@ -288,7 +301,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
   Uint8List? contents;
   List<Map<String, dynamic>> pages = [];
   List<PdfBookmark> bookmarks = [];
-  List<({int page, String text})> notes = [];
+  List<_PdfNote> notes = [];
   bool outlineLimited = false;
   List<Size> pageSizes = [];
   String filename = 'Новый документ.pdf';
@@ -297,8 +310,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
   late final PdfPageRenderer _pageRenderer =
       widget.renderer ?? createPdfPageRenderer(storage: widget.storage);
   int? _session;
-  final Map<int, Future<Uint8List>> _thumbnailImages = {};
-  final Map<int, Future<Uint8List>> _pageImages = {};
+  PdfPagePreviews? _previews;
 
   void selectPage(int page) {
     if (busy ||
@@ -316,14 +328,6 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     FocusManager.instance.primaryFocus?.unfocus();
     selectPage(page);
     toolPanel.currentState?.setExpanded(false);
-  }
-
-  Future<Uint8List> raster(int page) {
-    final future =
-        _pageImages.remove(page) ?? _pageRenderer.render(_session!, page);
-    _pageImages[page] = future;
-    if (_pageImages.length > 6) _pageImages.remove(_pageImages.keys.first);
-    return future;
   }
 
   PdfTileRaster? detailRaster(int page) {
@@ -372,6 +376,16 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           'На этой странице уже есть текстовый слой.',
         FormatException(message: 'This PDF restricts page organization') =>
           'В этом PDF запрещено менять страницы.',
+        FormatException(message: 'This PDF restricts annotation editing') =>
+          'В этом PDF запрещено изменять заметки.',
+        FormatException(message: 'This PDF note is protected') =>
+          'Эта заметка защищена.',
+        FormatException(
+          message: 'The selected PDF note is unavailable or has changed',
+        ) =>
+          'Заметка изменилась или больше недоступна.',
+        FormatException(message: 'Cannot delete all PDF pages') =>
+          'В PDF должна остаться хотя бы одна страница.',
         FormatException(message: 'This PDF restricts page extraction') =>
           'В этом PDF запрещено извлекать страницы.',
         FormatException(message: 'PDF input exceeds size limit') =>
@@ -433,7 +447,13 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
         for (final item in summary['notes'] as List? ?? const [])
           if (item case {'page': int page, 'text': String text}
               when page >= 0 && page < raw.length)
-            (page: page, text: text),
+            (
+              page: page,
+              text: text,
+              annotation: item['annotation'] as int?,
+              editable: item['editable'] == true,
+              removable: item['removable'] == true,
+            ),
       ];
       final nextPages = raw
           .map((item) => Map<String, dynamic>.from(item as Map))
@@ -442,8 +462,10 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
       final session = newSession ??= await renderer.open(data);
       if (!mounted) return;
       final previousSession = _session;
+      _previews?.close();
       setState(() {
         _session = session;
+        _previews = PdfPagePreviews(renderer, session);
         contents = data;
         _resetFind();
         pages = nextPages;
@@ -457,8 +479,6 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
         selected = page.clamp(0, pages.length - 1);
         changed = edited;
         placement = null;
-        _thumbnailImages.clear();
-        _pageImages.clear();
         if (name != null) {
           history.clear();
           filename = name;
@@ -487,6 +507,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     insertionText.dispose();
     _findText.dispose();
     reading.dispose();
+    _previews?.close();
     final previous = _session;
     if (previous != null) {
       unawaited(_pageRenderer.close(previous).catchError((Object _) {}));
@@ -570,7 +591,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     }
     if (contents == null) return;
     final name =
-        '${filename.replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '')}-ArtOfficeCraft.pdf';
+        '${filename.replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '')}-Omnialldoc.pdf';
     final path = await widget.files.save(
       kind: EditorKind.pdf,
       bytes: contents!,
@@ -632,91 +653,119 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     if (saved != null) tip('Объединённый PDF сохранён');
   });
 
+  Future<void> deletePages({({int first, int last})? range}) async {
+    final document = contents;
+    if (busy || document == null) return;
+    final target = range ?? (first: selected, last: selected);
+    if (target.last - target.first + 1 >= pages.length) {
+      tip('В PDF должна остаться хотя бы одна страница.');
+      return;
+    }
+    final label = target.first == target.last
+        ? 'Удалить страницу ${target.first + 1}?'
+        : 'Удалить страницы ${target.first + 1}–${target.last + 1}?';
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: UiText(label),
+        content: const UiText(
+          'Страницы удалятся из рабочей копии. Действие можно отменить.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const UiText('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const UiText('Удалить'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || yes != true || !identical(document, contents)) return;
+    await edit('delete', range: target);
+  }
+
   Future<void> edit(
     String action, {
     int? to,
-    ({int first, int last})? rotation,
+    ({int first, int last})? range,
     String? text,
     PdfTextBlock? block,
+    _PdfNote? note,
     ({int page, Offset at, int size})? insertion,
     List<PdfOcrWord>? ocrWords,
   }) => execute(() async {
-    if (contents == null) return;
-    if (action == 'delete') {
-      if (pages.length <= 1) {
-        tip('Последнюю страницу удалить нельзя');
-        return;
-      }
-      final yes = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: const UiText('Удалить страницу?'),
-          content: const UiText(
-            'Оригинал PDF не изменяется, сохранение только в новую копию.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const UiText('Отмена'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const UiText('Удалить'),
-            ),
-          ],
-        ),
-      );
-      if (yes != true) return;
+    final previous = contents, previousPage = selected;
+    if (previous == null) return;
+    final operationPage =
+        note?.page ?? insertion?.page ?? range?.first ?? previousPage;
+    final request = <String, dynamic>{
+      'action': action,
+      'page': operationPage,
+      'to': ?to,
+      'through': ?range?.last,
+      'text': ?text,
+      if (block != null) ...{'block': block.id, 'original': block.text},
+      if (note != null) ...{'annotation': note.annotation, 'original': note.text},
+      if (insertion != null) ...{
+        'x': insertion.at.dx,
+        'y': insertion.at.dy,
+        'size': insertion.size,
+      },
+      if (ocrWords != null)
+        'words': [
+          for (final word in ocrWords) {'text': word.text, 'rect': word.rect},
+        ],
+    };
+    final backend = engine!;
+    final Uint8List bytes;
+    Map<String, dynamic>? preview;
+    if (backend is NativeDocumentBackend &&
+        _pageRenderer is PdfInspectingPageRenderer) {
+      // Opening the new renderer session supplies both the preview and the
+      // retained document, so a separate inspection would parse the PDF twice.
+      bytes = await backend.edit(previous, request);
+    } else {
+      final updated = await backend.editAndInspect(previous, request);
+      bytes = updated.bytes;
+      preview = updated.preview;
     }
-    {
-      final previous = contents!, previousPage = selected;
-      final operationPage = insertion?.page ?? rotation?.first ?? selected;
-      final updated = await engine!.editAndInspect(previous, {
-        'action': action,
-        'page': operationPage,
-        'to': ?to,
-        'through': ?rotation?.last,
-        'text': ?text,
-        if (block != null) ...{'block': block.id, 'original': block.text},
-        if (insertion != null) ...{
-          'x': insertion.at.dx,
-          'y': insertion.at.dy,
-          'size': insertion.size,
-        },
-        if (ocrWords != null)
-          'words': [
-            for (final word in ocrWords) {'text': word.text, 'rect': word.rect},
-          ],
-      });
-      var next = action == 'move_to' ? to! : operationPage;
-      if (action == 'move_up') next--;
-      if (action == 'move_down' ||
-          action == 'duplicate' ||
-          action == 'insert_blank') {
-        next++;
-      }
-      await load(
-        updated.bytes,
-        preview: updated.preview,
-        page: next,
-        edited: true,
-        retainViewport: insertion != null || ocrWords != null,
-      );
-      if (!mounted) return;
-      history.push(previous, position: previousPage);
-      if (action == 'add_note') {
-        noteText.clear();
-        tip('Заметка добавлена');
-      } else if (action == 'replace_text_block') {
-        tip('Текст страницы изменён');
-      } else if (insertion != null) {
-        insertionText.clear();
-        tip('Текст добавлен на страницу');
-      } else if (ocrWords != null) {
-        tip('Текстовый слой добавлен. Сохраните копию PDF.');
-      } else {
-        tip('Структура PDF изменена');
-      }
+    if (!mounted) return;
+    var next = note == null ? operationPage : previousPage;
+    if (action == 'move_to') next = to!;
+    if (action == 'move_up') next--;
+    if (action == 'move_down' ||
+        action == 'duplicate' ||
+        action == 'insert_blank') {
+      next++;
+    }
+    await load(
+      bytes,
+      preview: preview,
+      page: next,
+      edited: true,
+      retainViewport: note != null || insertion != null || ocrWords != null,
+    );
+    if (!mounted) return;
+    history.push(previous, position: previousPage);
+    if (action == 'add_note') {
+      noteText.clear();
+      tip('Заметка добавлена');
+    } else if (action == 'edit_note') {
+      tip('Заметка изменена');
+    } else if (action == 'delete_note') {
+      tip('Заметка удалена');
+    } else if (action == 'replace_text_block') {
+      tip('Текст страницы изменён');
+    } else if (insertion != null) {
+      insertionText.clear();
+      tip('Текст добавлен на страницу');
+    } else if (ocrWords != null) {
+      tip('Текстовый слой добавлен. Сохраните копию PDF.');
+    } else {
+      tip('Структура PDF изменена');
     }
   });
 
@@ -845,6 +894,73 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     ],
   );
 
+  Future<void> editNote(_PdfNote note) async {
+    final document = contents;
+    var text = note.text;
+    final replacement = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final trimmed = text.trim();
+          final canApply =
+              trimmed.isNotEmpty &&
+              trimmed != note.text &&
+              utf8.encode(trimmed).length <= 4096;
+          return AlertDialog(
+            title: const UiText('Изменить заметку'),
+            content: TextFormField(
+              key: const Key('pdf-edit-note-text'),
+              initialValue: note.text,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 1000,
+              decoration: InputDecoration(labelText: tr(context, 'Текст заметки')),
+              onChanged: (value) => setDialogState(() => text = value),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const UiText('Отмена'),
+              ),
+              FilledButton(
+                onPressed: canApply
+                    ? () => Navigator.pop(context, trimmed)
+                    : null,
+                child: const UiText('Применить'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (mounted && replacement != null && identical(document, contents)) {
+      await edit('edit_note', note: note, text: replacement);
+    }
+  }
+
+  Future<void> deleteNote(_PdfNote note) async {
+    final document = contents;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const UiText('Удалить заметку и ответы к ней?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const UiText('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const UiText('Удалить'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true && identical(document, contents)) {
+      await edit('delete_note', note: note);
+    }
+  }
+
   Widget notesPanel() => notes.isEmpty
       ? const UiText('В этом PDF нет текстовых заметок')
       : SizedBox(
@@ -860,6 +976,27 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                 title: UiText('Страница ${note.page + 1}'),
                 subtitle: Text(note.text),
                 onTap: busy ? null : () => jumpToPage(note.page),
+                trailing: note.annotation != null &&
+                        (note.editable || note.removable)
+                    ? PopupMenuButton<bool>(
+                        tooltip: tr(context, 'Действия с заметкой'),
+                        enabled: !busy,
+                        onSelected: (edit) =>
+                            edit ? editNote(note) : deleteNote(note),
+                        itemBuilder: (_) => [
+                          if (note.editable)
+                            const PopupMenuItem(
+                              value: true,
+                              child: UiText('Изменить заметку'),
+                            ),
+                          if (note.removable)
+                            const PopupMenuItem(
+                              value: false,
+                              child: UiText('Удалить заметку'),
+                            ),
+                        ],
+                      )
+                    : null,
               );
             },
           ),
@@ -883,11 +1020,34 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     );
   }
 
+  void _exportText() {
+    final renderer = _pageRenderer;
+    final session = _session;
+    if (busy || session == null || renderer is! PdfReadingPageRenderer) return;
+    final reader = renderer as PdfReadingPageRenderer;
+    showDialog<void>(
+      context: context,
+      builder: (_) => PdfTextExportDialog(
+        page: selected,
+        pageCount: pages.length,
+        filename: filename,
+        readPage: (page) => reader.readText(session, page),
+        recognizePage: renderer.supportsOcr
+            ? (page) => renderer.recognize(session, page)
+            : null,
+        saveData: widget.saveData,
+      ),
+    );
+  }
+
   Widget ocrPanel() {
     final session = _session;
     final page = selected;
     return PdfOcrPanel(
       key: ValueKey((session, page)),
+      filename: filename,
+      page: page,
+      saveData: widget.saveData,
       recognize: busy || session == null || !_pageRenderer.supportsOcr
           ? null
           : () => _pageRenderer.recognize(session, page),
@@ -898,16 +1058,6 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
               edit('add_ocr_layer', ocrWords: words);
             },
     );
-  }
-
-  Future<Uint8List> thumbnailFor(int index) {
-    final future = _thumbnailImages.remove(index) ??
-        _pageRenderer.render(_session!, index, width: 160);
-    _thumbnailImages[index] = future;
-    if (_thumbnailImages.length > 24) {
-      _thumbnailImages.remove(_thumbnailImages.keys.first);
-    }
-    return future;
   }
 
   Widget pageThumb(int i) {
@@ -932,30 +1082,35 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
               child: Container(
                 color: colors.paper,
                 alignment: Alignment.center,
-                child: FutureBuilder<Uint8List>(
-                  future: thumbnailFor(i),
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.done &&
-                        snapshot.hasData) {
-                      return colors.pdfRaster(
-                        Image.memory(snapshot.data!, fit: BoxFit.contain),
+                child: PdfPreviewBuilder(
+                  previews: _previews!,
+                  page: i,
+                  thumbnail: true,
+                  builder: (image) => FutureBuilder<Uint8List?>(
+                    future: image,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.done &&
+                          snapshot.hasData) {
+                        return colors.pdfRaster(
+                          Image.memory(snapshot.data!, fit: BoxFit.contain),
+                        );
+                      }
+                      if (snapshot.hasError) {
+                        return UiText(
+                          (i + 1).toString(),
+                          style: TextStyle(
+                            color: colors.dark ? colors.ink : Colors.black54,
+                            fontSize: 24,
+                          ),
+                        );
+                      }
+                      return const SizedBox(
+                        height: 15,
+                        width: 15,
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       );
-                    }
-                    if (snapshot.hasError) {
-                      return UiText(
-                        (i + 1).toString(),
-                        style: TextStyle(
-                          color: colors.dark ? colors.ink : Colors.black54,
-                          fontSize: 24,
-                        ),
-                      );
-                    }
-                    return const SizedBox(
-                      height: 15,
-                      width: 15,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    );
-                  },
+                    },
+                  ),
                 ),
               ),
             ),
@@ -981,9 +1136,12 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     if (request != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (request.bytes != null) {
+        if (request.hasDocument) {
           execute(() async {
-            await load(request.bytes!, name: request.name);
+            final bytes = await request.readDocument();
+            if (!mounted) return;
+            await load(bytes, name: request.name);
+            if (!mounted) return;
             restoreDraft(request.recovery);
             if (request.recovery == null) await rememberCurrent();
           });
@@ -1212,7 +1370,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                           ? null
                           : (first, last) => edit(
                               'rotate_ccw',
-                              rotation: (first: first, last: last),
+                              range: (first: first, last: last),
                             ),
                     ),
                     (
@@ -1222,7 +1380,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                           ? null
                           : (first, last) => edit(
                               'rotate_cw',
-                              rotation: (first: first, last: last),
+                              range: (first: first, last: last),
                             ),
                     ),
                   ],
@@ -1259,7 +1417,29 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
         'Удалить': EditorTool(
           'Удалить',
           Icons.delete_outline,
-          onPressed: pages.length > 1 && !busy ? () => edit('delete') : null,
+          onPressed: pages.length > 1 && !busy ? deletePages : null,
+        ),
+        'Удалить диапазон страниц': EditorTool(
+          'Удалить диапазон страниц',
+          Icons.delete_sweep_outlined,
+          builder: pages.length <= 2
+              ? null
+              : (_) => PdfPageRangePanel(
+                  key: ValueKey((_session, pages.length, selected)),
+                  current: selected,
+                  count: pages.length,
+                  actions: [
+                    (
+                      label: 'Удалить выбранные страницы',
+                      icon: Icons.delete_outline,
+                      onPressed: busy
+                          ? null
+                          : (first, last) => deletePages(
+                              range: (first: first, last: last),
+                            ),
+                    ),
+                  ],
+                ),
         ),
       },
     ),
@@ -1310,6 +1490,15 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                         'Сохранить PDF',
                         Icons.save_outlined,
                         contents != null && !busy ? save : null,
+                      ),
+                      EditorCommand(
+                        'Извлечь текст',
+                        Icons.subject,
+                        _session != null &&
+                                !busy &&
+                                _pageRenderer is PdfReadingPageRenderer
+                            ? _exportText
+                            : null,
                       ),
                       EditorCommand(
                         'Новый файл',
@@ -1400,73 +1589,44 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           final Rect rect => (page: selected, fraction: rect.top),
           null => null,
         },
-        pageBuilder: (_, page, view) => _PdfStripPage(
-          key: ValueKey((_session, page)),
-          render: () => raster(page),
-          renderTile: detailRaster(page),
-          view: view,
-          pageSize: pageSizes[page],
-          highlight: _highlightFor(page),
-          onPageTap: placement == null
-              ? null
-              : (point) => placeText(page, point),
+        pageBuilder: (_, page, view) => RepaintBoundary(
+          child: PdfPreviewBuilder(
+            previews: _previews!,
+            page: page,
+            builder: (image) => PdfPageImage(
+              image: image,
+              pageSize: pageSizes[page],
+              view: view,
+              renderTile: detailRaster(page),
+              fit: BoxFit.contain,
+              onPageTap: placement == null
+                  ? null
+                  : (point) => placeText(page, point),
+              highlight: _highlightFor(page),
+            ),
+          ),
         ),
       );
     }
     final page = selected;
     return IgnorePointer(
       ignoring: busy,
-      child: PdfViewport(
-        key: pdfViewport,
-        image: raster(page),
-        renderTile: detailRaster(page),
-        pageWidth: pageSizes[page].width,
-        pageHeight: pageSizes[page].height,
-        pageIdentity: (_viewDocument, page),
-        highlight: _highlightFor(page),
-        turnAxis: reading.value.swipeAxis,
-        onTurn: (delta) => selectPage(selected + delta),
-        onPageTap: placement == null ? null : (point) => placeText(page, point),
+      child: PdfPreviewBuilder(
+        previews: _previews!,
+        page: page,
+        builder: (image) => PdfViewport(
+          key: pdfViewport,
+          image: image,
+          renderTile: detailRaster(page),
+          pageWidth: pageSizes[page].width,
+          pageHeight: pageSizes[page].height,
+          pageIdentity: (_viewDocument, page),
+          highlight: _highlightFor(page),
+          turnAxis: reading.value.swipeAxis,
+          onTurn: (delta) => selectPage(selected + delta),
+          onPageTap: placement == null ? null : (point) => placeText(page, point),
+        ),
       ),
     );
   }
-}
-
-class _PdfStripPage extends StatefulWidget {
-  const _PdfStripPage({
-    super.key,
-    required this.render,
-    required this.view,
-    required this.pageSize,
-    this.renderTile,
-    this.onPageTap,
-    this.highlight,
-  });
-
-  final Future<Uint8List> Function() render;
-  final PdfTileRaster? renderTile;
-  final PageRasterView view;
-  final Size pageSize;
-  final Rect? highlight;
-  final ValueChanged<Offset>? onPageTap;
-
-  @override
-  State<_PdfStripPage> createState() => _PdfStripPageState();
-}
-
-class _PdfStripPageState extends State<_PdfStripPage> {
-  late final image = widget.render();
-
-  @override
-  Widget build(BuildContext context) => RepaintBoundary(
-    child: PdfPageImage(
-      image: image,
-      pageSize: widget.pageSize,
-      view: widget.view,
-      renderTile: widget.renderTile,
-      fit: BoxFit.contain,
-      onPageTap: widget.onPageTap,
-      highlight: widget.highlight,
-    ),
-  );
 }

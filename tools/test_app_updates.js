@@ -7,16 +7,31 @@ const proof=path.resolve('build/app-update-qa');fs.mkdirSync(proof,{recursive:tr
 function command(args,binary=false){const r=cp.spawnSync(adb,['-s',device,...args],{encoding:binary?undefined:'utf8',timeout:30000,maxBuffer:20*1024*1024});if(r.status!==0)throw Error(r.stderr||r.error||r.stdout);return r.stdout;}
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 function nodes(){
- command(['shell','uiautomator','dump','/data/local/tmp/aoc-updates.xml']);
- const xml=command(['exec-out','cat','/data/local/tmp/aoc-updates.xml']);fs.writeFileSync(path.join(proof,'latest.xml'),xml);
+ const dumpPath='/data/local/tmp/aoc-updates.xml';
+ const result=command(['shell',`rm -f ${dumpPath} && uiautomator dump ${dumpPath}`]);
+ if(!result.includes(dumpPath))return [];
+ const xml=command(['exec-out','cat',dumpPath]);fs.writeFileSync(path.join(proof,'latest.xml'),xml);
  return [...xml.matchAll(/<node\s+[^>]*>/g)].map(([tag])=>{const n=Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(([,k,v])=>[k,v.replace(/&amp;/g,'&').replace(/&#(\d+);/g,(_,c)=>String.fromCodePoint(+c))]));n.label=n.text||n['content-desc']||'';return n;});
 }
 function tap(n){const m=/\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(n.bounds||'');if(!m)throw Error('No bounds');command(['shell','input','tap',String((+m[1]+ +m[3])>>1),String((+m[2]+ +m[4])>>1)]);}
 function matches(n,p){return p instanceof RegExp?p.test(n.label):n.label.split('\n').includes(p);}
-async function wait(p){const end=Date.now()+45000;while(Date.now()<end){const n=nodes().find(n=>matches(n,p));if(n)return n;await pause(150);}throw Error('UI not found: '+p);}
+async function wait(p,timeout=45000){const end=Date.now()+timeout;while(Date.now()<end){const n=nodes().find(n=>matches(n,p));if(n)return n;await pause(150);}throw Error('UI not found: '+p);}
 async function reveal(p){for(let i=0;i<8;i++){const n=nodes().find(n=>matches(n,p));if(n)return n;command(['shell','input','swipe','540','1850','540','900','300']);await pause(150);}throw Error('Cannot reveal '+p);}
 function shot(name){fs.writeFileSync(path.join(proof,name+'.png'),command(['exec-out','screencap','-p'],true));}
-function requests(){const p=path.join(proof,'requests.jsonl');return fs.existsSync(p)?fs.readFileSync(p,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[];}
+function readEvidence(name) {
+  const file = path.join(proof, name);
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+}
+function requests() {
+  return readEvidence('requests.jsonl');
+}
+function requireCompleteDownload(mode) {
+  const complete = readEvidence('downloads.jsonl').some(
+    download => download.mode === mode && download.size > 0 && download.sent === download.size,
+  );
+  if (!complete) throw Error('APK transfer did not complete for ' + mode);
+}
 function mode(value){fs.writeFileSync(path.join(proof,'mode.txt'),value);}
 async function launch(){command(['shell','am','force-stop',pkg]);command(['shell','am','start','-n',pkg+'/.MainActivity']);await wait(/^Files(?:\n|$)/);}
 async function settings(version=fixture.currentVersion){tap(await wait('Settings'));await reveal(version+' · Preview');}
@@ -35,12 +50,14 @@ async function chooseMode(label){
   // A fresh check selects that fixture's size/hash before every download.
   mode(bad);await check();
   tap(await reveal('Download update'));
-  await wait('Could not check or download the update. Try again later.');
+  await wait('Could not check or download the update. Try again later.',120000);
+  requireCompleteDownload(bad);
   if(nodes().some(n=>n.label==='Install'))throw Error('Invalid APK was offered for install: '+bad);
   shot('update-rejected-'+bad);
  }
  mode('valid');await chooseMode('Automatically');
- await wait('Version '+fixture.nextVersion+' is ready to install');shot('update-auto-ready');
+ await wait('Version '+fixture.nextVersion+' is ready to install',120000);shot('update-auto-ready');
+ requireCompleteDownload('valid');
  const before=requests().length;
  await launch();await settings();await reveal('Check for updates');
  await wait('Version '+fixture.nextVersion+' is ready to install');
@@ -75,4 +92,7 @@ async function chooseMode(label){
   installerConfirmationAndCancel:true,realSameKeyUpgrade:true,draftPreserved:true,
   installedVersion:fixture.nextVersion,installedCode:fixture.nextCode};
  fs.writeFileSync(path.join(proof,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
-})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+})().catch(e=>{
+ try{shot('failure');}catch{}
+ console.error(e.stack);process.exitCode=1;
+});

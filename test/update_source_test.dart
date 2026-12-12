@@ -93,6 +93,12 @@ void main() {
     'hash': 'a' * 64,
     'url': url,
   };
+  test('accepts APKs with offline models within the download budget', () {
+    expect(
+      UpdateRelease.fromJson({...descriptor(), 'size': 400 * 1024 * 1024}).size,
+      400 * 1024 * 1024,
+    );
+  });
   Map<String, dynamic> metadata() => {
     'tag': tag,
     'version': version,
@@ -130,7 +136,7 @@ void main() {
       {'url': '$url?token=value'},
       {'url': '$url#fragment'},
       {'hash': 'invalid'},
-      {'size': 160 * 1024 * 1024 + 1},
+      {'size': maxUpdateApkBytes + 1},
       {'size': 0},
       {'code': -1},
       {'version': '0.52.0'},

@@ -6,7 +6,9 @@ import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
 import 'package:artofficecraft_mobile/native/native_deck_screen.dart';
 import 'package:artofficecraft_mobile/native/native_pdf_screen.dart';
 import 'package:artofficecraft_mobile/native/document_backend.dart';
+
 import 'pdf_session_lifetime_test.dart' show MemoryPdfRenderer;
+
 import 'package:artofficecraft_mobile/ui/editor_tools.dart';
 import 'package:artofficecraft_mobile/workspace/editor_kind.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
@@ -62,8 +64,9 @@ void main() {
           if (!initialRemember.isCompleted) initialRemember.complete();
         }
 
-        final launch = EditorLaunch(
-          bytes: backend.bytes(),
+        final read = Completer<Uint8List>();
+        final launch = EditorLaunch.file(
+          read: () => read.future,
           name: 'first.${kind.extension}',
         );
         final screen = switch (kind) {
@@ -98,6 +101,10 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         await tester.pumpWidget(MaterialApp(home: screen));
+        await tester.pump();
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(calls, isEmpty);
+        read.complete(backend.bytes());
         await waitDraftIO(tester, () => initialRemember.future);
         await tester.pumpAndSettle();
         expect(store.files, hasLength(1));

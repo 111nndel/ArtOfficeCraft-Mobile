@@ -209,7 +209,6 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       rangeSelection = null;
       rangeInput.clear();
       acceptView(parsed, window);
-      wantedWindow = window;
       input.text = currentInput;
     });
     FocusManager.instance.primaryFocus?.unfocus();
@@ -371,7 +370,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
   GridLayout layout = GridLayout.fromJson(null);
   GridSelection? installedFilter;
   GridWindow loadedWindow = const GridWindow(0, 0, 0);
-  GridWindow? wantedWindow, visibleRegion;
+  GridWindow? visibleRegion;
   final viewCache = GridViewCache();
   Timer? viewTimer;
   final _loadingView = ValueNotifier(false);
@@ -459,7 +458,6 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       sheetIndex = window.sheet;
       selected = 'A1';
       acceptView(parsed, window);
-      wantedWindow = window;
       input.text = currentInput;
       if (name != null) filename = name;
       modified = edited;
@@ -494,39 +492,10 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     final strings = Localizations.of<AppStrings>(context, AppStrings);
     String translated(String value) => strings?.translate(value) ?? value;
     if (!await askDiscard()) return;
-    var bytes = await bridge!.create();
-    if (widget.launch?.template == true) {
-      const values = {
-        'A1': 'Статья',
-        'B1': 'План',
-        'C1': 'Факт',
-        'D1': 'Разница',
-        'A2': 'Дизайн',
-        'B2': '85000',
-        'C2': '78000',
-        'D2': '=B2-C2',
-        'A3': 'Разработка',
-        'B3': '160000',
-        'C3': '142000',
-        'D3': '=B3-C3',
-        'A5': 'Итого',
-        'B5': '=SUM(B2:B3)',
-        'C5': '=SUM(C2:C3)',
-        'D5': '=SUM(D2:D3)',
-      };
-      for (final entry in values.entries) {
-        bytes = await bridge!.edit(bytes, {
-          'sheet': 0,
-          'address': entry.key,
-          'value': translated(entry.value),
-        });
-      }
-    }
+    final bytes = await bridge!.create();
     await setBook(
       bytes,
-      name: widget.launch?.template == true
-          ? translated('Бюджет команды.xlsx')
-          : translated('Новая книга.xlsx'),
+      name: translated('Новая книга.xlsx'),
       edited: true,
     );
     widget.onDocumentChanged?.call();
@@ -554,7 +523,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     if (book == null) return;
     await flushInput();
     final name =
-        '${filename.replaceFirst(RegExp(r'\.xlsx$', caseSensitive: false), '')}-ArtOfficeCraft.xlsx';
+        '${filename.replaceFirst(RegExp(r'\.xlsx$', caseSensitive: false), '')}-Omnialldoc.xlsx';
     final path = await widget.files.save(
       kind: EditorKind.excel,
       bytes: book!,
@@ -625,51 +594,51 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
             columns: region.columns,
           );
     visibleRegion = visible;
-    final cached = viewCache.coveringWindow(visible);
-    if (cached != null) {
-      loadedWindow = wantedWindow = cached;
-      viewTimer?.cancel();
-      if (viewFailed) setState(() => viewFailed = false);
-      return;
-    }
-    wantedWindow = prefetchGridWindow(visible, layout);
     if (viewFailed) setState(() => viewFailed = false);
     scheduleView();
   }
 
   void scheduleView() {
-    if (!mounted || busy || _loadingView.value || viewFailed || book == null) {
+    if (!mounted) return;
+    final visible = visibleRegion;
+    if (visible == null || visible.sheet != sheetIndex) return;
+    final cached = viewCache.coveringWindow(visible);
+    if (cached != null) {
+      loadedWindow = cached;
+      viewTimer?.cancel();
       return;
     }
-    final visible = visibleRegion;
-    if (visible != null && visible.sheet == sheetIndex) {
-      final cached = viewCache.coveringWindow(visible);
-      if (cached != null) {
-        loadedWindow = wantedWindow = cached;
-        return;
-      }
-      wantedWindow = prefetchGridWindow(visible, layout);
-    }
-    final wanted = wantedWindow;
-    if (wanted == null || viewCache.coveringWindow(wanted) != null) return;
     // Throttle/coalesce during a gesture; never postpone every read until the
     // user stops moving. Only one native request is allowed in flight.
-    if (viewTimer?.isActive == true) return;
+    if (busy ||
+        _loadingView.value ||
+        viewFailed ||
+        book == null ||
+        viewTimer?.isActive == true) {
+      return;
+    }
     viewTimer = Timer(const Duration(milliseconds: 32), loadVisibleWindow);
   }
 
   Future<void> loadVisibleWindow() async {
     final bytes = book;
-    final window = wantedWindow;
-    final address = selected;
+    final visible = visibleRegion;
     if (!mounted ||
         busy ||
         _loadingView.value ||
+        viewFailed ||
         bytes == null ||
-        window == null ||
-        viewCache.coveringWindow(visibleRegion ?? window) != null) {
+        visible == null ||
+        visible.sheet != sheetIndex) {
       return;
     }
+    final cached = viewCache.coveringWindow(visible);
+    if (cached != null) {
+      loadedWindow = cached;
+      return;
+    }
+    final window = prefetchGridWindow(visible, layout);
+    final address = selected;
     _loadingView.value = true;
     try {
       final parsed = await bridge!.inspectGrid(bytes, window, address);
@@ -711,7 +680,6 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
         rangeInput.clear();
       }
       sheetIndex = window.sheet;
-      wantedWindow = window;
       acceptView(parsed, window);
       input.text = currentInput;
       modified = true;
@@ -868,7 +836,6 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       rangeInput.clear();
       selected = 'A1';
       acceptView(parsed, window);
-      wantedWindow = window;
       input.text = currentInput;
     });
     gridViewport.currentState?.reset();
@@ -1442,7 +1409,13 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
   bool get canEditSheets => !busy && !structureProtected &&
       book != null && book!.length <= history.byteBudget;
 
-  Future<void> editSheet(String operation, {String? name, int? target}) async {
+  Future<void> editSheet(
+    String operation, {
+    String? name,
+    int? target,
+    bool? gridlines,
+    String? color,
+  }) async {
     if (book == null) return;
     if (structureProtected) { tip('Структура книги защищена'); return; }
     final previous = book!;
@@ -1455,7 +1428,8 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       tip('В книге должен остаться хотя бы один видимый лист');
       return;
     }
-    final preserveView = operation == 'rename' || operation == 'move';
+    final preserveView = const {'rename', 'move', 'gridlines', 'tab_color'}
+        .contains(operation);
     final next = switch (operation) {
       'add' => sheets.length,
       'move' || 'unhide' => target!,
@@ -1476,6 +1450,8 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       'sheet': sheetIndex, 'address': selected,
       if (inputDirty) 'value': input.text,
       'name': ?name,
+      'on': ?gridlines,
+      'color': ?color,
       if (operation == 'move') 'to': target,
       if (operation == 'unhide') 'target': target,
     }, window, preserveView ? selected : 'A1');
@@ -1492,7 +1468,12 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     tip(switch (operation) {
       'add' => 'Лист создан', 'rename' => 'Лист переименован',
       'move' => 'Лист перемещён', 'delete' => 'Лист удалён',
-      'hide' => 'Лист скрыт', _ => 'Лист показан',
+      'hide' => 'Лист скрыт',
+      'gridlines' => gridlines == true
+          ? 'Линии сетки показаны'
+          : 'Линии сетки скрыты',
+      'tab_color' => 'Цвет вкладки изменён',
+      _ => 'Лист показан',
     });
   }
 
@@ -1989,9 +1970,12 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     if (request != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (request.bytes != null) {
+        if (request.hasDocument) {
           run(() async {
-            await setBook(request.bytes!, name: request.name);
+            final bytes = await request.readDocument();
+            if (!mounted) return;
+            await setBook(bytes, name: request.name);
+            if (!mounted) return;
             await restoreDraft(request.recovery);
             if (request.recovery == null) await rememberCurrent();
           });
@@ -2025,7 +2009,6 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     sheetIndex = sheet;
     selected = address;
     acceptView(parsed, window);
-    wantedWindow = window;
     input.text = state['input'] as String;
     modified = state['modified'] == true;
     restoringDraft = false;
@@ -2082,6 +2065,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
               action(color.$1, icon, {property: color.$2}),
           ],
         );
+    final canEditAppearance = canEditSheets && undoableEditBlocked == null;
     final zoomTool = EditorTool(
       'Масштаб',
       Icons.zoom_in,
@@ -2137,6 +2121,17 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
           ],
           'Вид': [
             zoomTool,
+            EditorTool(
+              layout.showGridlines
+                  ? 'Скрыть линии сетки'
+                  : 'Показать линии сетки',
+              Icons.grid_on,
+              onPressed: canEditAppearance
+                  ? () => run(
+                      () => editSheet('gridlines', gridlines: !layout.showGridlines),
+                    )
+                  : null,
+            ),
             EditorTool(
               headingsPinned ? 'Открепить заголовки' : 'Закрепить заголовки',
               Icons.push_pin_outlined,
@@ -2506,6 +2501,26 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                 ),
               EditorTool('Переименовать лист', Icons.edit_outlined,
                 onPressed: canEditSheets ? renameSheet : null),
+              EditorTool(
+                'Цвет вкладки листа',
+                Icons.palette_outlined,
+                children: [
+                  for (final (label, color) in const [
+                    ('Без цвета', 'none'),
+                    ('Синий', '#3565CA'),
+                    ('Зелёный', '#17815C'),
+                    ('Красный', '#C64246'),
+                    ('Фиолетовый', '#7B45A0'),
+                  ])
+                    EditorTool(
+                      label,
+                      color == 'none' ? Icons.format_color_reset : Icons.circle,
+                      onPressed: canEditAppearance
+                          ? () => run(() => editSheet('tab_color', color: color))
+                          : null,
+                    ),
+                ],
+              ),
               EditorTool('Переместить лист влево', Icons.arrow_back,
                 onPressed: canEditSheets && visibleSheets.first != sheetIndex
                     ? () => run(() => editSheet('move', target:
@@ -2715,9 +2730,33 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                                       ? const Color(0xff17815c)
                                       : null,
                                 ),
-                                child: Text(
-                                  sheets[i]['name']?.toString() ??
-                                      tr(context, 'Лист'),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (DocumentColors.explicitRgb(
+                                          sheets[i]['tabColor'],
+                                        )
+                                        case final Color color) ...[
+                                      Container(
+                                        key: ValueKey('grid-sheet-tab-color-$i'),
+                                        width: 8,
+                                        height: 8,
+                                        decoration: BoxDecoration(
+                                          color: color,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Theme.of(context)
+                                                .colorScheme.outline,
+                                            width: .6,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    Text(
+                                      sheets[i]['name']?.toString() ?? tr(context, 'Лист'),
+                                    ),
+                                  ],
                                 ),
                               ),
                           ],

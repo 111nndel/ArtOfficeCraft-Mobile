@@ -26,8 +26,8 @@ try {
     if ($LASTEXITCODE -ne 0) {throw 'Could not inspect Android permissions'}
     $androidPermissions = [regex]::Matches(($permissions -join "`n"), "uses-permission(?:-sdk-23)?: name='(android\.permission\.[^']+)'") |
         ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
-    if (($androidPermissions -join ',') -ne 'android.permission.INTERNET,android.permission.REQUEST_INSTALL_PACKAGES') {
-        throw 'Only updater Internet and package-installer permissions are allowed'
+    if (($androidPermissions -join ',') -ne 'android.permission.CAMERA,android.permission.INTERNET,android.permission.RECORD_AUDIO,android.permission.REQUEST_INSTALL_PACKAGES') {
+        throw 'Expected only camera, Internet, microphone and package-installer permissions'
     }
     $badging = & (Join-Path $buildTools 'aapt.exe') dump badging $apk
     if ($LASTEXITCODE -ne 0 -or $badging -contains 'application-debuggable') {
@@ -55,22 +55,30 @@ try {
     }
     $folder = Join-Path $root "build\publish-$Tag"
     New-Item -ItemType Directory -Force $folder | Out-Null
+    $version = [regex]::Match(($badging -join "`n"), "versionName='([^']+)'").Groups[1].Value
+    $compatibility = "ArtOfficeCraft-Mobile-$version-arm64-preview.apk"
+    $download = "Omnialldoc-$version-arm64-preview.apk"
+    $compatibilityApk = Join-Path $folder $compatibility
+    $downloadApk = Join-Path $folder $download
+    foreach ($destination in @($compatibilityApk, $downloadApk)) {
+        if ($apk -ne $destination) {Copy-Item -LiteralPath $apk -Destination $destination -Force}
+    }
     $hash = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
     $shaFile = Join-Path $folder 'SHA256SUMS.txt'
-    "$hash  $(Split-Path $apk -Leaf)" | Set-Content $shaFile -Encoding Ascii
+    @("$hash  $download", "$hash  $compatibility") | Set-Content $shaFile -Encoding Ascii
     $manifest = Join-Path $folder 'build-info.json'
     @{
-        sourceCommit=$Commit; tag=$Tag; apk=(Split-Path $apk -Leaf); sha256=$hash;
-        signing='existing development certificate'; updatePermissionsVerified=$true; documentProcessing='local';
+        sourceCommit=$Commit; tag=$Tag; apk=$compatibility; sha256=$hash;
+        signing='existing development certificate'; updatePermissionsVerified=$true; documentProcessing='on-device image OCR and dictation; bundled models';
         signingCertificateSha256='4e16cc21d19cdcde840361cd34fbdcfbf901b48c6f8ff66ef473e7ddf4a05005';
-        version=([regex]::Match(($badging -join "`n"), "versionName='([^']+)'").Groups[1].Value);
+        version=$version;
         versionCode=[int]([regex]::Match(($badging -join "`n"), "versionCode='([0-9]+)'").Groups[1].Value);
         engines=(Get-Content upstream/engines.lock.json -Raw | ConvertFrom-Json).engines
     } | ConvertTo-Json -Depth 8 | Set-Content $manifest -Encoding UTF8
     & $Gh release create $Tag --repo $repo --target $Commit --draft --prerelease `
-        --title "ArtOfficeCraft Mobile $Tag (Android development preview)" --notes-file $notesFile
+        --title "Omnialldoc $Tag (Android development preview)" --notes-file $notesFile
     if ($LASTEXITCODE -ne 0) {throw 'Could not create draft release'}
-    & $Gh release upload $Tag $apk $shaFile $manifest assets/legal/rust-licenses.json --repo $repo
+    & $Gh release upload $Tag $downloadApk $compatibilityApk $shaFile $manifest assets/legal/rust-licenses.json --repo $repo
     if ($LASTEXITCODE -ne 0) {throw 'Upload failed; release remains a draft'}
     & $Gh release edit $Tag --repo $repo --draft=false
     if ($LASTEXITCODE -ne 0) {throw 'Could not publish the prepared prerelease'}

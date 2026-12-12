@@ -11,7 +11,7 @@ import 'package:artofficecraft_mobile/ui/sheet_viewport.dart';
 import 'package:artofficecraft_mobile/ui/pdf_viewport.dart';
 import 'package:artofficecraft_mobile/workspace/draft_store.dart';
 import 'package:artofficecraft_mobile/workspace/editor_kind.dart';
-import 'package:artofficecraft_mobile/main.dart' show ArtOfficeCraftApp;
+import 'package:artofficecraft_mobile/main.dart' show OmnialldocApp;
 
 import 'dart:convert';
 import 'dart:io';
@@ -44,7 +44,7 @@ void main() {
     'Actual Android Rust engines: create, edit, reopen, native views',
     (tester) async {
       await tester.pumpWidget(
-        ArtOfficeCraftApp(
+        OmnialldocApp(
           initialLanguage: 'ru',
           themeSettings: ThemeSettings(mode: ThemeMode.dark),
         ),
@@ -72,7 +72,7 @@ void main() {
       await tester.tap(copyBuildInfo.hitTestable());
       await tester.pumpAndSettle();
       final copied = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
-      expect(copied, startsWith('ArtOfficeCraft Mobile '));
+      expect(copied, startsWith('Omnialldoc '));
       expect(copied, contains('ABI ${engineInfo['abi']}'));
       for (final entry in (engineInfo['engines'] as Map).values) {
         expect(copied, contains(entry['commit']));

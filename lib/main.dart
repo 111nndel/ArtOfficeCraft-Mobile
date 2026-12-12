@@ -1,9 +1,11 @@
 import 'native/grid_clipboard.dart';
 import 'platform/application_storage.dart';
+import 'platform/desktop_bundle.dart';
 import 'platform/document_files.dart';
 import 'native/pdf_page_renderer.dart';
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -24,26 +26,39 @@ export 'workspace/editor_kind.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  registerRustLicenses();
-  final appearance = ThemeSettings();
-  final documentColors = DocumentColorSettings();
+  registerNativeLicenses();
+  final ApplicationStorage storage = isDesktopBundle
+      ? DirectoryApplicationStorage(
+          Directory.fromUri(desktopBundleRoot.resolve('Omnialldoc-data/')),
+        )
+      : const AndroidApplicationStorage();
+  final appearance = ThemeSettings(storage: storage);
+  final documentColors = DocumentColorSettings(storage: storage);
   await Future.wait([appearance.load(), documentColors.load()]);
   runApp(
-    ArtOfficeCraftApp(
+    OmnialldocApp(
       themeSettings: appearance,
       documentColorSettings: documentColors,
+      storage: storage,
+      files: isDesktopBundle
+          ? const DesktopDocumentFiles()
+          : const MobileDocumentFiles(),
+      saveData: isDesktopBundle
+          ? DesktopDocumentFiles.saveData
+          : MobileDocumentFiles.saveData,
     ),
   );
 }
 
-class ArtOfficeCraftApp extends StatefulWidget {
-  const ArtOfficeCraftApp({
+class OmnialldocApp extends StatefulWidget {
+  const OmnialldocApp({
     super.key,
     this.initialLanguage,
     this.themeSettings,
     this.documentColorSettings,
     this.storage = const AndroidApplicationStorage(),
     this.files = const MobileDocumentFiles(),
+    this.saveData = MobileDocumentFiles.saveData,
     this.pdfRenderer,
     this.clipboard,
     this.updates,
@@ -51,6 +66,7 @@ class ArtOfficeCraftApp extends StatefulWidget {
   final String? initialLanguage;
   final ApplicationStorage storage;
   final DocumentFiles files;
+  final SaveDocumentData saveData;
   final PdfPageRenderer? pdfRenderer;
   final GridClipboard? clipboard;
   final AppUpdates? updates;
@@ -59,10 +75,10 @@ class ArtOfficeCraftApp extends StatefulWidget {
   final ThemeSettings? themeSettings;
   final DocumentColorSettings? documentColorSettings;
   @override
-  State<ArtOfficeCraftApp> createState() => _ArtOfficeCraftAppState();
+  State<OmnialldocApp> createState() => _OmnialldocAppState();
 }
 
-class _ArtOfficeCraftAppState extends State<ArtOfficeCraftApp>
+class _OmnialldocAppState extends State<OmnialldocApp>
     with WidgetsBindingObserver {
   late final appearance =
       widget.themeSettings ?? ThemeSettings(storage: widget.storage);
@@ -160,7 +176,7 @@ class _ArtOfficeCraftAppState extends State<ArtOfficeCraftApp>
           ...GlobalMaterialLocalizations.delegates,
         ],
         debugShowCheckedModeBanner: false,
-        title: 'ArtOfficeCraft Mobile',
+        title: 'Omnialldoc',
         themeMode: appearance.mode,
         theme: OfficeTheme.build(Brightness.light),
         darkTheme: OfficeTheme.build(Brightness.dark),
@@ -168,6 +184,7 @@ class _ArtOfficeCraftAppState extends State<ArtOfficeCraftApp>
           updates: updates,
           storage: widget.storage,
           files: widget.files,
+          saveData: widget.saveData,
           pdfRenderer: widget.pdfRenderer,
           clipboard: widget.clipboard,
           appearance: appearance,

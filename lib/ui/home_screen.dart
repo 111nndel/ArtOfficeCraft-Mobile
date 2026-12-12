@@ -1,3 +1,5 @@
+import '../capture/capture_platform.dart';
+import '../capture/capture_screen.dart';
 import '../native/grid_clipboard.dart';
 import '../platform/application_storage.dart';
 import '../platform/stored_choice.dart';
@@ -36,6 +38,7 @@ class HomeScreen extends StatefulWidget {
     this.drafts,
     this.storage = const AndroidApplicationStorage(),
     this.files = const MobileDocumentFiles(),
+    this.saveData = MobileDocumentFiles.saveData,
     this.pdfRenderer,
     this.clipboard,
     this.incoming,
@@ -46,6 +49,7 @@ class HomeScreen extends StatefulWidget {
   final DraftStore? drafts;
   final ApplicationStorage storage;
   final DocumentFiles files;
+  final SaveDocumentData saveData;
   final PdfPageRenderer? pdfRenderer;
   final GridClipboard? clipboard;
   final IncomingDocuments? incoming;
@@ -154,6 +158,7 @@ class _HomeScreenState extends State<HomeScreen> {
     ]);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      unawaited(_recoverCapture(ready));
       incoming.start(
         (document) async {
           await ready;
@@ -229,7 +234,10 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
       if (entry != null) {
-        launch = EditorLaunch(bytes: await store.read(entry), name: entry.name);
+        launch = EditorLaunch.file(
+          name: entry.name,
+          read: () => store.read(entry),
+        );
       }
       if (!mounted) return;
       final documentSession = WorkspaceDocumentSession(
@@ -268,6 +276,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
       final screen = switch (kind) {
         EditorKind.word => NativeWordScreen(
+          storage: widget.storage,
           launch: launch,
           onRemember: remember,
           onDocumentChanged: documentChanged,
@@ -298,6 +307,7 @@ class _HomeScreenState extends State<HomeScreen> {
           onDocumentChanged: documentChanged,
           draft: session,
           files: widget.files,
+          saveData: widget.saveData,
         ),
       };
       await _pushPage(screen);
@@ -384,7 +394,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> chooseKind({bool create = false}) async {
+  Future<void> chooseKind() async {
     final kind = await showModalBottomSheet<EditorKind>(
       context: context,
       showDragHandle: true,
@@ -400,7 +410,7 @@ class _HomeScreenState extends State<HomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 UiText(
-                  create ? 'Что создадим?' : 'Какой файл открыть?',
+                  'Какой файл открыть?',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 const SizedBox(height: 16),
@@ -423,30 +433,70 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (kind == null || !mounted) return;
-    if (create) {
-      await open(kind, launch: const EditorLaunch(create: true));
-    } else {
-      try {
-        final path = await pickDocument(kind, files: widget.files);
-        if (path == null || !mounted) return;
-        final file = File(path);
-        if (await file.length() > 64 * 1024 * 1024) {
-          message('Для этой версии выберите файл до 64 МБ.');
-          return;
-        }
-        final bytes = await file.readAsBytes();
-        if (mounted) {
-          await open(
-            kind,
-            launch: EditorLaunch(
-              bytes: bytes,
-              name: importedFilename(path, kind.extension),
-            ),
-          );
-        }
-      } catch (_) {
-        message('Не удалось прочитать выбранный файл.');
+    try {
+      final path = await pickDocument(kind, files: widget.files);
+      if (path == null || !mounted) return;
+      final file = File(path);
+      if (await file.length() > 64 * 1024 * 1024) {
+        message('Для этой версии выберите файл до 64 МБ.');
+        return;
       }
+      if (mounted) {
+        await open(
+          kind,
+          launch: EditorLaunch.file(
+            name: importedFilename(path, kind.extension),
+            read: file.readAsBytes,
+          ),
+        );
+      }
+    } catch (_) {
+      message('Не удалось прочитать выбранный файл.');
+    }
+  }
+
+  Future<void> _recoverCapture(Future<List<void>> ready) async {
+    try {
+      final photo = await recoverCapturePhoto();
+      if (photo == null) return;
+      await ready;
+      if (mounted) await _openCapture(photo: photo);
+    } catch (_) {
+      message('Не удалось восстановить выбранное фото.');
+    }
+  }
+
+  bool _captureOpen = false;
+
+  Future<void> _openCapture({Uint8List? photo}) async {
+    if (_captureOpen || opening) return;
+    _captureOpen = true;
+    _dismissHistoryNotice();
+    ({EditorKind kind, Uint8List bytes, String name})? output;
+    try {
+      output = await showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        isDismissible: false,
+        enableDrag: false,
+        builder: (context) => FractionallySizedBox(
+          heightFactor: .94,
+          child: CaptureScreen(
+            storage: widget.storage,
+            recoveredPhoto: photo,
+            saveData: widget.saveData,
+            openFile: (kind, bytes, name) async {
+              Navigator.pop(context, (kind: kind, bytes: bytes, name: name));
+            },
+          ),
+        ),
+      );
+    } finally {
+      _captureOpen = false;
+    }
+    if (mounted && output != null) {
+      await open(output.kind, launch: EditorLaunch(bytes: output.bytes, name: output.name));
     }
   }
 
@@ -525,7 +575,9 @@ class _HomeScreenState extends State<HomeScreen> {
         _historyNotice = notice;
         unawaited(
           notice.closed.then((_) {
-            if (identical(_historyNotice, notice)) _historyNotice = null;
+            if (mounted && identical(_historyNotice, notice)) {
+              setState(() => _historyNotice = null);
+            }
           }),
         );
       }
@@ -647,27 +699,16 @@ class _HomeScreenState extends State<HomeScreen> {
               ? UiText(section.label)
               : Row(
                   children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: OfficeTheme.primary,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const UiText(
-                        'a',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 23,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                    Image.asset(
+                      'assets/branding/artofficecraft.png',
+                      width: 40,
+                      height: 40,
+                      excludeFromSemantics: true,
                     ),
                     const SizedBox(width: 10),
                     const Expanded(
                       child: UiText(
-                        'ArtOfficeCraft',
+                        'Omnialldoc',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -737,11 +778,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       const SizedBox(height: 12),
                       FilledButton.icon(
-                        onPressed: opening
-                            ? null
-                            : () => chooseKind(create: true),
-                        icon: const Icon(Icons.add),
-                        label: const UiText('Создать'),
+                        onPressed: opening ? null : _openCapture,
+                        icon: const Icon(Icons.document_scanner_outlined),
+                        label: const UiText('Распознавание'),
                       ),
                     ],
                   ),
@@ -756,6 +795,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ? WorkspaceSettings(
                           appearance: widget.appearance,
                           updates: widget.updates,
+                          storage: widget.storage,
                         )
                       : CustomScrollView(
                           key: const PageStorageKey('workspace-scroll'),
@@ -769,10 +809,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ),
                                   _fileList(colors, searching),
                                   SliverList.list(
-                                    children: _workspaceFooter(
-                                      searching,
-                                      colors,
-                                    ),
+                                    children: _workspaceFooter(colors),
                                   ),
                                 ],
                               ),
@@ -893,44 +930,7 @@ class _HomeScreenState extends State<HomeScreen> {
     const SizedBox(height: 16),
   ];
 
-  List<Widget> _workspaceFooter(bool searching, ColorScheme colors) => [
-    if (!searching && section == _WorkspaceSection.home) ...[
-      const SizedBox(height: 24),
-      const UiText(
-        'Шаблоны',
-        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-      ),
-      const SizedBox(height: 16),
-      LayoutBuilder(
-        builder: (context, constraints) {
-          final scale = MediaQuery.textScalerOf(context).scale(1);
-          final cols = constraints.maxWidth >= 750 && scale < 1.4 ? 3 : 1;
-          final width = (constraints.maxWidth - 12 * (cols - 1)) / cols;
-          return Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              for (final k in [
-                EditorKind.word,
-                EditorKind.excel,
-                EditorKind.slides,
-              ])
-                SizedBox(
-                  width: width,
-                  child: _TemplateCard(
-                    kind: k,
-                    enabled: !opening,
-                    onTap: () => open(
-                      k,
-                      launch: const EditorLaunch(create: true, template: true),
-                    ),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
-    ],
+  List<Widget> _workspaceFooter(ColorScheme colors) => [
     if (store.error != null)
       Padding(
         padding: const EdgeInsets.only(top: 12),
@@ -939,6 +939,9 @@ class _HomeScreenState extends State<HomeScreen> {
           style: TextStyle(fontSize: 14, color: colors.error),
         ),
       ),
+    // Keep the last file reachable while the undo notice overlays the list.
+    if (_historyNotice != null)
+      SizedBox(height: OfficeTheme.touch + MediaQuery.textScalerOf(context).scale(36)),
   ];
 
   Widget _fileList(ColorScheme colors, bool searching) {
@@ -1230,10 +1233,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     height: OfficeTheme.touch,
                     child: Center(
                       child: IconButton.filled(
-                        tooltip: tr(context, 'Создать'),
-                        onPressed: opening
-                            ? null
-                            : () => chooseKind(create: true),
+                        tooltip: tr(context, 'Распознавание'),
+                        onPressed: opening ? null : _openCapture,
                         style:
                             IconButton.styleFrom(
                               backgroundColor: OfficeTheme.primary,
@@ -1250,7 +1251,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 Colors.white,
                               ),
                             ),
-                        icon: const Icon(Icons.add),
+                        icon: const Icon(Icons.document_scanner_outlined),
                       ),
                     ),
                   ),
@@ -1332,64 +1333,4 @@ class _EditorCard extends StatelessWidget {
       ),
     ),
   );
-}
-
-class _TemplateCard extends StatelessWidget {
-  const _TemplateCard({
-    required this.kind,
-    required this.onTap,
-    required this.enabled,
-  });
-  final EditorKind kind;
-  final VoidCallback onTap;
-  final bool enabled;
-  @override
-  Widget build(BuildContext context) {
-    final title = switch (kind) {
-      EditorKind.word => 'План проекта',
-      EditorKind.excel => 'Бюджет команды',
-      _ => 'Презентация идеи',
-    };
-    return Material(
-      color: Theme.of(context).colorScheme.surface,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Row(
-            children: [
-              FormatIcon(kind: kind),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    UiText(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    UiText(
-                      kind.format,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              const Icon(Icons.chevron_right),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

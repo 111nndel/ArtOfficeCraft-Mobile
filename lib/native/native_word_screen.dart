@@ -1,10 +1,17 @@
 import '../platform/document_files.dart';
+import '../platform/application_storage.dart';
+import '../ai/local_proofreader.dart';
+import '../ai/word_proofreading_dialog.dart';
+import '../dictation/gigaam_dictation.dart';
+import '../dictation/word_dictation_dialog.dart';
+import '../dictation/word_dictation_input.dart';
 import '../workspace/document_picker.dart';
 import '../workspace/editor_kind.dart';
 import '../l10n/app_strings.dart';
 import '../workspace/draft_store.dart';
 
 import 'dart:async';
+import 'dart:convert';
 
 import '../ui/document_colors.dart';
 import '../ui/office_tool_sections.dart';
@@ -35,6 +42,8 @@ class NativeWordScreen extends StatefulWidget {
     this.draft,
     this.backend,
     this.files = const MobileDocumentFiles(),
+    this.storage = const AndroidApplicationStorage(),
+    this.createDictationInput = GigaAmDictation.new,
   });
   final EditorLaunch? launch;
   final RememberFile? onRemember;
@@ -42,6 +51,8 @@ class NativeWordScreen extends StatefulWidget {
   final DraftSession? draft;
   final DocumentBackend? backend;
   final DocumentFiles files;
+  final ApplicationStorage storage;
+  final CreateWordDictationInput createDictationInput;
   @override
   State<NativeWordScreen> createState() => _NativeWordScreenState();
 }
@@ -233,13 +244,23 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
   bool inlineDirty = false;
   bool operationPending = false;
 
+  int? get _dictationTarget {
+    final id = activeBlock ?? selectedBlock;
+    final position = id == null ? null : textIndex.positionOf(id);
+    return position != null && blocks[position]['editable'] == true ? id : null;
+  }
+
   void selectionChanged() {
     if (mounted) setState(() {});
     queueDraft();
   }
 
-  void startInline(Map<String, dynamic> block, {bool focus = true}) {
-    inline.load(block);
+  void startInline(
+    Map<String, dynamic> block, {
+    bool focus = true,
+    TextSelection? selection,
+  }) {
+    inline.load(block, selection: selection);
     setState(() {
       activeBlock = block['block'] as int;
       selectedBlock = activeBlock;
@@ -254,11 +275,13 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
   Future<bool> commitInline({
     Map<String, dynamic> patch = const {},
     bool finish = false,
+    int? block,
   }) async {
-    if (activeBlock == null) return true;
+    final id = block ?? activeBlock;
+    if (id == null) return true;
     if (busy || document == null) return false;
-    final id = activeBlock!;
-    if (inlineDirty || patch.isNotEmpty) {
+    final editing = activeBlock == id;
+    if ((editing && inlineDirty) || patch.isNotEmpty) {
       final previous = document!;
       final selection = inline.selection;
       setState(() => busy = true);
@@ -266,7 +289,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         final updated = await engine!.editAndInspect(previous, {
           'action': 'paragraph',
           'block': id,
-          'text': inline.text,
+          if (editing && inlineDirty) 'text': inline.text,
           if (patch.containsKey('char')) ...{
             'start': selection.isValid && !selection.isCollapsed
                 ? selection.start
@@ -280,19 +303,22 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         await updatePreview(updated.bytes, preview: updated.preview);
         if (!mounted) return false;
         history.push(previous);
-        inline.load(
-          blocks.firstWhere((b) => b['block'] == id),
-          selection: selection,
-        );
+        if (editing) {
+          inline.load(blocks[textIndex.positionOf(id)!], selection: selection);
+        }
         setState(() {
           changed = true;
           inlineDirty = false;
           selectedBlock = id;
         });
       } catch (error) {
-        inform(
-          'Не удалось применить изменения. Введённый текст оставлен на экране: $error',
-        );
+        if (editing && inlineDirty) {
+          inform(
+            'Не удалось применить изменения. Введённый текст оставлен на экране: $error',
+          );
+        } else {
+          inform('Операция не выполнена: $error');
+        }
         return false;
       } finally {
         if (mounted) setState(() => busy = false);
@@ -323,6 +349,128 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     );
   }
 
+  Future<void> proofread() async {
+    final id = activeBlock;
+    if (id == null || busy || operationPending) return;
+    final before = inline.text;
+    final selection = inline.selection;
+    final selected = selection.isValid && !selection.isCollapsed;
+    final start = selected ? selection.start : 0;
+    final end = selected ? selection.end : before.length;
+    final source = before.substring(start, end);
+    if (!isProofreadingInput(source) || utf8.encode(source).length > 1024) {
+      inform('Выделите короткий фрагмент одного абзаца для вычитки.');
+      return;
+    }
+    inlineFocus.unfocus();
+    final proposed = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => WordProofreadingDialog(
+        source: source,
+        proofreader: LocalProofreader(widget.storage),
+      ),
+    );
+    if (!mounted ||
+        proposed == null ||
+        activeBlock != id ||
+        inline.text != before ||
+        !validProofreading(source, proposed)) {
+      return;
+    }
+    await guarded(() async {
+      final previous = document!;
+      final updated = await engine!.editAndInspect(previous, {
+        'action': 'proofread',
+        'block': id,
+        'start': start,
+        'end': end,
+        'find': source,
+        'replacement': proposed,
+      });
+      await updatePreview(updated.bytes, preview: updated.preview);
+      if (!mounted) return;
+      history.push(previous);
+      setState(() {
+        changed = true;
+        selectedBlock = id;
+      });
+    });
+  }
+
+  static final _afterWord = RegExp(
+    r'[\p{L}\p{M}\p{N}.,!?;:…»)]$',
+    unicode: true,
+  );
+  static final _beforeWord = RegExp(r'^[\p{L}\p{N}]', unicode: true);
+
+  Future<void> dictate() async {
+    final id = _dictationTarget;
+    final sourceDocument = document;
+    if (id == null || sourceDocument == null || busy || operationPending) {
+      return;
+    }
+    final editing = activeBlock == id;
+    final before = editing
+        ? inline.text
+        : blocks[textIndex.positionOf(id)!]['text']?.toString() ?? '';
+    final selection = inline.selection;
+    final start = editing && selection.isValid
+        ? selection.start.clamp(0, before.length)
+        : before.length;
+    final end = editing && selection.isValid
+        ? selection.end.clamp(start, before.length)
+        : start;
+    inlineFocus.unfocus();
+    final dictation = widget.createDictationInput(widget.storage);
+    final dictated = await showDialog<String>(
+      context: context,
+      builder: (_) => WordDictationDialog(input: dictation),
+    );
+    if (!mounted ||
+        dictated == null ||
+        !identical(document, sourceDocument) ||
+        _dictationTarget != id ||
+        (editing && (activeBlock != id || inline.text != before))) {
+      return;
+    }
+    final left = before.substring(0, start);
+    final right = before.substring(end);
+    final words = dictated;
+    final prefix = _afterWord.hasMatch(left) && _beforeWord.hasMatch(words)
+        ? ' '
+        : '';
+    final suffix = _afterWord.hasMatch(words) && _beforeWord.hasMatch(right)
+        ? ' '
+        : '';
+    final text = '$left$prefix$words$suffix$right';
+    if (text == before) return;
+    if (utf8.encode(text).length > 65536) {
+      inform('Для диктовки выберите более короткий абзац.');
+      return;
+    }
+    await guarded(() async {
+      final previous = document!;
+      final updated = await engine!.editAndInspect(previous, {
+        'action': 'paragraph',
+        'block': id,
+        'text': text,
+      });
+      await updatePreview(updated.bytes, preview: updated.preview);
+      if (!mounted) return;
+      history.push(previous);
+      setState(() => changed = true);
+      if (!editing) revealBlock(id);
+      startInline(
+        blocks[textIndex.positionOf(id)!],
+        focus: false,
+        selection: TextSelection.collapsed(
+          offset: left.length + prefix.length + words.length + suffix.length,
+        ),
+      );
+    });
+  }
+
   @override
   void dispose() {
     widget.draft?.removeListener(draftStatusChanged);
@@ -351,15 +499,14 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     bytes = immutableDocumentBytes(bytes);
     final summary = preview ?? await engine!.inspect(bytes);
     if (!mounted) return;
-    final lines = summary['paragraphs'];
-    if (lines is! List) {
+    final paragraphs = summary['blocks'];
+    if (paragraphs is! List) {
       throw const FormatException('WordCraft не вернул абзацы');
     }
+    final index = WordDocumentIndex(paragraphs.cast<Map>());
     setState(() {
       document = bytes;
-      textIndex = WordDocumentIndex(
-        (summary['blocks'] as List? ?? const []).cast<Map>(),
-      );
+      textIndex = index;
       blocks = textIndex.blocks;
       if (newDocument) navigationTarget = null;
       if (newDocument || _anchorBlock >= blocks.length) {
@@ -419,29 +566,10 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     final strings = Localizations.of<AppStrings>(context, AppStrings);
     String translated(String value) => strings?.translate(value) ?? value;
     if (!await confirmReplace()) return;
-    var bytes = await engine!.create(
-      widget.launch?.template == true ? translated('План проекта') : '',
-    );
-    if (widget.launch?.template == true) {
-      for (final text in [
-        'Цель проекта',
-        'Опишите результат, который хотите получить.',
-        'Этапы и сроки',
-        '1. Исследование\n2. Проектирование\n3. Проверка',
-        'Следующий шаг',
-        'Определите ближайшую задачу и ответственного.',
-      ]) {
-        bytes = await engine!.edit(bytes, {
-          'action': 'append',
-          'text': translated(text),
-        });
-      }
-    }
+    final bytes = await engine!.create();
     await updatePreview(bytes, newDocument: true);
     setState(() {
-      filename = widget.launch?.template == true
-          ? translated('План проекта.docx')
-          : translated('Новый документ.docx');
+      filename = translated('Новый документ.docx');
       changed = true;
     });
     widget.onDocumentChanged?.call();
@@ -553,7 +681,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     if (document == null) return;
     final bytes = document!;
     final suggested =
-        '${filename.replaceFirst(RegExp(r'\.docx$', caseSensitive: false), '')}-ArtOfficeCraft.docx';
+        '${filename.replaceFirst(RegExp(r'\.docx$', caseSensitive: false), '')}-Omnialldoc.docx';
     // Android SAF requests a new output destination; original never overwritten.
     final path = await widget.files.save(
       kind: EditorKind.word,
@@ -576,9 +704,12 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     if (request != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (request.bytes != null) {
+        if (request.hasDocument) {
           guarded(() async {
-            await updatePreview(request.bytes!, newDocument: true);
+            final bytes = await request.readDocument();
+            if (!mounted) return;
+            await updatePreview(bytes, newDocument: true);
+            if (!mounted) return;
             setState(() {
               filename = request.name ?? filename;
               changed = false;
@@ -643,11 +774,12 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     final editing = activeBlock != null && !busy && !operationPending;
     final anchor = activeBlock ?? selectedBlock;
     final at = textIndex.positionOf(anchor ?? -1);
-    final canInsert =
+    final canEditAnchor =
         !busy &&
         !operationPending &&
         at != null &&
         blocks[at]['editable'] == true;
+    final hasPageBreak = at != null && blocks[at]['pageBreakBefore'] == true;
     EditorTool alignment(String name, String value, IconData icon) =>
         EditorTool(
           name,
@@ -668,6 +800,15 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         'word',
         exclude: {'Шрифт и стиль', 'Ж', 'К', 'Ч'},
         leading: {
+          'Рецензирование': [
+            EditorTool(
+              'Офлайн-вычитка',
+              Icons.spellcheck,
+              onPressed: editing && inline.text.trim().isNotEmpty
+                  ? proofread
+                  : null,
+            ),
+          ],
           'Главная': [
             EditorTool(
               'Стиль',
@@ -703,14 +844,14 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                 EditorTool(
                   'Перед текущим абзацем',
                   Icons.vertical_align_top,
-                  onPressed: canInsert
+                  onPressed: canEditAnchor
                       ? () => insertParagraph(anchor!, true)
                       : null,
                 ),
                 EditorTool(
                   'После текущего абзаца',
                   Icons.vertical_align_bottom,
-                  onPressed: canInsert
+                  onPressed: canEditAnchor
                       ? () => insertParagraph(anchor!, false)
                       : null,
                 ),
@@ -724,6 +865,18 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
           ],
         },
         overrides: {
+          'Разрыв страницы': EditorTool(
+            hasPageBreak
+                ? 'Убрать разрыв страницы'
+                : 'Начать с новой страницы',
+            Icons.insert_page_break_outlined,
+            onPressed: canEditAnchor
+                ? () => commitInline(
+                    block: anchor,
+                    patch: {'pageBreakBefore': !hasPageBreak},
+                  )
+                : null,
+          ),
           'Список': EditorTool(
             'Список',
             Icons.format_list_bulleted,
@@ -931,8 +1084,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     final runs = block['runs'] as List? ?? const [];
     final text = block['text']?.toString() ?? '';
     final marker = block['listMarker'] as String?;
-    return Padding(
-      key: ValueKey(('word-paragraph', block['block'] as int)),
+    final content = Padding(
       padding: EdgeInsets.only(
         left:
             ((block['indentLeft'] as num?)?.toDouble() ?? 0).clamp(
@@ -1004,6 +1156,25 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         ),
       ),
     );
+    return KeyedSubtree(
+      key: ValueKey(('word-paragraph', block['block'] as int)),
+      child: block['pageBreakBefore'] == true
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Divider(color: colors.rule),
+                UiText(
+                  'Разрыв страницы',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: colors.ink.withValues(alpha: .75),
+                  ),
+                ),
+                content,
+              ],
+            )
+          : content,
+    );
   }
 
   Widget _withListMarker(String? marker, TextStyle style, Widget paragraph) {
@@ -1060,6 +1231,12 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                   color: const Color(0xff3565ca),
                 ),
                 actions: [
+                  if (_dictationTarget != null)
+                    IconButton(
+                      tooltip: tr(context, 'Диктовка'),
+                      onPressed: busy || operationPending ? null : dictate,
+                      icon: const Icon(Icons.mic_none),
+                    ),
                   EditorFileMenu(
                     commands: [
                       EditorCommand(

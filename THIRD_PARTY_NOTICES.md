@@ -18,6 +18,42 @@ directly from their original public repositories.
 
 Exact revisions are recorded in upstream/engines.lock.json.
 
+The offline OCR and dictation artifacts are pinned in
+`assets/offline-models.json`, including their upstream origins and the digests
+of their license and notice files. The app includes these texts in its licenses.
+
+| Bundled artifact | Terms and provenance |
+| --- | --- |
+| PP-OCRv6 Medium detection | Apache-2.0, PaddlePaddle's pinned ONNX export |
+| PP-OCRv6 Medium Cyrillic recognition | Apache-2.0, Metrika Labs' pinned ONNX export and matching alphabet. The APK and model pack include the upstream license and notice. |
+| PP-LCNet_x1_0_doc_ori | Apache-2.0, [PaddlePaddle's pinned ONNX export](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx/tree/7330ab7039123e46af2dc03154b9969aa412c61d). The PaddleOCR license is included in the APK and model pack. |
+| UVDoc photo correction | Apache-2.0 for [PaddlePaddle's pinned ONNX export](https://huggingface.co/PaddlePaddle/UVDoc_onnx/tree/3bcf535371727d11e783101f79a504c68848aae3). The APK and model pack also include the MIT license from [the original UVDoc project](https://github.com/tanguymagne/UVDoc/tree/4c9b82b537057aff2526e6dd118a847cdd072e82). |
+| RussianDocsOCR Latin recognizer and configuration | MIT grant from the copyright holder's pinned source and NOTICE. The same bytes are listed in its model lock under `models-v4`, whose historical tag carries Apache-2.0. |
+| GigaAM-v4 CTC E2E INT8 and tokens | MIT, GigaAM authors' model and ai-babai's pinned ONNX export |
+| ONNX Runtime 1.28.2 in sherpa-onnx 2.0.3 | MIT and upstream third-party notices from revision `33ca9628233dc8f002435e868d4c2e9f82766ca1`, identified by the Android binary's embedded build metadata |
+
+The Android structured document recognizer is staged by
+`tools/structured_ocr.py` from these pinned components:
+
+| Component | Distribution terms and source |
+| --- | --- |
+| RussianDocsOCR document classification, templates, and recognition weights | MIT grant and NOTICE in [the pinned project](https://github.com/protei300/RussianDocsOCR/tree/3defe0046159e856daac90c667fcd949d14334d0). Weight hashes come from that revision's model lock. |
+| RussianDocsOCR Kotlin/JVM engine | MIT and NOTICE from [the pinned port](https://github.com/protei300/RussianDocsOCR-ports/tree/5b6dbc3d9cdd247ceeb4452c78e9a22792bc344f). |
+| ONNX Runtime Java/JNI | Built from the same MIT revision that provides the runtime shipped with sherpa-onnx. |
+| OpenCV Android 4.13.0 and kotlinx.serialization 1.11.0 | Apache-2.0. The structured OCR assets contain each upstream LICENSE and OpenCV’s native dependency notices. The ARM64 and x86-64 libraries in the Maven AAR match the official Android SDK binaries. |
+| Android OpenJDK desugaring library 2.1.5 | GPL-2.0 with Classpath Exception. The APK carries the license and exception notices from [the corresponding upstream source](https://github.com/google/desugar_jdk_libs/tree/73170c345e6a762fc6a1f0301bb15218850023ef). |
+
+The synthetic document fixtures are used by emulator tests only. The
+application ships the recognition templates and keeps document processing on
+the device. Full RussianDocsOCR engine and asset revisions are changed in the
+staging script and built into the APK. The existing downloadable RussianDocsOCR
+pack replaces the Latin MRZ recognizer independently.
+
+Desktop previews bundle the MIT-licensed RussianDocsOCR .NET port from the
+same pinned port revision. Its local worker uses the CPU redistribution of
+Microsoft.ML.OnnxRuntime and the slim OpenCvSharp runtime. The portable folder
+includes the model, port, and runtime notices under `lib/fields/licenses`.
+
 Copies of each upstream NOTICE, LICENSE-MIT, and LICENSE-APACHE from pinned
 revisions are included in licenses/upstream/. Selected crates from all four
 engines are compiled into Android binaries. A binary release must include all required license

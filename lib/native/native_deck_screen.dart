@@ -147,7 +147,15 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       if (!pageW.isFinite || pageW <= 0) pageW = 960;
       if (!pageH.isFinite || pageH <= 0) pageH = 540;
       slideSizes = List.filled(next.length, Size(pageW, pageH));
-      index = selected.clamp(0, next.length - 1);
+      final nextIndex = selected.clamp(0, next.length - 1);
+      if (selectedObject != null &&
+          (nextIndex != index ||
+              !(next[nextIndex]['shapes'] as List? ?? const [])
+                  .whereType<Map>()
+                  .any((shape) => shape['id'] == selectedObject))) {
+        selectedObject = null;
+      }
+      index = nextIndex;
       modified = changed;
       if (name != null) {
         history.clear();
@@ -188,27 +196,10 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     final strings = Localizations.of<AppStrings>(context, AppStrings);
     String translated(String value) => strings?.translate(value) ?? value;
     if (!await discard()) return;
-    var bytes = await engine!.create();
-    if (widget.launch?.template == true) {
-      bytes = await engine!.edit(bytes, {
-        'action': 'add_text',
-        'slide': 0,
-        'text': translated('Идея, которая объединяет.'),
-      });
-      bytes = await engine!.edit(bytes, {
-        'action': 'add_slide',
-        'text': translated('От идеи — к действию'),
-      });
-      bytes = await engine!.edit(bytes, {
-        'action': 'add_slide',
-        'text': translated('Следующий шаг'),
-      });
-    }
+    final bytes = await engine!.create();
     await load(
       bytes,
-      name: widget.launch?.template == true
-          ? translated('Презентация идеи.pptx')
-          : translated('Новая презентация.pptx'),
+      name: translated('Новая презентация.pptx'),
       changed: true,
     );
     widget.onDocumentChanged?.call();
@@ -235,7 +226,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     if (!loaded) return;
     if (textDraftDirty) await applyTextDraft();
     final saveName =
-        '${filename.replaceFirst(RegExp(r'\.pptx$', caseSensitive: false), '')}-ArtOfficeCraft.pptx';
+        '${filename.replaceFirst(RegExp(r'\.pptx$', caseSensitive: false), '')}-Omnialldoc.pptx';
     final destination = await widget.files.save(
       kind: EditorKind.slides,
       bytes: data!,
@@ -323,6 +314,34 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       beginText('Заголовок нового слайда', {'action': 'add_slide'});
   void insertText() =>
       beginText('Новый текстовый блок', {'action': 'add_text', 'slide': index});
+
+  Future<void> insertShape(String preset) => action(() async {
+    if (data == null) return;
+    await applyPendingText();
+    if (!mounted) return;
+    final previous = data!, slide = index;
+    final update = await engine!.editAndInspect(previous, {
+      'action': 'add_shape',
+      'slide': slide,
+      'preset': preset,
+    });
+    final shapes = (update.preview['slides'] as List)[slide]['shapes'] as List;
+    final id = shapes.last['id'] as int;
+    await load(
+      update.bytes,
+      preview: update.preview,
+      selected: slide,
+      changed: true,
+    );
+    if (!mounted) return;
+    history.push(previous, position: slide);
+    setState(() {
+      objectEditing = true;
+      selectedObject = id;
+    });
+    toolPanel.currentState?.setExpanded(false);
+  });
+
   void editNotes() {
     final notes = slides[index]['notes'];
     if (notes is! String) {
@@ -364,6 +383,60 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       objectEditing = !objectEditing;
       selectedObject = null;
     });
+  }
+
+  Future<void> reorderObject(bool front) => action(() async {
+    final id = selectedObject;
+    if (id == null || data == null || objectPreview.value != null) return;
+    await applyPendingText();
+    if (!mounted) return;
+    final previous = data!, slide = index;
+    final update = await engine!.editAndInspect(previous, {
+      'action': 'reorder_shape',
+      'slide': slide,
+      'shape': id,
+      'front': front,
+    });
+    await load(
+      update.bytes,
+      preview: update.preview,
+      selected: slide,
+      changed: true,
+    );
+    if (mounted) history.push(previous, position: slide);
+  });
+
+  Widget objectOrderMenu() {
+    final shapes = slides[index]['shapes'] as List? ?? const [];
+    final position = selectedObject == null
+        ? -1
+        : shapes.indexWhere(
+            (shape) => shape is Map && shape['id'] == selectedObject,
+          );
+    final canOrder =
+        !busy &&
+        slides[index]['truncated'] != true &&
+        position >= 0 &&
+        shapes.length > 1;
+    return PopupMenuButton<bool>(
+      key: const Key('deck-object-order'),
+      icon: const Icon(Icons.layers_outlined),
+      tooltip: tr(context, 'Порядок объектов'),
+      enabled: canOrder,
+      onSelected: reorderObject,
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: true,
+          enabled: position < shapes.length - 1,
+          child: const UiText('На передний план'),
+        ),
+        PopupMenuItem(
+          value: false,
+          enabled: position > 0,
+          child: const UiText('На задний план'),
+        ),
+      ],
+    );
   }
 
   Rect shapeRect(Map shape) {
@@ -727,13 +800,22 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     final id = shape['id'];
     final canDrag = editing && !busy && shape['movable'] == true && id is int;
     final picked = editing && id == selectedObject;
-    final geometry = (shape['geometry'] ?? '').toString().toLowerCase();
+    final geometryData = shape['geometry'];
+    final geometry =
+        (geometryData is Map ? geometryData['name'] : geometryData)
+            ?.toString()
+            .toLowerCase() ??
+        '';
     final isOval = geometry.contains('ellipse') || geometry.contains('oval');
-    final radius = isOval
-        ? BorderRadius.circular(999)
-        : geometry.contains('round')
-        ? BorderRadius.circular(12)
-        : null;
+    final radius = geometry.contains('round') ? BorderRadius.circular(12) : null;
+    final border = BorderSide(
+      color:
+          (picked ? Theme.of(context).colorScheme.primary : stroke) ??
+          (editable
+              ? (colors.dark ? colors.rule : const Color(0xffd4dce5))
+              : Colors.transparent),
+      width: picked ? 2 : (stroke == null ? 0.7 : 1.5),
+    );
     final ink = fill == null
         ? (colors.dark ? colors.ink : const Color(0xff273341))
         : colors.readableInk(
@@ -767,18 +849,13 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
         child: Container(
           clipBehavior: Clip.hardEdge,
           padding: EdgeInsets.all(text.isEmpty ? 0 : 4),
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: radius,
-            border: Border.all(
-              color:
-                  (picked ? Theme.of(context).colorScheme.primary : stroke) ??
-                  (editable
-                      ? (colors.dark ? colors.rule : const Color(0xffd4dce5))
-                      : Colors.transparent),
-              width: picked ? 2 : (stroke == null ? 0.7 : 1.5),
-            ),
-          ),
+          decoration: isOval
+              ? ShapeDecoration(color: fill, shape: OvalBorder(side: border))
+              : BoxDecoration(
+                  color: fill,
+                  borderRadius: radius,
+                  border: Border.fromBorderSide(border),
+                ),
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -823,9 +900,12 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     if (request != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (request.bytes != null) {
+        if (request.hasDocument) {
           action(() async {
-            await load(request.bytes!, name: request.name);
+            final bytes = await request.readDocument();
+            if (!mounted) return;
+            await load(bytes, name: request.name);
+            if (!mounted) return;
             restoreDraft(request.recovery);
             if (request.recovery == null) await rememberCurrent();
           });
@@ -1052,6 +1132,28 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
           Icons.text_fields,
           onPressed: busy ? null : insertText,
         ),
+        'Фигура': EditorTool(
+          'Фигура',
+          Icons.category_outlined,
+          children: [
+            for (final (label, icon, preset) in const [
+              ('Прямоугольник', Icons.rectangle_outlined, 'rect'),
+              (
+                'Скруглённый прямоугольник',
+                Icons.rounded_corner_outlined,
+                'roundRect',
+              ),
+              ('Овал', Icons.circle_outlined, 'ellipse'),
+            ])
+              EditorTool(
+                label,
+                icon,
+                onPressed: busy || slides[index]['canAddShape'] == false
+                    ? null
+                    : () => insertShape(preset),
+              ),
+          ],
+        ),
       },
     ),
   );
@@ -1156,6 +1258,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                                   style: Theme.of(context).textTheme.bodySmall,
                                 ),
                               ),
+                              if (objectEditing) objectOrderMenu(),
                               if (constraints.maxWidth < 260 * textScale)
                                 IconButton(
                                   key: key,

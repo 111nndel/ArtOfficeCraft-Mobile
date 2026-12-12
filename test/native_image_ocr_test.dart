@@ -15,6 +15,9 @@ void worker((SendPort, Map<String, Object?>) args) {
     if (p['models'] != '/models' || (p['png'] as Uint8List).length != 24) {
       throw StateError('Invalid OCR request');
     }
+    if (p['profile'] == 'mrz' && p['mrzModels'] != '/mrz-models') {
+      throw StateError('Missing installed passport model directory');
+    }
     return Uint8List.fromList(
       utf8.encode(jsonEncode({'text': 'Русский English', 'words': []})),
     );
@@ -55,6 +58,19 @@ void main() {
         ocr.recognize(Uint8List(24 * 1024 * 1024 + 1)),
         throwsFormatException,
       );
+    },
+  );
+
+  test(
+    'passport OCR receives its independently selected model directory',
+    () async {
+      final ocr = NativePdfImageOcr(
+        library: 'bundled',
+        models: () async => '/models',
+        mrzModels: () async => '/mrz-models',
+        workerEntry: worker,
+      );
+      expect(await ocr.recognizeMrz(Uint8List(24)), 'Русский English');
     },
   );
 }

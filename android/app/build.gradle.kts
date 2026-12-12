@@ -1,34 +1,39 @@
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val ocrRuntime = layout.projectDirectory.dir("ocr_runtime")
-val stagePdfOcr by tasks.registering(Exec::class) {
-    workingDir(rootProject.projectDir.parentFile)
-    commandLine("python", "tools/stage_pdf_ocr.py")
-}
+val structuredOcr = layout.projectDirectory.dir("build/structured-ocr")
+val deviceQa = providers.environmentVariable("OMNI_DEVICE_QA").orNull == "1"
+val appNamespace = "ai.artofficecraft.artofficecraft_mobile"
 
 android {
-    namespace = "ai.artofficecraft.artofficecraft_mobile"
+    namespace = appNamespace
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
-    sourceSets.named("main") {
-        assets.srcDir(ocrRuntime.dir("assets"))
-        jniLibs.srcDir(ocrRuntime.dir("jni"))
-    }
-
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
     defaultConfig {
-        applicationId = "ai.artofficecraft.artofficecraft_mobile"
+        applicationId = if (deviceQa) "$appNamespace.qa7" else appNamespace
+        manifestPlaceholders["omniAppLabel"] = if (deviceQa) "Omnialldoc QA 7" else "Omnialldoc"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    // The Dart bridge loads the C API directly.
+    packaging.jniLibs.excludes.add("**/libsherpa-onnx-cxx-api.so")
+
+    sourceSets.named("main") {
+        kotlin.srcDir(structuredOcr.dir("kotlin"))
+        assets.srcDir(structuredOcr.dir("assets"))
+        jniLibs.srcDir(structuredOcr.dir("jniLibs"))
     }
 
     buildTypes {
@@ -39,10 +44,23 @@ android {
     }
 }
 
-tasks.named("preBuild") {
-    dependsOn(stagePdfOcr)
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    implementation(files(structuredOcr.file("onnxruntime-java.jar")))
+    implementation("org.opencv:opencv:4.13.0")
+    implementation("androidx.camera:camera-camera2:1.5.3")
+    implementation("androidx.camera:camera-lifecycle:1.5.3")
+    implementation("androidx.camera:camera-view:1.5.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
 }
 
+tasks.named("preBuild") {
+    doFirst {
+        check(structuredOcr.file("assets/structured-ocr/index.json").asFile.isFile) {
+            "Stage Android OCR with python tools/structured_ocr.py"
+        }
+    }
+}
 
 kotlin {
     compilerOptions {

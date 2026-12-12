@@ -76,7 +76,7 @@ function screenshot(name) {
     command(['shell','input','keyevent','4']);
   }
   tap(await waitFor(n=>['Выйти без сохранения','Leave without saving'].includes(n.text),'Explicit discard'));
-  await waitFor(n=>n.text.includes('ArtOfficeCraft'),'Return to Home');
+  await waitFor(n=>n.text.includes('Omnialldoc'),'Return to Home');
   const remaining=nodes();
   if(remaining.some(n=>['Восстановить работу','Resume your work'].includes(n.text))) throw new Error('Recovery entry remains after explicit discard.');
   const result={passed:true,device,api:36,text,apkSha256:crypto.createHash('sha256').update(fs.readFileSync(apk)).digest('hex'),checks:['ordinary offline app','unapplied text persisted','force-stop without orderly shutdown','fresh-process recovery UI','exact recovered text','explicit discard retires recovery']};

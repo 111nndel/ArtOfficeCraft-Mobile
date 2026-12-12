@@ -9,10 +9,13 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.Executor
 
+private const val MAX_DOCUMENT_BYTES = 64L * 1024 * 1024
+
 /** Android URI grants only. Format selection and editor navigation live in Dart. */
 class IncomingDocuments(private val activity: Activity, messenger: BinaryMessenger, private val worker: Executor) {
     private val channel = MethodChannel(messenger, "artofficecraft/incoming_documents")
     private val pending = ArrayDeque<Pair<Uri, String?>>()
+    private var closed = false
     init {
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -21,10 +24,11 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
                     if (item == null) result.success(null)
                     else worker.execute {
                         try {
-                            val copied = copy(item.first, item.second)
-                            activity.runOnUiThread { result.success(copied) }
+                            copyAndDeliver(item.first, item.second, result)
                         } catch (_: Exception) {
-                            activity.runOnUiThread { result.error("INCOMING_FILE", "Cannot read this document", null) }
+                            activity.runOnUiThread {
+                                if (!closed) result.error("INCOMING_FILE", "Cannot read this document", null)
+                            }
                         }
                     }
                 }
@@ -60,7 +64,7 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
         channel.invokeMethod("available", null)
     }
 
-    private fun copy(uri: Uri, suppliedType: String?): Map<String, Any?> {
+    private fun copyAndDeliver(uri: Uri, suppliedType: String?, result: MethodChannel.Result) {
         require(uri.scheme == "content" || uri.scheme == "file") { "Only local documents are supported" }
         if (uri.scheme == "file") {
             val source = File(requireNotNull(uri.path)).canonicalFile
@@ -74,7 +78,7 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
                 val title = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (title >= 0 && !cursor.isNull(title)) name = cursor.getString(title)
                 val size = cursor.getColumnIndex(OpenableColumns.SIZE)
-                require(size < 0 || cursor.isNull(size) || cursor.getLong(size) <= 64L * 1024 * 1024) { "Document too large" }
+                require(size < 0 || cursor.isNull(size) || cursor.getLong(size) <= MAX_DOCUMENT_BYTES) { "Document too large" }
             }
         }
         val type = suppliedType ?: resolver.getType(uri)
@@ -88,18 +92,25 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
                         val count = input.read(buffer)
                         if (count < 0) break
                         total += count
-                        require(total <= 64L * 1024 * 1024) { "Document too large" }
+                        require(total <= MAX_DOCUMENT_BYTES) { "Document too large" }
                         output.write(buffer, 0, count)
                     }
                     require(total > 0) { "Empty document" }
                 }
             }
-            return mapOf("path" to file.absolutePath, "name" to name.take(255), "mime" to type)
         } catch (error: Exception) {
             file.delete()
             throw error
         }
+        activity.runOnUiThread {
+            if (closed) file.delete()
+            else result.success(mapOf("path" to file.absolutePath, "name" to name.take(255), "mime" to type))
+        }
     }
 
-    fun close() { channel.setMethodCallHandler(null); pending.clear() }
+    fun close() {
+        closed = true
+        channel.setMethodCallHandler(null)
+        pending.clear()
+    }
 }

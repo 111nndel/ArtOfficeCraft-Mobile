@@ -4,38 +4,26 @@ import 'package:flutter/services.dart';
 
 import '../native/native_pdf_image_ocr.dart';
 import 'application_storage.dart';
+import 'desktop_bundle.dart';
+import 'offline_models.dart';
 
 Future<void> _modelWrites = Future.value();
 
-/// Models ship in Flutter assets. Only this app-owned directory is writable;
-/// recognition receives a tessdata path, never Android Context or Bitmap.
+/// Recognition receives paths to verified, app-local ONNX assets.
 Future<String> preparePdfOcrModels(
   ApplicationStorage storage, {
   AssetBundle? assets,
 }) {
   final result = _modelWrites.then((_) async {
+    final models = await loadOfflineModels(assets);
     final root = await storage.workspaceDirectory();
-    final directory = await Directory('${root.path}/ocr-65727574/tessdata')
+    final directory = await Directory('${root.path}/${models.ocrCache}')
         .create(recursive: true);
-    for (final (name, size) in [('eng', 4113088), ('rus', 3861738)]) {
-      final target = File('${directory.path}/$name.traineddata');
-      if (await target.exists() && await target.length() == size) continue;
-      final data = await (assets ?? rootBundle).load(
-        'assets/ocr/tessdata/$name.traineddata',
-      );
-      if (data.lengthInBytes != size) {
-        throw const FormatException('Invalid bundled OCR model');
-      }
-      final temporary = File('${target.path}.pending');
-      try {
-        await temporary.writeAsBytes(
-          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-          flush: true,
-        );
-        await temporary.rename(target.path);
-      } finally {
-        if (await temporary.exists()) await temporary.delete();
-      }
+    for (final file in [
+      ...models.requirePack('paddle', 'paddle-db-ctc-v6-medium-geometry').files,
+      ...models.requirePack('russianDocs', 'rdocs-latin-ctc').files,
+    ]) {
+      await file.unpack(directory, assets: assets);
     }
     return directory.path;
   });
@@ -46,8 +34,46 @@ Future<String> preparePdfOcrModels(
   return result;
 }
 
-NativePdfImageOcr bundledPdfImageOcr(ApplicationStorage storage) =>
-    NativePdfImageOcr(
-      library: 'libtesseract.so',
-      models: () => preparePdfOcrModels(storage),
+NativePdfImageOcr bundledPdfImageOcr(ApplicationStorage storage) {
+  Future<({String paddle, String? mrz})>? prepared;
+
+  Future<({String paddle, String? mrz})> resolve() async {
+    if (isDesktopBundle) {
+      final path = desktopAssets.resolve('assets/ocr/models/').toFilePath();
+      return (paddle: path, mrz: path);
+    }
+    final catalog = await loadOfflineModels();
+    final root = await storage.workspaceDirectory();
+    final paddle = await installedOfflineModel(
+      root,
+      'paddle',
+      catalog.requirePack('paddle', 'paddle-db-ctc-v6-medium-geometry'),
+      verifyModels: true,
     );
+    final mrz = await installedOfflineModel(
+      root,
+      'russianDocs',
+      catalog.requirePack('russianDocs', 'rdocs-latin-ctc'),
+      verifyModels: true,
+    );
+    final bundled = paddle == null || mrz == null
+        ? await preparePdfOcrModels(storage)
+        : null;
+    return (
+      paddle: paddle?.files.path ?? bundled!,
+      mrz: mrz?.files.path ?? bundled,
+    );
+  }
+
+  Future<({String paddle, String? mrz})> prepare() =>
+      prepared ??= resolve().onError((Object error, StackTrace stack) {
+        prepared = null;
+        Error.throwWithStackTrace(error, stack);
+      });
+
+  return NativePdfImageOcr(
+    library: isDesktopBundle ? desktopOnnxRuntime : 'libonnxruntime.so',
+    models: () async => (await prepare()).paddle,
+    mrzModels: () async => (await prepare()).mrz,
+  );
+}

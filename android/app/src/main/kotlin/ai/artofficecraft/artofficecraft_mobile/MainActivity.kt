@@ -5,35 +5,72 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.PersistableBundle
+import android.os.StatFs
+import android.system.ErrnoException
+import android.system.OsConstants
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 
-/** Android storage, clipboard, incoming URI grants and installer handoff only. */
+/** Android system handoffs for local files, clipboard, updates and capture. */
 class MainActivity : FlutterActivity() {
     private val workspaceChannel = "artofficecraft/workspace"
     private val clipboardChannel = "artofficecraft/grid_clipboard"
     private val worker = Executors.newSingleThreadExecutor()
     private var incomingDocuments: IncomingDocuments? = null
     private var appUpdates: AppUpdates? = null
+    private var capture: CapturePlatform? = null
+    private var camera: DocumentCamera? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         incomingDocuments = IncomingDocuments(this, messenger, worker).also { it.accept(intent) }
         appUpdates = AppUpdates(this, messenger, worker)
-        MethodChannel(messenger, workspaceChannel)
-            .setMethodCallHandler { call, result ->
-                if (call.method == "directory") {
-                    try {
+        capture = CapturePlatform(this, messenger, worker)
+        camera = DocumentCamera(this, messenger).also {
+            flutterEngine.platformViewsController.registry.registerViewFactory("omni/document-camera", it)
+        }
+        val modelArchives = OfflineModelArchive(this)
+        MethodChannel(
+            messenger, workspaceChannel, StandardMethodCodec.INSTANCE,
+            messenger.makeBackgroundTaskQueue(),
+        ).setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "directory" -> {
+                        modelArchives.collectInactive()
                         result.success(File(filesDir, "workspace").absolutePath)
-                    } catch (_: Exception) {
-                        result.error("WORKSPACE_UNAVAILABLE", "Cannot open private workspace", null)
                     }
-                } else result.notImplemented()
+                    "installModelPack" -> result.success(
+                        modelArchives.install(requireNotNull(call.argument<String>("path")))
+                    )
+                    "restoreBundledModel" -> {
+                        modelArchives.restore(requireNotNull(call.argument<String>("id")))
+                        result.success(null)
+                    }
+                    "unpackDictation" -> {
+                        unpackDictation(
+                            requireNotNull(call.argument<String>("cache")),
+                            requireNotNull(call.argument<List<Map<String, Any>>>("files")),
+                        )
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (error: Exception) {
+                if (call.method == "unpackDictation" && error.isOutOfSpace()) {
+                    result.error("DICTATION_NO_SPACE", "Not enough storage for the dictation model", null)
+                } else {
+                    result.error("WORKSPACE_UNAVAILABLE", "Cannot prepare private workspace", null)
+                }
             }
+        }
 
         MethodChannel(messenger, clipboardChannel)
             .setMethodCallHandler { call, result ->
@@ -45,7 +82,7 @@ class MainActivity : FlutterActivity() {
                             val token = call.argument<String>("token")
                             require(text != null && text.length <= 256 * 1024 &&
                                 token != null && token.matches(Regex("[0-9a-f]{32}"))) { "Invalid clipboard data" }
-                            val clip = ClipData.newPlainText("ArtOfficeCraft cells", text)
+                            val clip = ClipData.newPlainText("Omnialldoc", text)
                             clip.description.extras = PersistableBundle().apply { putString("ai.artofficecraft.gridToken", token) }
                             manager.setPrimaryClip(clip)
                             result.success(null)
@@ -68,6 +105,62 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    private fun unpackDictation(cache: String, files: List<Map<String, Any>>) {
+        require(cache.matches(Regex("[a-z0-9][a-z0-9-]*")))
+        val directory = File(filesDir, "workspace/$cache")
+        check(directory.isDirectory || directory.mkdirs())
+        for (file in files) {
+            val asset = file["asset"] as String
+            val size = (file["size"] as Number).toLong()
+            val expected = file["sha256"] as String
+            require(asset.matches(Regex("assets/dictation/gigaam/[a-zA-Z0-9][a-zA-Z0-9._-]*")))
+            require(size > 0 && expected.matches(Regex("[0-9a-f]{64}")))
+            val name = asset.substringAfterLast('/')
+            val target = File(directory, name)
+            if (target.isFile && target.length() == size &&
+                target.inputStream().buffered().use { hash(it) } == expected) continue
+            if (StatFs(directory.absolutePath).availableBytes < size) throw DictationStorageFull()
+            val temporary = File.createTempFile(name, ".pending", directory)
+            val digest = MessageDigest.getInstance("SHA-256")
+            try {
+                DigestInputStream(assets.open("flutter_assets/$asset"), digest).use { input ->
+                    temporary.outputStream().buffered().use { output ->
+                        check(input.copyTo(output) == size)
+                    }
+                }
+                check(digest.digest().hex() == expected)
+                check(temporary.renameTo(target))
+            } finally {
+                temporary.delete()
+            }
+        }
+    }
+
+    private fun hash(input: java.io.InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) return digest.digest().hex()
+            digest.update(buffer, 0, count)
+        }
+    }
+
+    private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+
+    private class DictationStorageFull : java.io.IOException()
+
+    private fun Exception.isOutOfSpace(): Boolean = generateSequence<Throwable>(this) { it.cause }
+        .any {
+            it is DictationStorageFull || (it is ErrnoException && it.errno == OsConstants.ENOSPC) ||
+                (it is java.io.IOException && it.message?.contains("ENOSPC") == true)
+        }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        camera?.permissionResult(requestCode, grantResults)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -83,6 +176,10 @@ class MainActivity : FlutterActivity() {
         incomingDocuments = null
         appUpdates?.close()
         appUpdates = null
+        capture?.close()
+        capture = null
+        camera?.close()
+        camera = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

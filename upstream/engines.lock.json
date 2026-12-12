@@ -4,8 +4,8 @@
   "engines": {
     "wordcraft": {
       "repo": "https://github.com/storytold/wordcraft.git",
-      "tag": "v0.19.1",
-      "commit": "5d658dc033f3139926839bffd6ae0eef558c210c"
+      "tag": "v0.21.0",
+      "commit": "261c6192c03d90fe6de6ca2ccd4beae37f865159"
     },
     "gridcraft": {
       "repo": "https://github.com/storytold/gridcraft.git",

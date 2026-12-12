@@ -1,7 +1,7 @@
 //! GridCraft: real XLSX create/read/edit/write bridge.
 //! Preview is bounded and does not pretend to render full Excel features.
 use gridcraft_core::{CellRef, RangeRef, Value};
-use gridcraft_model::{Cell, Formula, Visibility, Workbook};
+use gridcraft_model::{Cell, Formula, Sheet, Visibility, Workbook};
 use gridcraft_engine::display::formula_hidden;
 use gridcraft_model::style::{Color, Fill, HAlign, NumFmt, PatternType, Underline, Borders, BorderLine, VAlign};
 use gridcraft_numfmt::{NumberFormat, format_value};
@@ -254,6 +254,9 @@ pub extern "C" fn ac_xlsx_set_cell(data:*const u8,n:usize, request:*const u8,req
         if action == "sheet_structure" {
             return super::grid_sheets::edit(wb, idx, address, &req);
         }
+        if action == "import_text_rows" {
+            return super::grid_clipboard::import_text_rows(wb, idx, address, &req);
+        }
         if !matches!(action,"value"|"format"|"rowHeight"|"columnWidth"|"autosum"|"recalculate"|"format_range"|"clear_range"|"paste_text") {return Err("Unknown cell action".into())}
         if matches!(action,"autosum"|"recalculate") && req.get("value").is_some() {
             return Err("Calculation actions do not accept a cell value".into())
@@ -321,11 +324,31 @@ pub extern "C" fn ac_xlsx_inspect_window(data:*const u8,n:usize,request:*const u
         let bytes = decode(data,n,MAX_INPUT_BYTES)?;
         if req.get("reader").is_some() { return reader::command(bytes, &req); }
         let parsed = reader::Document::read(bytes)?;
-        inspect_window(&parsed.workbook, &parsed.warnings, &req)
+        inspect_window(&parsed, &req)
     })
 }
 
-fn inspect_window(wb: &Workbook, warnings: &Json, req: &Json) -> Result<Vec<u8>, String> {
+fn sheet_layout(sheet: &Sheet) -> Json {
+    let mut used = sheet.used_range()
+        .map(|r| [r.start.row, r.start.col, r.end.row, r.end.col])
+        .unwrap_or([0, 0, 0, 0]);
+    for merge in &sheet.merges {
+        used[0] = used[0].min(merge.start.row);
+        used[1] = used[1].min(merge.start.col);
+        used[2] = used[2].max(merge.end.row);
+        used[3] = used[3].max(merge.end.col);
+    }
+    json!({"defaultRowHeight":valid_extent(sheet.default_row_height,20.0),
+        "defaultColumnWidth":valid_extent(sheet.default_col_width,64.0),
+        "rows":axis_runs(&sheet.rows,sheet.default_row_height),
+        "columns":axis_runs(&sheet.cols,sheet.default_col_width),
+        "merges":sheet.merges.iter().map(|m|[m.start.row,m.start.col,m.end.row,m.end.col]).collect::<Vec<_>>(),
+        "tables":sheet.tables.iter().map(|t|[t.range.start.row,t.range.start.col,t.range.end.row,t.range.end.col]).collect::<Vec<_>>(),
+        "showGridlines":sheet.show_gridlines,"usedRange":used})
+}
+
+fn inspect_window(document: &reader::Document, req: &Json) -> Result<Vec<u8>, String> {
+    let wb = &document.workbook;
     if let Some(query) = req.get("find") {
         return serde_json::to_vec(&super::grid_find::find(wb, query)?).map_err(|e|e.to_string());
     }
@@ -334,7 +357,7 @@ fn inspect_window(wb: &Workbook, warnings: &Json, req: &Json) -> Result<Vec<u8>,
         return serde_json::to_vec(&super::grid_filter::options(wb, idx, filter)?).map_err(|e|e.to_string());
     }
     let field=|name:&str| req.get(name).and_then(Json::as_u64).ok_or_else(||format!("Missing integer {name}"));
-    let idx=field("sheet")?;
+    let idx=usize::try_from(field("sheet")?).map_err(|_|"Invalid sheet index")?;
     let row=field("row")?; let col=field("column")?;
     let rows=field("rows")?; let cols=field("columns")?;
     let indices=|name:&str,start:u64,count:u64,max:u32,cap:usize| -> Result<Vec<u32>,String> {
@@ -362,7 +385,7 @@ fn inspect_window(wb: &Workbook, warnings: &Json, req: &Json) -> Result<Vec<u8>,
     }
     let mut selected=CellRef::parse(req.get("selected").and_then(Json::as_str).ok_or("Missing selected cell")?)
         .ok_or("Invalid selected cell")?;
-    let sh=wb.sheets.get(usize::try_from(idx).map_err(|_|"Invalid sheet index")?).ok_or("Sheet index out of bounds")?;
+    let sh=wb.sheets.get(idx).ok_or("Sheet index out of bounds")?;
     selected=sh.merge_at(selected).map_or(selected,|m|m.start);
     let mut styles = HashMap::new();
     let mut inspect = |loc: CellRef, style| {
@@ -406,32 +429,22 @@ fn inspect_window(wb: &Workbook, warnings: &Json, req: &Json) -> Result<Vec<u8>,
     }
     let selection = cells.get(&selected.a1()).cloned()
         .unwrap_or_else(|| inspect(selected, sh.style_id(selected)));
-    let mut used=sh.used_range().map(|r|[r.start.row,r.start.col,r.end.row,r.end.col]).unwrap_or([0,0,0,0]);
-    for m in &sh.merges {
-        used[0]=used[0].min(m.start.row);used[1]=used[1].min(m.start.col);
-        used[2]=used[2].max(m.end.row);used[3]=used[3].max(m.end.col);
-    }
     let mut sheets=Vec::with_capacity(wb.sheets.len());
     for (i,s) in wb.sheets.iter().enumerate() {
         let mut sheet=json!({"index":i,"name":s.name,"visible":s.visibility==Visibility::Visible,
-            "protected":s.protection.is_some() || wb.protected_structure});
+            "protected":s.protection.is_some() || wb.protected_structure,
+            "tabColor":s.tab_color.and_then(|color| color.hex(&wb.theme))});
         // Move the active window once; serializing owned JSON through json! would clone it.
-        sheet["cells"]=if i as u64==idx {Json::Object(std::mem::take(&mut cells))} else {json!({})};
+        sheet["cells"]=if i==idx {Json::Object(std::mem::take(&mut cells))} else {json!({})};
         sheets.push(sheet);
     }
-    let layout=json!({"defaultRowHeight":valid_extent(sh.default_row_height,20.0),
-        "defaultColumnWidth":valid_extent(sh.default_col_width,64.0),
-        "rows":axis_runs(&sh.rows,sh.default_row_height),"columns":axis_runs(&sh.cols,sh.default_col_width),
-        "merges":sh.merges.iter().map(|m|[m.start.row,m.start.col,m.end.row,m.end.col]).collect::<Vec<_>>(),
-        "tables":sh.tables.iter().map(|t|[t.range.start.row,t.range.start.col,t.range.end.row,t.range.end.col]).collect::<Vec<_>>(),
-        "showGridlines":sh.show_gridlines,"usedRange":used});
     let mut result=json!({"type":"xlsx","engine":"gridcraft","window":req,
-        "activeSheet":wb.active_sheet(),"structureProtected":wb.protected_structure,"warnings":warnings,
+        "activeSheet":wb.active_sheet(),"structureProtected":wb.protected_structure,"warnings":document.warnings,
         "filterRange":sh.autofilter.as_ref().map(|f|f.range.a1()),
         "note":"Windowed cell view; imported layout is approximate and cached formula values may be stale."});
     result["sheets"]=Json::Array(sheets);
     result["selection"]=selection;
-    result["layout"]=layout;
+    result["layout"]=document.layout(idx).clone();
     result["defaultCellStyle"]=style_json(wb,Default::default());
     serde_json::to_vec(&result).map_err(|e|e.to_string())
 }

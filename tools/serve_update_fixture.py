@@ -14,7 +14,10 @@ def serve(root, evidence, certificate, key):
     tag = f'v{version}-alpha.1'
     name = f'ArtOfficeCraft-Mobile-{version}-arm64-preview.apk'
     identities = {name: (root / name).stat().st_size for name in ('valid.apk', 'wrong-key.apk', 'old.apk')}
-    digests = {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in identities}
+    digests = {}
+    for filename in identities:
+        with (root / filename).open('rb') as stream:
+            digests[filename] = hashlib.file_digest(stream, 'sha256').hexdigest()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -42,6 +45,7 @@ def serve(root, evidence, certificate, key):
                 self.send_header('Content-Type', 'application/vnd.android.package-archive')
                 self.send_header('Content-Length', str(size))
                 self.end_headers()
+                sent = 0
                 try:
                     with (root / selected).open('rb') as stream:
                         first = True
@@ -50,8 +54,12 @@ def serve(root, evidence, certificate, key):
                                 chunk = bytes([chunk[0] ^ 1]) + chunk[1:]
                             first = False
                             self.wfile.write(chunk)
+                            sent += len(chunk)
                 except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
                     pass
+                finally:
+                    with (evidence / 'downloads.jsonl').open('a') as stream:
+                        stream.write(json.dumps({'mode': mode, 'size': size, 'sent': sent}) + '\n')
             else:
                 self.send_error(404)
 

@@ -1,11 +1,14 @@
-# ArtOfficeCraft Mobile
+# Omnialldoc
 
-An independent, experimental offline Android office app using Flutter/Dart and native Rust engines.
+An independent offline office preview for Android ARM64, Windows x64 and Linux x64. Flutter provides the interface and Rust engines handle DOCX, XLSX, PPTX and PDF.
 
-**Current preview — alpha 0.70.0.**
+**Current source version — 0.78.0.**
 
-[Download Android previews](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases)
+[Download previews](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases)
+· [Portable desktop instructions](docs/desktop-portable.txt)
 · [Contribute or fork this app](CONTRIBUTING.md)
+
+On Windows and Linux, extract the portable archive to a writable folder and launch the bundled application. The `Omnialldoc-data` folder stores working copies and settings next to the executable. Close the app before moving that folder to a new release.
 
 English and Russian UI follow the Android language, with a persisted override in
 Settings. Spreadsheets support pinch zoom and pan; PDF opens at page width in the
@@ -60,7 +63,17 @@ PowerPoint loads embedded images as they come into view and decodes smaller thum
 PowerPoint duplicates a slide with its notes and embedded objects. PDF rotates a
 page range in a single edit that can be undone or redone.
 Word supports bulleted and numbered body paragraphs, with markers preserved in DOCX.
-See the [0.70.0 release notes and limits](docs/release-0.70.0-alpha.1.md).
+Word also supports page breaks before paragraphs. PowerPoint inserts rectangles,
+rounded rectangles and ovals as editable slide objects.
+Excel saves gridline visibility and tab color per sheet. PDF can remove a selected
+page range in a single undoable edit.
+Editors show loading progress while reading files opened from the workspace.
+PDF prioritizes visible pages during rapid navigation and reuses cached previews.
+PowerPoint can bring selected objects to the front or send them to the back.
+Excel calculates its read-ahead window when it needs to fetch cells.
+PDF text notes support editing and deletion from the comment list.
+See the [0.78.0 release notes and limits](docs/release-0.78.0-alpha.1.md).
+See [capture and recognition](docs/capture.md) for photo, dictation and export.
 The workflow also runs the editors on an Android 16 emulator hosted by GitHub;
 future tagged publication requires that job to pass. See
 [Android CI coverage and evidence](docs/android-ci.md).
@@ -70,14 +83,14 @@ future tagged publication requires that job to pass. See
 | DOCX / WordCraft | Create/read DOCX, edit plain paragraphs directly on the page with cursor/selection, selected bold/italic/underline/font size/color and paragraph alignment/spacing/left indent; undo/redo; exact case-sensitive find/replace in text paragraphs, with run preservation; save a new copy. Tables are excluded from search. No complete paginated layout. Inline objects/revisions/protected paragraphs are read-only. |
 | XLSX / GridCraft | Create/read XLSX, edit cells/formulas with guarded Save As and undo/redo; persisted font/fill/borders/alignment/wrap/number formats. Two-axis virtual cells and bounded native window queries across A1–XFD1048576; edge headings with optional pinning and Go to cell inside View. Imported dimensions/hidden rows and columns/merged regions; finger-driven row/column resizing with undo/redo and saved XLSX sizes. Compact edge headings, imported shrink-to-fit and AutoSum/recalculate commands. Continuous 10–500% zoom, surrounding empty cells, exact visible-cell queries and touch inertia; no thumbnail/overview mode. Touch range handles with edge scrolling, range style/clear operations (4096 cells), named new sheets, sheet rename/reorder/hide/unhide/delete, positional undo/redo and reopening the saved active sheet are connected. Copy/paste ranges across files/sheets with rebased formulas and styles; values/formulas/formats-only modes and external TSV. Insert/delete whole rows and columns from the selected range, with adjusted references across sheets and undo/redo. Merge, merge-and-center and unmerge preserve styles and saved geometry; clearing other occupied cells requires confirmation. Structured Excel tables and array/spill ranges are excluded from merging. Charts and complex styles remain incomplete. |
 | PPTX / DeckCraft | Create/import PPTX, add/delete/reorder slides, add/edit text, undo/redo and Save As. Approximate position/shape geometry with direct RGB fills/strokes; embedded PNG/JPEG/WebP and graphical thumbnails; no full theme/chart/animation rendering. |
-| PDF / PDFCraft | Rust page rendering through a background worker; independent Rust image OCR adapter using the bundled Tesseract C API; thumbnails and zoom; page ordering, rotation, page-range export and merging PDFs into a new copy, text notes, supported paragraph edits and touch-positioned text insertion. Undo/redo and Save As. On-device Russian and English OCR for viewing and copying text from one page or adding a searchable text layer to the saved PDF. Document-wide text search supports embedded text and OCR layers, with match navigation and a highlighted region. Forms and digital signing remain in progress. |
+| PDF / PDFCraft | Rust page rendering through a background worker; independent Rust image OCR adapter using the bundled ONNX Runtime; thumbnails and zoom; page ordering, rotation, page-range export and merging PDFs into a new copy, text notes, supported paragraph edits and touch-positioned text insertion. Undo/redo and Save As. On-device Russian and English OCR for viewing and copying text from one page or adding a searchable text layer to the saved PDF. Document-wide text search supports embedded text and OCR layers, with match navigation and a highlighted region. Forms and digital signing remain in progress. |
 
 ### Architecture and current limits
 
-Cross-platform portability is a project goal. Android is the packaged UI target.
-Native loading, document file dialogs, application storage and PDF page rendering
-now have shared boundaries; see [platform contracts and remaining work](docs/platform-boundaries.md).
-No additional runtime packages or online services were introduced for these boundaries.
+The Android and desktop apps share editors, document workers and offline OCR.
+Android has a built-in camera. The desktop scanner opens an image from disk.
+Windows and Linux runs verify native editor operations, Russian and English OCR,
+structured passport and SNILS recognition, and starting from an unrelated directory.
 
 Flutter owns touch interaction and display. `DocumentBackend` sends file parsing,
 editing, recalculation and serialization to one persistent Dart worker per native
@@ -101,21 +114,20 @@ is session-local. See docs/validation-0.24.0.md for current checks and limits.
 Opening another file or creating a new one inside any editor starts a separate recent-file identity, preserving previous imports and favorites.
 The shared panel navigation follows design/INTERACTION_SPEC.md.
 
-The mobile app integrates four independent upstream projects. It is an independent
-Android port, rather than a GitHub fork with a single upstream parent:
+The app integrates four independent upstream projects:
 
 | Engine | Original source | Pinned version |
 | --- | --- | --- |
-| WordCraft | https://github.com/storytold/wordcraft | v0.19.1 |
+| WordCraft | https://github.com/storytold/wordcraft | v0.21.0 |
 | GridCraft | https://github.com/storytold/gridcraft | v0.20.0 |
 | DeckCraft | https://github.com/storytold/deckcraft | v0.20.0 |
 | PDFCraft | https://github.com/storytold/pdfcraft | v0.23.2 |
 
 Exact commits are recorded in `upstream/engines.lock.json` and embedded in the
 native binary (`ac_engine_info`). The About screen reads those binary values.
-Rust dependency license texts are included in the APK and in its Licenses screen.
-Updates require reviewed source changes, compatible adapters, tests and a new APK;
-there is no runtime download or replacement of native engines.
+Builds collect the resolved Rust dependency licenses for the target platform.
+Updating a native engine requires rebuilding and testing the APK or the portable
+desktop bundle with the reviewed source revision.
 
 ### Independence and license
 
@@ -144,9 +156,12 @@ Then from a PowerShell prompt in this repository:
 
 The native build verifies locked source commits and refuses modified upstream checkouts. ANDROID_HOME should point to Android SDK; ANDROID_NDK_HOME is optional if Android NDK is installed under SDK/ndk.
 
-Before a manual Flutter build, run `python tools/stage_pdf_ocr.py` to prepare the pinned OCR assets and native libraries.
+Before a manual Android build, run `python tools/offline_models.py` and
+`python tools/structured_ocr.py --abi arm64-v8a` to stage the pinned offline
+models and JNI bridge. Use `--abi x86_64 --test-fixtures` for the Android
+emulator checks. Staging requires JDK 21, Git and the pinned Android NDK.
 
-For one-command Windows debug build: run build_native_preview.ps1. Debug APK is a development preview, not for production release. Release signing is deliberately not configured.
+The Windows `build_native_preview.ps1` script builds an Android debug APK. The release workflow signs the Android preview separately using the established project certificate.
 
 ### Upstream updates
 
@@ -154,11 +169,11 @@ For one-command Windows debug build: run build_native_preview.ps1. Debug APK is 
 - stage-rust-engines.ps1 -Latest — download new stable source revisions into ignored staging folders.
 - Update the pinned commit only after reviewing licenses and API compatibility, building and testing all document formats.
 
-GitHub Actions now defines Flutter/Python checks, Rust tests and an offline ARM64
-APK build. Version tags additionally use an isolated signing job with the existing
-preview certificate, then publish through GitHub CLI. See
-[CI and signing](docs/CI_AND_SIGNING.md) for setup, provenance and remaining manual
-Android QA requirements. Engine pins are never automatically advanced.
+GitHub Actions runs Flutter, Python and Rust checks, builds an ARM64 APK, and
+exercises the editors on an Android 16 emulator. Tagged previews also build and
+check the portable Windows and Linux archives. An isolated job signs the Android
+APK and publishes all three packages on GitHub. See
+[CI and signing](docs/CI_AND_SIGNING.md) for Android signing and provenance.
 
 ### Updates and local document processing
 
@@ -178,7 +193,7 @@ worker. It keeps a parsed document between page requests, bounds raster memory,
 and closes sessions before draining the worker. Rust is the only application PDF
 renderer. The Android PdfRenderer adapter and Dart fallback lifecycle have been
 removed; unsupported pages report a rendering error. On-device image OCR consumes
-Rust page rasters through the bundled Tesseract C API. Dart no longer retains a
+Rust page rasters through the bundled ONNX Runtime. Dart no longer retains a
 second PDF byte snapshot for compatibility rendering.
 Other native platforms can use Rust rendering when their core library is packaged;
 this does not supply complete Windows/Linux Flutter applications.

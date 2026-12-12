@@ -10,7 +10,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from verify_android_apk import verify, verify_release_manifest, verify_update_permissions
-from stage_pdf_ocr import verify_apk as verify_pdf_ocr
+from offline_models import LOCK as OFFLINE_MODELS_LOCK, export_packs, verify_apk as verify_models
+
+
+from structured_ocr import verify_apk as verify_structured_ocr
+
+
+def file_sha256(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def release_tag(ref, version):
@@ -28,7 +36,20 @@ def release_tag(ref, version):
 def main():
     apk = Path('build/app/outputs/flutter-apk/app-arm64-v8a-release.apk')
     report = verify(apk)
-    verify_pdf_ocr(apk)
+    libraries = {item['path'] for item in report['libraries']}
+    required = {
+        'lib/arm64-v8a/libsherpa-onnx-c-api.so',
+        'lib/arm64-v8a/libonnxruntime.so',
+    }
+    if not required.issubset(libraries):
+        raise ValueError('Missing GigaAM runtime libraries: ' + ', '.join(sorted(required - libraries)))
+    verify_models(apk)
+    verify_structured_ocr(apk, 'arm64-v8a')
+    if apk.stat().st_size > 768 * 1024 * 1024:
+        raise ValueError('APK exceeds the app updater limit')
+    report['structuredOcrAssetsVerified'] = True
+    report['gigaAmRuntimeVerified'] = True
+    report['gigaAmAssetsVerified'] = True
     report['pdfOcrAssetsVerified'] = True
     sdk = Path(os.environ['ANDROID_HOME']) / 'build-tools' / '36.0.0'
     permissions = subprocess.check_output([str(sdk / 'aapt'), 'dump', 'permissions', str(apk)], text=True)
@@ -46,14 +67,18 @@ def main():
     tag = release_tag(os.environ.get('GITHUB_REF', ''), name)
     dest = Path('build/apk-candidate')
     dest.mkdir(parents=True, exist_ok=True)
+    export_packs(dest)
     shutil.copy2(apk, dest / apk.name)
     shutil.copy2('assets/legal/rust-licenses.json', dest / 'rust-licenses.json')
     pins = json.loads(Path('upstream/engines.lock.json').read_text())
+    models = json.loads(Path(OFFLINE_MODELS_LOCK).read_bytes())
     metadata = dict(sourceCommit=os.environ['GITHUB_SHA'], version=name,
                     versionCode=2000 + int(base), workflowRun=os.environ['GITHUB_RUN_ID'],
-                    sha256BeforeSigning=hashlib.sha256(apk.read_bytes()).hexdigest(),
-                    engines=pins['engines'], checks=report, updatePermissionsVerified=True,
-                    documentProcessing='local',
+                    sha256BeforeSigning=file_sha256(apk),
+                    engines=pins['engines'], offlineModels=models['packs'],
+                    onnxRuntime=models['onnxRuntime'],
+                    checks=report, updatePermissionsVerified=True,
+                    documentProcessing='on-device image OCR and dictation; bundled models',
                     flutter='3.47.9', dart='3.13.7', rust='1.99.1', ndk='28.2.13676358')
     (dest / 'build-info.json').write_text(json.dumps(metadata, indent=2) + '\n')
     (dest / 'verification.json').write_text(json.dumps(report, indent=2) + '\n')
@@ -63,7 +88,7 @@ def main():
     from rewrite_release_metadata import notes_for
     current_tag = tag or f'v{name}-alpha.1'
     notes = notes_for(current_tag)
-    apk_name = f'ArtOfficeCraft-Mobile-{name}-arm64-preview.apk'
+    apk_name = f'Omnialldoc-{name}-arm64-preview.apk'
     preview_url = (f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}'
                    f'/releases/download/{current_tag}/{apk_name}')
     download = ('## Download\n\n'

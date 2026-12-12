@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
 import 'dart:ui' as ui;
 
+import 'package:artofficecraft_mobile/capture/capture_screen.dart';
 import 'package:artofficecraft_mobile/native/document_backend.dart';
 import 'package:artofficecraft_mobile/native/grid_window.dart';
 import 'package:artofficecraft_mobile/native/gridcraft_bridge.dart';
@@ -19,6 +20,7 @@ import 'package:artofficecraft_mobile/ui/page_reading.dart';
 import 'package:artofficecraft_mobile/ui/pdf_viewport.dart';
 import 'package:artofficecraft_mobile/ui/sheet_viewport.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
+import 'package:artofficecraft_mobile/workspace/editor_kind.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -97,7 +99,7 @@ Uint8List pdfObjects(List<List<int>> objects) {
   return pdf.takeBytes();
 }
 
-Future<Uint8List> scanFixture() async {
+Future<ui.Image> drawScanFixture() async {
   const width = 1000, height = 440;
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder)..drawColor(Colors.white, BlendMode.src);
@@ -113,6 +115,12 @@ Future<Uint8List> scanFixture() async {
   final picture = recorder.endRecording();
   final image = await picture.toImage(width, height);
   picture.dispose();
+  return image;
+}
+
+Future<Uint8List> scanFixture() async {
+  final image = await drawScanFixture();
+  final width = image.width, height = image.height;
   final data = (await image.toByteData())!;
   final pixels = data.buffer.asUint8List(
     data.offsetInBytes,
@@ -872,7 +880,7 @@ void main() {
   );
 
   testWidgets(
-    'PPTX touch gestures move text and pictures and resize a picture on export',
+    'PPTX moves, resizes and reorders objects while preserving the exported picture',
     (tester) async {
       final backend = NativeDocumentBackend(NativeDocumentKind.deck);
       addTearDown(backend.close);
@@ -933,10 +941,39 @@ void main() {
       );
       await history(tester, true);
       final undo = await save(tester, 'Сохранить копию PPTX');
+      final restored = await backend.inspect(undo);
+      expect(shape(restored, 1, true)['rect'], movedPicture['rect']);
+      List<int> order(Map report) => [
+        for (final object in report['slides'][1]['shapes']) object['id'] as int,
+      ];
+      final originalOrder = order(restored);
+      final id = picture['id'] as int;
+      final toFront = originalOrder.last != id;
+      final reordered = originalOrder.where((other) => other != id).toList();
+      reordered.insert(toFront ? reordered.length : 0, id);
+      await tester.tap(find.byKey(const Key('deck-object-order')));
+      await tester.pumpAndSettle();
+      await press(tester, toFront ? 'На передний план' : 'На задний план');
+      await until(tester, () => panel(tester).redo == null, 'object reordered');
+      final reorderedBytes = await save(tester, 'Сохранить копию PPTX');
+      final reloaded = await backend.inspect(reorderedBytes);
+      expect(order(reloaded), reordered);
+      final reloadedPicture = shape(reloaded, 1, true);
+      expect(reloadedPicture['rect'], movedPicture['rect']);
       expect(
-        shape(await backend.inspect(undo), 1, true)['rect'],
-        movedPicture['rect'],
+        await backend.image(reorderedBytes, 1, reloadedPicture['imageId'] as int),
+        workerMediaPng,
       );
+      await history(tester, true);
+      final undone = await backend.inspect(
+        await save(tester, 'Сохранить копию PPTX'),
+      );
+      expect(order(undone), originalOrder);
+      await history(tester, false);
+      final redone = await backend.inspect(
+        await save(tester, 'Сохранить копию PPTX'),
+      );
+      expect(order(redone), reordered);
     },
   );
 
@@ -1027,7 +1064,87 @@ void main() {
     },
   );
 
-  testWidgets('PDF text notes persist with Unicode and are restored by redo', (
+  testWidgets('A photo is recognized and exports TXT, XLSX and DOCX', (
+    tester,
+  ) async {
+    final image = await drawScanFixture();
+    final encoded = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+    image.dispose();
+    final output = <EditorKind, Uint8List>{};
+    String? exportedText;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: CaptureScreen(
+          recoveredPhoto: encoded.buffer.asUint8List(
+            encoded.offsetInBytes,
+            encoded.lengthInBytes,
+          ),
+          storage: const AndroidApplicationStorage(),
+          openFile: (kind, bytes, _) async => output[kind] = bytes,
+          saveData: ({required bytes, required name, required mimeType}) async {
+            expect(name, endsWith('.txt'));
+            expect(mimeType, 'text/plain');
+            exportedText = utf8.decode(bytes);
+            return name;
+          },
+        )),
+      ),
+    );
+    final text = find.byKey(const Key('capture-reviewed-text'));
+    await until(
+      tester,
+      () => text.evaluate().isNotEmpty &&
+          tester.widget<TextField>(text).controller!.text.contains('OFFLINE TEST'),
+      'local photo OCR',
+    );
+    expect(tester.widget<TextField>(text).controller!.text, contains('ПРОВЕРКА ТЕКСТА'));
+    await tester.enterText(text, '001234\n=1+2');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    final scanScroll = find
+        .descendant(
+          of: find.byType(CaptureScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('Сохранить TXT'),
+      180,
+      scrollable: scanScroll,
+    );
+    await press(tester, 'Сохранить TXT');
+    await until(tester, () => exportedText != null, 'photo TXT export');
+    expect(exportedText, '001234\n=1+2');
+    for (final (kind, label) in [
+      (EditorKind.excel, 'В Excel'),
+      (EditorKind.word, 'В Word'),
+    ]) {
+      await tester.scrollUntilVisible(
+        find.text(label),
+        180,
+        scrollable: scanScroll,
+      );
+      await press(tester, label);
+      await until(tester, () => output.containsKey(kind), 'export $label');
+      await tester.pumpAndSettle();
+    }
+    final grid = NativeDocumentBackend(NativeDocumentKind.grid);
+    final word = NativeDocumentBackend(NativeDocumentKind.word);
+    addTearDown(grid.close);
+    addTearDown(word.close);
+    final book = await grid.inspect(output[EditorKind.excel]!);
+    final cells = book['sheets'][0]['cells'] as Map;
+    expect(cells['A1']['display'], '001234');
+    expect(cells['A2']['display'], '=1+2');
+    expect(cells['A2']['formula'], false);
+    final document = await word.inspect(output[EditorKind.word]!);
+    final paragraphs = (document['paragraphs'] as List).join('\n');
+    expect(paragraphs, contains('001234\n=1+2'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('PDF notes can be edited, deleted and restored after saving', (
     tester,
   ) async {
     final backend = NativeDocumentBackend(NativeDocumentKind.pdf);
@@ -1046,9 +1163,10 @@ void main() {
     await press(tester, 'Добавить заметку');
     await until(tester, () => panel(tester).undo != null, 'note added');
     final saved = await save(tester, 'Сохранить PDF');
-    expect((await backend.inspect(saved))['notes'], [
-      {'page': 0, 'text': note},
-    ]);
+    final originalNotes = (await backend.inspect(saved))['notes'] as List;
+    expect(originalNotes, hasLength(1));
+    expect(originalNotes.single['page'], 0);
+    expect(originalNotes.single['text'], note);
     await history(tester, true);
     expect(
       (await backend.inspect(await save(tester, 'Сохранить PDF')))['notes'],
@@ -1058,6 +1176,38 @@ void main() {
     await tool(tester, 'Комментарии', 'Все комментарии');
     expect(find.text(note), findsOneWidget);
     await capture(tester, 'pdf-note-030');
+    await tester.tap(find.byTooltip('Действия с заметкой'));
+    await tester.pumpAndSettle();
+    await press(tester, 'Изменить заметку');
+    const edited = 'Исправленная заметка ✓';
+    await tester.enterText(find.byKey(const Key('pdf-edit-note-text')), edited);
+    await tester.pumpAndSettle();
+    await press(tester, 'Применить');
+    await until(
+      tester,
+      () => find.text(edited).evaluate().isNotEmpty,
+      'note edited',
+    );
+    final revised = await backend.inspect(await save(tester, 'Сохранить PDF'));
+    expect((revised['notes'] as List).single['text'], edited);
+
+    await tool(tester, 'Комментарии', 'Все комментарии');
+    await tester.tap(find.byTooltip('Действия с заметкой'));
+    await tester.pumpAndSettle();
+    await press(tester, 'Удалить заметку');
+    await press(tester, 'Удалить');
+    await until(
+      tester,
+      () => find.text('В этом PDF нет текстовых заметок').evaluate().isNotEmpty,
+      'note deleted',
+    );
+    expect(
+      (await backend.inspect(await save(tester, 'Сохранить PDF')))['notes'],
+      isEmpty,
+    );
+    await history(tester, true);
+    final restored = await backend.inspect(await save(tester, 'Сохранить PDF'));
+    expect((restored['notes'] as List).single['text'], edited);
   });
 
   testWidgets('PDF page text is rewritten, preserved on export and undoable', (
@@ -1363,6 +1513,17 @@ void main() {
       );
       final after = (tester.widget<Image>(raster).image as MemoryImage).bytes;
       expect(after, originalImage);
+      await collapse(tester);
+      await tester.tap(find.byTooltip('Меню файла'));
+      await tester.pumpAndSettle();
+      await press(tester, 'Извлечь текст');
+      await tester.pumpAndSettle();
+      await press(tester, 'Получить текст');
+      final plainText = find.byKey(const Key('pdf-plain-text'));
+      await until(tester, () => plainText.evaluate().isNotEmpty, 'PDF text export');
+      expect(tester.widget<SelectableText>(plainText).data, contains('OFFLINE TEST'));
+      await press(tester, 'Закрыть');
+      await tester.pumpAndSettle();
       final saved = await save(tester, 'Сохранить PDF');
       expect(saved, isNot(equals(bytes)));
       expect((await backend.pdfTextBlocks(saved, 0)).blocks, isEmpty);

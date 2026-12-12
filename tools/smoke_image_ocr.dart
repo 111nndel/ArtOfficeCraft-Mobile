@@ -7,7 +7,7 @@ import 'package:artofficecraft_mobile/native/pdfcraft_bridge.dart';
 Future<void> main(List<String> args) async {
   final bridge = PdfCraftBridge.tryOpen();
   if (bridge == null || args.length != 2) {
-    throw StateError('Supply bundled core, Tesseract and model directory');
+    throw StateError('Supply bundled core, ONNX Runtime and model directory');
   }
   final document = bridge.edit(bridge.create(), {
     'action': 'insert_text',
@@ -27,14 +27,14 @@ Future<void> main(List<String> args) async {
     );
     for (var i = 0; i < 6; i++) {
       final result = await ocr.recognize(png);
-      if (!result.text.contains('ПРОВЕРКА ТЕКСТА') ||
-          !result.text.contains('OFFLINE TEST') ||
+      if (!result.text.toUpperCase().contains('ПРОВЕРКА ТЕКСТА') ||
+          !result.text.toUpperCase().contains('OFFLINE TEST') ||
           result.words.isEmpty) {
         throw StateError('Russian/English native OCR failed: ${result.text}');
       }
     }
     stdout.writeln(
-      'PASS image OCR: Linux AOT worker, Rust PNG decoder, Tesseract C API, Russian/English and repeated cleanup',
+      'PASS image OCR: ${Platform.operatingSystem} AOT worker, Rust PNG decoder, ONNX Runtime C API, Russian/English and repeated cleanup',
     );
   } finally {
     await renderer.close(session);

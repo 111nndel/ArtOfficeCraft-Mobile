@@ -6,6 +6,7 @@ Never upload or distribute the integration APK as a preview.
 """
 import argparse
 from contextlib import contextmanager
+from copy import copy
 import json
 import os
 from pathlib import Path
@@ -18,8 +19,16 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 import urllib.request
+from urllib.parse import unquote, urlparse
+from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from structured_ocr import (
+    BUILD as STRUCTURED_OCR_BUILD,
+    RELEASE_OCR_FIXTURES,
+    TEST_FIXTURES,
+    verify_apk as verify_structured_ocr,
+)
 from verify_android_apk import verify_release_manifest, verify_update_permissions
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -76,13 +85,152 @@ def screenshot_names(directory):
     return [p.name for p in paths]
 
 
-def update_checks(device, apks, private, key, build_tools, output):
+@contextmanager
+def emulator_onnx_runtime(variant='debug'):
+    config = json.loads((ROOT / '.dart_tool/package_config.json').read_text())
+    package = next(p for p in config['packages'] if p['name'] == 'sherpa_onnx_android_x86_64')
+    source = Path(unquote(urlparse(package['rootUri']).path)) / 'android/src/main/jniLibs/x86_64'
+    destination = ROOT / f'android/app/src/{variant}/jniLibs/x86_64'
+    destination.mkdir(parents=True, exist_ok=True)
+    added = []
+    try:
+        for name in ('libonnxruntime.so', 'libsherpa-onnx-c-api.so'):
+            target = destination / name
+            with (source / name).open('rb') as original, target.open('xb') as staged:
+                added.append(target)
+                shutil.copyfileobj(original, staged)
+        yield
+    finally:
+        for target in added:
+            target.unlink()
+
+
+def dictation_check(device, adb, output):
+    target = 'integration_test/gigaam_microphone_test.dart'
+    apk = ROOT / 'build/app/outputs/flutter-apk/app-debug.apk'
+    run(['flutter', 'build', 'apk', '--debug', '--no-pub',
+         '--target-platform=android-x64', f'--target={target}'],
+        output / 'gigaam-build.log')
+    run([*adb, 'install', '-g', '-r', apk], output / 'gigaam-install.log')
+    package = 'ai.artofficecraft.artofficecraft_mobile'
+    capture([*adb, 'shell', 'run-as', package, 'mkdir', '-p', 'files/workspace'])
+    scan_fixture = ROOT / 'test/fixtures/ocr-android.png'
+    document_fixtures = [
+        STRUCTURED_OCR_BUILD / 'test-fixtures' / fixture.name for fixture in TEST_FIXTURES
+    ]
+    for path in [scan_fixture, *document_fixtures]:
+        with path.open('rb') as image:
+            subprocess.run([*adb, 'shell', '-T',
+                            f"run-as {package} sh -c 'cat > files/workspace/{path.name}'"],
+                           stdin=image, check=True, timeout=30)
+    # ADB forwarding is available with both device network radios disabled.
+    for radio in ('wifi', 'data'):
+        capture([*adb, 'shell', 'svc', radio, 'disable'])
+    try:
+        run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds',
+             '--driver=test_driver/ci_integration.dart', f'--target={target}',
+             f'--use-application-binary={apk}', '-d', device],
+            output / 'gigaam-microphone.log')
+    finally:
+        for radio in ('wifi', 'data'):
+            capture([*adb, 'shell', 'svc', radio, 'enable'])
+
+
+def release_structured_ocr_check(adb, sdk, output):
+    """Exercise JNI after R8 with the same private service and QA app identity."""
+    package = 'ai.artofficecraft.artofficecraft_mobile.qa7'
+    activity = 'ai.artofficecraft.artofficecraft_mobile.MainActivity'
+    target = 'integration_test/structured_ocr_release_probe.dart'
+    source = ROOT / 'build/app/outputs/flutter-apk/app-release.apk'
+    build_tools = sdk / 'build-tools/36.0.0'
+    fixtures = ROOT / 'assets/ocr/models'
+    staged = []
+    try:
+        for fixture in RELEASE_OCR_FIXTURES:
+            path = fixtures / fixture.name
+            with path.open('xb') as dst:
+                staged.append(path)
+                with (STRUCTURED_OCR_BUILD / 'test-fixtures' / fixture.name).open('rb') as src:
+                    shutil.copyfileobj(src, dst)
+        with emulator_onnx_runtime('release'):
+            # Regenerate the release registrant after the debug integration run.
+            run(['flutter', 'build', 'apk', '--release',
+                 '--target-platform=android-x64', f'--target={target}'],
+                output / 'release-ocr-build.log', env={**os.environ, 'OMNI_DEVICE_QA': '1'})
+    finally:
+        for path in staged:
+            path.unlink()
+
+    with TemporaryDirectory(prefix='release-ocr-') as private:
+        apk = Path(private) / 'probe.apk'
+        key = Path(private) / 'probe.p12'
+        run(['keytool', '-genkeypair', '-storetype', 'PKCS12', '-keystore', key,
+             '-storepass', 'android', '-alias', 'qa', '-keyalg', 'RSA',
+             '-keysize', '2048', '-validity', '2', '-dname', 'CN=Release OCR QA'],
+            output / 'release-ocr-key.log')
+        run([build_tools / 'apksigner', 'sign', '--ks', key,
+             '--ks-key-alias', 'qa', '--ks-pass', 'pass:android',
+             '--out', apk, source], output / 'release-ocr-sign.log')
+        run([build_tools / 'apksigner', 'verify', '--verbose', apk],
+            output / 'release-ocr-signature.log')
+        run([*adb, 'install', '-g', '-r', apk], output / 'release-ocr-install.log')
+
+    for radio in ('wifi', 'data'):
+        capture([*adb, 'shell', 'svc', radio, 'disable'])
+    try:
+        capture([*adb, 'logcat', '-c'])
+        run([*adb, 'shell', 'am', 'start', '-W', '-n', f'{package}/{activity}'],
+            output / 'release-ocr-launch.log')
+        deadline = time.monotonic() + 210
+        while time.monotonic() < deadline:
+            logs = capture([*adb, 'logcat', '-d', '-s', 'flutter:I', 'AndroidRuntime:E'])
+            (output / 'release-ocr-results.log').write_text(logs, encoding='utf-8')
+            if 'OMNI_RELEASE_OCR_PASS' in logs:
+                print('\n'.join(line for line in logs.splitlines() if 'OMNI_RELEASE_OCR' in line))
+                return
+            if 'OMNI_RELEASE_OCR_FAIL' in logs:
+                break
+            time.sleep(2)
+        raise RuntimeError(f'Release OCR failed; see {output / "release-ocr-results.log"}')
+    finally:
+        for radio in ('wifi', 'data'):
+            capture([*adb, 'shell', 'svc', radio, 'enable'])
+
+
+
+def update_fixture_apk(source, target, build_tools, log):
+    """Keep the real app and its native libraries in a smaller, test-only APK."""
+    weights = (
+        'assets/flutter_assets/assets/dictation/',
+        'assets/flutter_assets/assets/ocr/',
+        'assets/structured-ocr/document_processing/models/',
+    )
+    unaligned = target.with_suffix('.unaligned.apk')
+    removed = 0
+    with ZipFile(source) as original, ZipFile(unaligned, 'w') as fixture:
+        for entry in original.infolist():
+            if entry.filename.startswith(weights) and entry.filename.endswith('.onnx'):
+                removed += 1
+            else:
+                with original.open(entry) as src, fixture.open(copy(entry), 'w') as dst:
+                    shutil.copyfileobj(src, dst)
+    if removed == 0:
+        raise RuntimeError('No bundled ONNX weights found in the APK fixture')
+    run([build_tools / 'zipalign', '-f', '-P', '16', '4', unaligned, target], log)
+    unaligned.unlink()
+    print(f'Update fixture {target.name}: {target.stat().st_size} bytes, {removed} weights omitted',
+          flush=True)
+
+
+def update_checks(device, adb, apks, private, key, build_tools, output):
     """Real app updater against HTTPS fixtures; QA signing keys never leave runner."""
     staging = ROOT / 'build/update-fixture'
     evidence = ROOT / 'build/app-update-qa'
     staging.mkdir(parents=True, exist_ok=True)
     evidence.mkdir(parents=True, exist_ok=True)
     (evidence / 'mode.txt').write_text('valid')
+    for name in ('requests.jsonl', 'downloads.jsonl', 'result.json'):
+        (evidence / name).unlink(missing_ok=True)
     match = re.search(r'^version: ([0-9]+)\.([0-9]+)\.([0-9]+)\+([0-9]+)$',
                       (ROOT / 'pubspec.yaml').read_text(), re.M)
     major, minor, patch, number = map(int, match.groups())
@@ -93,7 +241,8 @@ def update_checks(device, apks, private, key, build_tools, output):
          f'--build-name={next_version}', f'--build-number={number + 1}'],
         output / 'update-future-build.log')
     unsigned = private / 'future-unsigned.apk'
-    shutil.copy2(apks / 'app-x86_64-release.apk', unsigned)
+    update_fixture_apk(apks / 'app-x86_64-release.apk', unsigned,
+                       build_tools, output / 'update-future-align.log')
     other_key = private / 'wrong-key.p12'
     run(['keytool', '-genkeypair', '-storetype', 'PKCS12', '-keystore', other_key,
          '-storepass', 'android', '-alias', 'qa', '-keyalg', 'RSA', '-keysize', '2048',
@@ -107,9 +256,12 @@ def update_checks(device, apks, private, key, build_tools, output):
          f'--build-name={current_version}', f'--build-number={number}'],
         output / 'update-qa-app-build.log')
     qa_app = staging / 'old.apk'
+    old_unsigned = private / 'old-unsigned.apk'
+    update_fixture_apk(apks / 'app-x86_64-release.apk', old_unsigned,
+                       build_tools, output / 'update-old-align.log')
     run([build_tools / 'apksigner', 'sign', '--ks', key,
          '--ks-key-alias', 'qa', '--ks-pass', 'pass:android', '--out', qa_app,
-         apks / 'app-x86_64-release.apk'], output / 'update-sign-qa-app.log')
+         old_unsigned], output / 'update-sign-qa-app.log')
     badging = capture([build_tools / 'aapt', 'dump', 'badging', staging / 'valid.apk'])
     next_code = int(re.search(r"versionCode='([0-9]+)'", badging)[1])
     fixture = {'currentVersion': current_version, 'nextVersion': next_version, 'nextCode': next_code}
@@ -135,8 +287,15 @@ def update_checks(device, apks, private, key, build_tools, output):
                     if time.monotonic() > deadline or server.poll() is not None:
                         raise RuntimeError('Update fixture server failed to start') from None
                     time.sleep(0.2)
-            run(['node', 'tools/test_app_updates.js', device, qa_app, staging / 'fixture.json'],
-                output / 'test_app_updates.log', timeout=900)
+            # Serve the full APKs over the ADB transport instead of the
+            # emulator's virtual network. The client still downloads over HTTPS.
+            port = 'tcp:8765'
+            capture([*adb, 'reverse', '--no-rebind', port, port])
+            try:
+                run(['node', 'tools/test_app_updates.js', device, qa_app, staging / 'fixture.json'],
+                    output / 'test_app_updates.log', timeout=900)
+            finally:
+                capture([*adb, 'reverse', '--remove', port])
         finally:
             server.terminate()
             try:
@@ -146,7 +305,7 @@ def update_checks(device, apks, private, key, build_tools, output):
                 server.wait()
 
 
-def checks(device, output):
+def checks(device, output, *, recognition_only=False, release_ocr_only=False):
     if not re.fullmatch(r'emulator-\d+', device):
         raise ValueError('Use a disposable emulator, not a physical device')
     sdk = Path(os.environ['ANDROID_HOME'])
@@ -165,8 +324,23 @@ def checks(device, output):
         logcat = subprocess.Popen([*adb, 'logcat', '-v', 'threadtime'],
                                  stdout=log_stream,
                                  stderr=subprocess.STDOUT)
+        if release_ocr_only:
+            release_structured_ocr_check(adb, sdk, output)
+            report['structuredOcrReleaseOffline'] = True
+            report['passed'] = True
+            return
         manifest = ROOT / 'android/app/src/debug/AndroidManifest.xml'
-        with test_manifest(manifest):
+        with test_manifest(manifest), emulator_onnx_runtime():
+            dictation_check(device, adb, output)
+            report['gigaamMicrophone'] = True
+            report['structuredOcrOffline'] = True
+            report['offlineModelPreparation'] = True
+            report['paddleV6Offline'] = True
+            if recognition_only:
+                release_structured_ocr_check(adb, sdk, output)
+                report['structuredOcrReleaseOffline'] = True
+                report['passed'] = True
+                return
             for suite in SUITES:
                 start = time.monotonic()
                 directory = output / 'screenshots' / suite
@@ -197,6 +371,7 @@ def checks(device, output):
         apk = apks / 'app-x86_64-release.apk'
         run([sys.executable, 'tools/verify_android_apk.py', apk],
             output / 'package-verification.json')
+        verify_structured_ocr(apk, 'x86_64')
         build_tools = sdk / 'build-tools/36.0.0'
         permissions = capture([build_tools / 'aapt', 'dump', 'permissions', apk])
         (output / 'permissions.txt').write_text(permissions + '\n')
@@ -235,7 +410,7 @@ def checks(device, output):
             print((ROOT / 'build/recents-021/result.json').read_text(), flush=True)
             run(['node', 'tools/test_grid_touch_import.js', device, signed],
                 output / 'test_grid_touch_import.log', timeout=420)
-            update_checks(device, apks, private, key, build_tools, output)
+            update_checks(device, adb, apks, private, key, build_tools, output)
         report['ordinaryApp'] = {'documentsLocal': True, 'updatePermissionsVerified': True, 'native16KiBAligned': True,
                                  'nonDebuggable': True, 'profileToReleaseUpgrade': True,
                                  'systemPickerAndTouchResize': True, 'externalViewAndShare': True,
@@ -258,15 +433,21 @@ def checks(device, output):
         (output / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')
         summary = os.environ.get('GITHUB_STEP_SUMMARY')
         if summary:
+            coverage = ('Signed release OCR exercise. ' if release_ocr_only else
+                        'Camera, OCR and dictation exercise. ' if recognition_only
+                        else f"Completed suites: {len(report['suites'])}/{len(SUITES)}. ")
             with open(summary, 'a') as stream:
                 stream.write(f"### Android {api} emulator checks\n\n"
                              f"Result: **{'passed' if report['passed'] else 'failed'}**. "
-                             f"Completed suites: {len(report['suites'])}/{len(SUITES)}. "
-                             'Logs, screenshots and summary.json are in the Android QA artifact.\n')
+                             f"{coverage}Logs and summary.json are in the Android QA artifact.\n")
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--device', default='emulator-5554')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--recognition-only', action='store_true')
+    modes.add_argument('--release-ocr-only', action='store_true')
     args = parser.parse_args()
-    checks(args.device, ROOT / 'build/android-qa')
+    checks(args.device, ROOT / 'build/android-qa', recognition_only=args.recognition_only,
+           release_ocr_only=args.release_ocr_only)

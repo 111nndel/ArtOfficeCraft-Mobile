@@ -76,7 +76,7 @@ void main() {
       final first = ThemeSettings(directory: dir);
       await waitDraftIO(tester, first.load);
       await tester.pumpWidget(
-        ArtOfficeCraftApp(initialLanguage: 'ru', themeSettings: first),
+        OmnialldocApp(initialLanguage: 'ru', themeSettings: first),
       );
       expect(
         tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
@@ -101,7 +101,7 @@ void main() {
       final second = ThemeSettings(directory: dir);
       await waitDraftIO(tester, second.load);
       await tester.pumpWidget(
-        ArtOfficeCraftApp(initialLanguage: 'ru', themeSettings: second),
+        OmnialldocApp(initialLanguage: 'ru', themeSettings: second),
       );
       expect(
         tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
