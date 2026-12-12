@@ -146,7 +146,7 @@ jobs:
             target: google_apis
           - android: 17
             api: 37
-            image: '37.0'
+            image: '37.2'
             target: google_apis_ps16k
             page_size: 16384
     env:
@@ -220,7 +220,7 @@ jobs:
           sed -i '/^hw.cpu.ncore=/d; /^vm.heapSize=/d; /^disk.dataPartition.size=/d' "$config"
           printf '\nhw.cpu.ncore=2\nvm.heapSize=512M\ndisk.dataPartition.size=8G\n' >> "$config"
           "$ANDROID_HOME/emulator/emulator" -avd omnialldoc-api37 -port 5554 \
-            -memory 3072 -no-window -gpu swiftshader_indirect -no-snapshot \
+            -memory 3072 -no-window -gpu software -no-snapshot \
             -noaudio -no-boot-anim -camera-back emulated -camera-front none \
             > build/android-qa/emulator.log 2>&1 &
           emulator_pid=$!
