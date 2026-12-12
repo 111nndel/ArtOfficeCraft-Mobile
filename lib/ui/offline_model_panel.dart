@@ -5,16 +5,6 @@ import '../l10n/app_strings.dart';
 import '../platform/application_storage.dart';
 import '../platform/offline_models.dart';
 
-const offlineModelKinds = [
-  (
-    id: 'paddle',
-    format: 'paddle-db-ctc-v6-medium-geometry',
-    label: 'Текст на фото и сканах',
-  ),
-  (id: 'russianDocs', format: 'rdocs-latin-ctc', label: 'Поля паспорта'),
-  (id: 'dictation', format: 'sherpa-nemo-ctc-16k-64', label: 'Диктовка'),
-];
-
 class OfflineModelPanel extends StatefulWidget {
   const OfflineModelPanel({super.key, required this.storage});
   final AndroidApplicationStorage storage;
@@ -33,12 +23,16 @@ class _OfflineModelPanelState extends State<OfflineModelPanel> {
     final catalog = await loadOfflineModels();
     final workspace = await widget.storage.workspaceDirectory();
     final result = <({String id, String label, String name, bool imported})>[];
-    for (final kind in offlineModelKinds) {
-      final bundled = catalog.requirePack(kind.id, kind.format);
+    for (final kind in OfflineModelKind.values) {
+      final bundled = catalog.requirePack(kind);
       final selected = await installedOfflineModel(workspace, kind.id, bundled);
       result.add((
         id: kind.id,
-        label: kind.label,
+        label: switch (kind) {
+          OfflineModelKind.paddle => 'Текст на фото и сканах',
+          OfflineModelKind.russianDocs => 'Поля паспорта',
+          OfflineModelKind.dictation => 'Диктовка',
+        },
         name: selected?.pack.name ?? bundled.name,
         imported: selected != null,
       ));

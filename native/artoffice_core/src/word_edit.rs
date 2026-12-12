@@ -63,7 +63,14 @@ fn patch(p:&mut Paragraph,j:&J)->Result<(),String>{
         "left"=>Align::Left,"center"=>Align::Center,"right"=>Align::Right,"justify"=>Align::Justify,_=>return Err("Unknown alignment".into())});}
     if let Some(v)=number(j,"indentLeft",0.0,144.0)? {p.props.indent_left=Some(v)}
     if let Some(v)=number(j,"indentFirst",-72.0,144.0)? {p.props.indent_first=Some(v)}
-    if let Some(v)=number(j,"spaceAfter",0.0,72.0)? {p.props.space_after=Some(v)}
+    if let Some(points) = number(j, "spaceBefore", 0.0, 72.0)? {
+        p.props.space_before = Some(points);
+        p.props.space_before_auto = Some(false);
+    }
+    if let Some(points) = number(j, "spaceAfter", 0.0, 72.0)? {
+        p.props.space_after = Some(points);
+        p.props.space_after_auto = Some(false);
+    }
     if let Some(v)=number(j,"lineSpacing",1.0,3.0)? {p.props.line_spacing=Some(LineSpacing::Multiple(v))}
     if let Some(value) = bool_field(j, "pageBreakBefore")? {
         p.props.page_break_before = Some(value);
@@ -227,16 +234,23 @@ pub fn preview(doc:&Document)->Vec<J>{
         let editable=editable(p) && !doc.settings.track_changes && doc.settings.protection.is_none() && !doc.settings.protect_formatting;
         // Direct outline level 9 suppresses an inherited heading. Resolve each
         // style chain once, including localized/custom styles and defaults.
-        let (inherited_outline, inherited_number, inherited_break) = if p.props.outline_level.is_none()
+        let (inherited_outline, inherited_number, inherited_break, inherited_before, inherited_after) = if p.props.outline_level.is_none()
             || p.props.numbering.is_none() || p.props.page_break_before.is_none()
+            || p.props.space_before.is_none() || p.props.space_after.is_none()
         {
             let style=p.props.style.as_deref().unwrap_or("Normal");
             *styles.entry(style).or_insert_with(|| {
                 let props = doc.styles.para_style_props(style).0;
-                (props.outline_level, props.numbering, props.page_break_before)
+                (
+                    props.outline_level,
+                    props.numbering,
+                    props.page_break_before,
+                    props.space_before,
+                    props.space_after,
+                )
             })
         } else {
-            (None, None, None)
+            (None, None, None, None, None)
         };
         let outline = p.props.outline_level.or(inherited_outline).filter(|level| *level < 9);
         let marker = p.props.numbering.or(inherited_number)
@@ -250,7 +264,9 @@ pub fn preview(doc:&Document)->Vec<J>{
         };
         let mut block=json!({"block":index,"outlineLevel":outline,"text":text,"editable":editable,"runs":runs,
             "align":p.props.align.unwrap_or(Align::Left),"indentLeft":p.props.indent_left.unwrap_or(0.0),
-            "indentFirst":p.props.indent_first.unwrap_or(0.0),"spaceAfter":p.props.space_after.unwrap_or(12.0),
+            "indentFirst":p.props.indent_first.unwrap_or(0.0),
+            "spaceBefore":p.props.space_before.or(inherited_before).unwrap_or(0.0),
+            "spaceAfter":p.props.space_after.or(inherited_after).unwrap_or(9.0),
             "lineSpacing":match p.props.line_spacing {Some(LineSpacing::Multiple(v))=>Some(v),_=>None}});
         if p.props.page_break_before.or(inherited_break) == Some(true) {
             block["pageBreakBefore"] = J::Bool(true);
@@ -311,6 +327,34 @@ mod tests{
      assert_eq!(view[1]["pageBreakBefore"], true);
      assert!(view[2].get("pageBreakBefore").is_none());
      assert!(edit(&added, json!({"action":"paragraph","block":1,"pageBreakBefore":"false"})).is_err());
+ }
+ #[test]
+ fn paragraph_spacing_inherits_and_survives_docx_export() {
+     let mut doc = Document::new();
+     let mut style = wordcraft_doc::styles::Style {
+         id: "Spaced".into(),
+         ..Default::default()
+     };
+     style.para.space_before = Some(12.0);
+     style.para.space_after = Some(6.0);
+     style.para.space_before_auto = Some(true);
+     Arc::make_mut(&mut doc.styles).styles.push(style);
+     let paragraph = Paragraph::with_text("Абзац", CharProps::default()).styled("Spaced");
+     doc.body = vec![Arc::new(Block::Para(paragraph))];
+     let original = wordcraft_docx::write(&doc).unwrap();
+     let initial = preview(&wordcraft_docx::read(&original).unwrap());
+     assert_eq!(initial[0]["spaceBefore"], 12.0);
+     assert_eq!(initial[0]["spaceAfter"], 6.0);
+
+     let saved = edit(&original, json!({
+         "action": "paragraph", "block": 0, "spaceBefore": 0, "spaceAfter": 18,
+     })).unwrap();
+     let reopened = wordcraft_docx::read(&saved).unwrap();
+     let view = preview(&reopened);
+     assert_eq!(view[0]["spaceBefore"], 0.0);
+     assert_eq!(view[0]["spaceAfter"], 18.0);
+     assert_eq!(reopened.body[0].as_para().unwrap().props.space_before_auto, Some(false));
+     assert!(edit(&saved, json!({"action":"paragraph", "block":0, "spaceBefore":-1})).is_err());
  }
  #[test]
  fn list_markers_survive_reopening_and_do_not_change_paragraph_text() {

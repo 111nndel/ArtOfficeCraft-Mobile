@@ -19,11 +19,20 @@ Future<String> preparePdfOcrModels(
     final root = await storage.workspaceDirectory();
     final directory = await Directory('${root.path}/${models.ocrCache}')
         .create(recursive: true);
-    for (final file in [
-      ...models.requirePack('paddle', 'paddle-db-ctc-v6-medium-geometry').files,
-      ...models.requirePack('russianDocs', 'rdocs-latin-ctc').files,
-    ]) {
-      await file.unpack(directory, assets: assets);
+    final files = [
+      ...models.requirePack(OfflineModelKind.paddle).files,
+      ...models.requirePack(OfflineModelKind.russianDocs).files,
+    ];
+    if (storage case final AndroidApplicationStorage android
+        when assets == null) {
+      await android.unpackModels(
+        models.ocrCache,
+        files.map((file) => file.toPlatformArguments()).toList(),
+      );
+    } else {
+      for (final file in files) {
+        await file.unpack(directory, assets: assets);
+      }
     }
     return directory.path;
   });
@@ -46,14 +55,14 @@ NativePdfImageOcr bundledPdfImageOcr(ApplicationStorage storage) {
     final root = await storage.workspaceDirectory();
     final paddle = await installedOfflineModel(
       root,
-      'paddle',
-      catalog.requirePack('paddle', 'paddle-db-ctc-v6-medium-geometry'),
+      OfflineModelKind.paddle.id,
+      catalog.requirePack(OfflineModelKind.paddle),
       verifyModels: true,
     );
     final mrz = await installedOfflineModel(
       root,
-      'russianDocs',
-      catalog.requirePack('russianDocs', 'rdocs-latin-ctc'),
+      OfflineModelKind.russianDocs.id,
+      catalog.requirePack(OfflineModelKind.russianDocs),
       verifyModels: true,
     );
     final bundled = paddle == null || mrz == null

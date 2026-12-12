@@ -132,10 +132,26 @@ jobs:
           retention-days: 7
 
   emulator:
-    name: Android 16 emulator and editor scenarios
+    name: Android ${{ matrix.android }} emulator and editor scenarios
     if: ${{ !startsWith(github.ref, 'refs/heads/codex/release-v') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - android: 16
+            api: 36
+            image: '36'
+            target: google_apis
+          - android: 17
+            api: 37
+            image: '37.0'
+            target: google_apis_ps16k
+            page_size: 16384
+    env:
+      EXPECTED_ANDROID_API: ${{ matrix.api }}
+      EXPECTED_ANDROID_PAGE_SIZE: ${{ matrix.page_size }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -171,10 +187,12 @@ jobs:
           bash tools/ci/install_android.sh 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
           python tools/structured_ocr.py --abi x86_64 --test-fixtures
       - name: Run real-engine scenarios and ordinary-app checks
+        if: matrix.android == 16
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 36
-          target: google_apis
+          system-image-api-level: ${{ matrix.image }}
+          target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_7
           cores: 2
@@ -185,11 +203,55 @@ jobs:
           disable-spellchecker: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front none
           script: python3 tools/ci/run_android_checks.py ${{ github.ref == 'refs/heads/codex/omnialldoc-release-ocr-qa7' && '--release-ocr-only' || '' }}
+      - name: Run Android 17 editor and compatibility checks
+        if: matrix.android == 17
+        env:
+          AVD_IMAGE: system-images;android-${{ matrix.image }};${{ matrix.target }};x86_64
+        run: |
+          bash tools/ci/install_android.sh emulator platform-tools "$AVD_IMAGE"
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$adb" start-server
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/omnialldoc-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force \
+            --name omnialldoc-api37 --package "$AVD_IMAGE" --device pixel_7 <<< no
+          config="$ANDROID_AVD_HOME/omnialldoc-api37.avd/config.ini"
+          test -s "$ANDROID_AVD_HOME/omnialldoc-api37.ini"
+          sed -i '/^hw.cpu.ncore=/d; /^vm.heapSize=/d; /^disk.dataPartition.size=/d' "$config"
+          printf '\nhw.cpu.ncore=2\nvm.heapSize=512M\ndisk.dataPartition.size=8G\n' >> "$config"
+          "$ANDROID_HOME/emulator/emulator" -avd omnialldoc-api37 -port 5554 \
+            -memory 3072 -no-window -gpu swiftshader_indirect -no-snapshot \
+            -noaudio -no-boot-anim -camera-back emulated -camera-front none \
+            > build/android-qa/emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          device=emulator-5554
+          ready=0
+          # API 37 can report boot completed before the input service responds.
+          for attempt in {1..120}; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              tail -40 build/android-qa/emulator.log
+              exit 1
+            fi
+            if [[ "$("$adb" -s "$device" shell getprop sys.boot_completed 2>/dev/null)" == 1 ]] &&
+                "$adb" -s "$device" shell input keyevent 82 >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 5
+          done
+          test "$ready" = 1
+          "$adb" -s "$device" shell df -h /data
+          for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
+            "$adb" -s "$device" shell settings put global "$setting" 0.0
+          done
+          "$adb" -s "$device" shell settings put secure spell_checker_enabled 0
+          python3 tools/ci/run_android_checks.py --device "$device" ${{ github.ref == 'refs/heads/codex/omnialldoc-release-ocr-qa7' && '--release-ocr-only' || '' }}
       - name: Retain Android QA evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: android-16-qa
+          name: android-${{ matrix.android }}-qa
           path: |
             build/android-qa/
             build/grid-touch-import-018/

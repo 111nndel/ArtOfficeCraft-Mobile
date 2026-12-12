@@ -314,8 +314,15 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False):
     abi = capture([*adb, 'shell', 'getprop', 'ro.product.cpu.abi'])
     if api < 36 or abi != 'x86_64':
         raise ValueError('Use Android 16+ x86_64 with the matching native library')
+    page_size = int(capture([*adb, 'shell', 'getconf', 'PAGE_SIZE']))
+    expected_api = os.environ.get('EXPECTED_ANDROID_API')
+    expected_page_size = os.environ.get('EXPECTED_ANDROID_PAGE_SIZE')
+    if expected_api and api != int(expected_api):
+        raise ValueError(f'Expected Android API {expected_api}, got {api}')
+    if expected_page_size and page_size != int(expected_page_size):
+        raise ValueError(f'Expected {expected_page_size}-byte pages, got {page_size}')
     output.mkdir(parents=True, exist_ok=True)
-    report = {'device': device, 'api': api, 'abi': abi, 'passed': False,
+    report = {'device': device, 'api': api, 'abi': abi, 'pageSize': page_size, 'passed': False,
               'source': os.environ.get('GITHUB_SHA'), 'suites': []}
     logcat = None
     log_stream = None

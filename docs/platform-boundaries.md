@@ -1,15 +1,15 @@
 # Platform boundaries
 
-ArtOfficeCraft Mobile is intended to become cross-platform. Android is currently
-the only packaged application target. Shared source and tested native document
-operations do not establish that the entire UI works on another OS.
+Omnialldoc packages the same Flutter editors and Rust document engines for
+Android, Windows x64 and Linux x64. Camera access, file dialogs and storage
+locations are supplied by each platform.
 
 ## Contracts
 
 | Boundary | Shared API | Current implementations |
 | --- | --- | --- |
 | Native core | `openNativeCore`, `DocumentBackend` | Bundled Rust library, ABI 1; ordered Dart isolates |
-| Open/export | `DocumentFiles` | Existing Android/iOS file-dialog plugin, isolated in `lib/platform/document_files.dart` |
+| Open/export | `DocumentFiles` | Android file picker and desktop file dialogs |
 | Storage | `ApplicationStorage` | Shared Dart files; Android supplies its private directory |
 | PDF display/OCR | `PdfPageRenderer`, `PdfImageOcr` | Rust-only worker renderer; Rust/C API image OCR worker |
 | Spreadsheet clipboard | `SystemClipboard`, `GridClipboard` | Android identity-bearing clipboard; Flutter text-only fallback |
@@ -33,11 +33,11 @@ identifiers are rejected.
 PNGs, composites transparency on white and runs ONNX models. The cached sessions
 are serialized under one mutex. Rendering continues on its separate worker.
 
-Dart installs the pinned Flutter OCR assets atomically into app-private storage.
-Android reuses the ONNX Runtime shipped with sherpa-onnx. Linux CI uses the same
-Rust/Dart OCR path and exact models from an AOT executable. The Android workspace
-bridge streams the larger speech model to disk off the UI thread. Recognition
-uses local files on each platform where the runtime is packaged.
+The Android workspace bridge streams bundled OCR and speech models to private
+storage, checks their hashes and installs each file atomically. Desktop OCR uses
+the models in the portable bundle directly. All three platforms use the same
+Rust/Dart image recognition code and pinned model manifest. CI requests Android
+16 and an Android 17 system image configured for 16 KB pages.
 
 `GridClipboard` owns an immutable, bounded workbook snapshot in Dart and orders
 reads/writes through an injectable `SystemClipboard`. Android exports selected
@@ -65,17 +65,15 @@ disable the corresponding backend without starting a worker.
 CI compiles a standalone Dart AOT executable on Linux, places the real host core
 in its bundle location, changes to `/tmp` and runs all four document workers.
 The smoke check creates, edits, saves and reopens DOCX, XLSX, PPTX and PDF. It
-also reads native build information using automatic discovery. This checks the
-FFI/worker layer, including PDF rasterization; it does not launch a Linux Flutter app.
+also reads native build information using automatic discovery. The separate
+desktop build checks also launch the portable Flutter app on Windows and Linux.
 
 ## Remaining work
 
-- Add native desktop/iOS runner projects, packaging and builds.
-- Supply each target's application support directory and native file dialogs.
 - Implement identity-bearing desktop clipboards if rich cross-file paste is needed;
   validate them on actual desktop runners. Portable text paste is already isolated.
-- Extend Rust PDF fidelity coverage to representative files and package the OCR
-  runtime/models for other targets. Keep measuring peak memory and latency.
+- Extend Rust PDF fidelity coverage to representative files and keep measuring
+  peak memory and latency.
 - Exercise desktop text input, windows, keyboard shortcuts and large-screen UI.
 
 Keep document engines pinned to reviewed source commits. Updating their source

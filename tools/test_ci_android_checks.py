@@ -35,9 +35,10 @@ class AndroidChecksTests(unittest.TestCase):
             manifest.write_text('<manifest/>')
             logcat = MagicMock()
             with patch.object(qa, 'ROOT', root), \
-                    patch.dict(os.environ, {'ANDROID_HOME': tmp, 'GITHUB_STEP_SUMMARY': ''}), \
+                    patch.dict(os.environ, {'ANDROID_HOME': tmp, 'GITHUB_STEP_SUMMARY': '',
+                                            'EXPECTED_ANDROID_API': '37', 'EXPECTED_ANDROID_PAGE_SIZE': '16384'}), \
                     patch.object(qa, 'emulator_onnx_runtime', return_value=nullcontext()), \
-                    patch.object(qa, 'capture', side_effect=['36', 'x86_64']), \
+                    patch.object(qa, 'capture', side_effect=['37', 'x86_64', '16384']), \
                     patch.object(qa.subprocess, 'Popen', return_value=logcat), \
                     patch.object(qa, 'run', side_effect=RuntimeError('native edit failed')) as run:
                 with self.assertRaisesRegex(RuntimeError, 'native edit failed'):
@@ -46,6 +47,7 @@ class AndroidChecksTests(unittest.TestCase):
             self.assertEqual(manifest.read_text(), '<manifest/>')
             report = json.loads((root / 'proof/summary.json').read_text())
             self.assertFalse(report['passed'])
+            self.assertEqual((report['api'], report['pageSize']), (37, 16384))
             self.assertEqual(report['suites'], [])
             self.assertIn('native edit failed', report['error'])
             logcat.terminate.assert_called_once()

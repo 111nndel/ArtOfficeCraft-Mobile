@@ -34,6 +34,9 @@ class DocumentSnapshot {
   DocumentSnapshot(Uint8List bytes, Map<String, dynamic> preview)
     : bytes = immutableDocumentBytes(bytes),
       preview = _freeze(preview) as Map<String, dynamic>;
+
+  DocumentSnapshot._fromWorker(this.bytes, this.preview);
+
   final Uint8List bytes;
   final Map<String, dynamic> preview;
 }
@@ -329,12 +332,20 @@ final class NativeDocumentBackend
     return bytes;
   }
 
+  DocumentSnapshot _snapshot(Object? value) {
+    final result = value as Map;
+    return DocumentSnapshot._fromWorker(
+      _bytes(result['bytes']),
+      result['preview'] as Map<String, dynamic>,
+    );
+  }
+
   @override
   Future<Uint8List> create([String text = '']) async =>
       _bytes(await _call('create', null, {'text': text}));
   @override
   Future<Map<String, dynamic>> inspect(Uint8List bytes) async =>
-      _freeze(await _call('inspect', bytes, {})) as Map<String, dynamic>;
+      await _call('inspect', bytes, {}) as Map<String, dynamic>;
   @override
   Future<Uint8List> edit(Uint8List bytes, Map<String, dynamic> request) async =>
       _bytes(await _call('edit', bytes, request));
@@ -342,13 +353,7 @@ final class NativeDocumentBackend
   Future<DocumentSnapshot> editInspected(
     Uint8List bytes,
     Map<String, dynamic> request,
-  ) async {
-    final result = await _call('editInspect', bytes, request) as Map;
-    return DocumentSnapshot(
-      _bytes(result['bytes']),
-      Map<String, dynamic>.from(result['preview'] as Map),
-    );
-  }
+  ) async => _snapshot(await _call('editInspect', bytes, request));
 
   @override
   Future<Uint8List> image(Uint8List bytes, int slide, int media) async =>
@@ -397,7 +402,7 @@ final class NativeDocumentBackend
     GridWindow window,
     String selected,
   ) async =>
-      _freeze(await _call('gridInspect', bytes, window.request(selected)))
+      await _call('gridInspect', bytes, window.request(selected))
           as Map<String, dynamic>;
   @override
   Future<GridFindBatch> findGridCells(
@@ -444,23 +449,18 @@ final class NativeDocumentBackend
     Map<String, dynamic> edit,
     GridWindow window,
     String selected,
-  ) async {
-    final result = await _call('gridEditInspect', bytes, {
+  ) async => _snapshot(
+    await _call('gridEditInspect', bytes, {
       'edit': edit,
       'view': window.request(selected),
-    }) as Map;
-    return DocumentSnapshot(
-      _bytes(result['bytes']),
-      Map<String, dynamic>.from(result['preview'] as Map),
-    );
-  }
+    }),
+  );
 
   @override
   Future<Map<String, dynamic>> copyGridRange(
     Uint8List bytes,
     Map<String, dynamic> request,
-  ) async =>
-      _freeze(await _call('gridCopy', bytes, request)) as Map<String, dynamic>;
+  ) async => await _call('gridCopy', bytes, request) as Map<String, dynamic>;
   @override
   Future<DocumentSnapshot> pasteGridRange(
     Uint8List bytes,
@@ -468,16 +468,12 @@ final class NativeDocumentBackend
     Map<String, dynamic> request,
     GridWindow window,
     String selected,
-  ) async {
-    final result = await _call('gridPasteInspect', bytes, {
+  ) async => _snapshot(
+    await _call('gridPasteInspect', bytes, {
       'edit': request,
       'view': window.request(selected),
-    }, source: source) as Map;
-    return DocumentSnapshot(
-      _bytes(result['bytes']),
-      Map<String, dynamic>.from(result['preview'] as Map),
-    );
-  }
+    }, source: source),
+  );
 
   @override
   Future<Uint8List> mergePdf(
@@ -492,9 +488,11 @@ final class NativeDocumentBackend
     if (first.length + second.length > maxPdfDocumentBytes) {
       throw const FormatException('PDF merge inputs larger than 64 MiB');
     }
-    return _bytes(await _call('pdfMerge', first, {
-      'titles': [firstTitle, secondTitle],
-    }, source: second));
+    return _bytes(
+      await _call('pdfMerge', first, {
+        'titles': [firstTitle, secondTitle],
+      }, source: second),
+    );
   }
 
   @override
@@ -550,7 +548,7 @@ void _documentWorkerMain((SendPort, Map<String, Object?>) bootstrap) {
       );
       return {
         'bytes': TransferableTypedData.fromList([next]),
-        'preview': preview,
+        'preview': _freeze(preview),
       };
     }
     if (operation == 'editInspect' || operation == 'gridEditInspect') {
@@ -568,13 +566,13 @@ void _documentWorkerMain((SendPort, Map<String, Object?>) bootstrap) {
       );
       return {
         'bytes': TransferableTypedData.fromList([next]),
-        'preview': preview,
+        'preview': _freeze(preview),
       };
     }
     final result = engine.call(operation, bytes, request);
     return result is Uint8List
         ? TransferableTypedData.fromList([result])
-        : result;
+        : _freeze(result);
   }).whenComplete(engine.close);
 }
 

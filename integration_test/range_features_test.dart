@@ -1153,10 +1153,18 @@ void main() {
       await press(tester, '2.0');
       await until(tester, () => !field().readOnly, 'line spacing');
       expect(field().style!.height, 2.0);
+      await tool(tester, 'Главная', 'Абзац', child: 5);
+      await press(tester, '18 pt');
+      await until(tester, () => !field().readOnly, 'spacing before');
+      await tool(tester, 'Главная', 'Абзац', child: 6);
+      await press(tester, '6 pt');
+      await until(tester, () => !field().readOnly, 'spacing after');
       final saved = await save(tester, 'Сохранить как DOCX');
       final block = (await backend.inspect(saved))['blocks'][0] as Map;
       expect(block['indentLeft'], 24.0);
       expect(block['lineSpacing'], 2.0);
+      expect(block['spaceBefore'], 18.0);
+      expect(block['spaceAfter'], 6.0);
       expect(
         (block['runs'] as List).any(
           (r) => r['text'] == '😀' && r['color'] == '#3565CA',
