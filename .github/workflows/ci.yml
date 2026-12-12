@@ -217,8 +217,8 @@ jobs:
             --name omnialldoc-api37 --package "$AVD_IMAGE" --device pixel_7 <<< no
           config="$ANDROID_AVD_HOME/omnialldoc-api37.avd/config.ini"
           test -s "$ANDROID_AVD_HOME/omnialldoc-api37.ini"
-          sed -i '/^hw.cpu.ncore=/d; /^vm.heapSize=/d' "$config"
-          printf '\nhw.cpu.ncore=2\nvm.heapSize=512M\n' >> "$config"
+          sed -i '/^hw.cpu.ncore=/d; /^vm.heapSize=/d; /^disk.dataPartition.size=/d' "$config"
+          printf '\nhw.cpu.ncore=2\nvm.heapSize=512M\ndisk.dataPartition.size=8G\n' >> "$config"
           "$ANDROID_HOME/emulator/emulator" -avd omnialldoc-api37 -port 5554 \
             -memory 3072 -no-window -gpu swiftshader_indirect -no-snapshot \
             -noaudio -no-boot-anim -camera-back emulated -camera-front none \
@@ -241,6 +241,7 @@ jobs:
             sleep 5
           done
           test "$ready" = 1
+          "$adb" -s "$device" shell df -h /data
           for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
             "$adb" -s "$device" shell settings put global "$setting" 0.0
           done
