@@ -211,8 +211,12 @@ jobs:
           bash tools/ci/install_android.sh emulator platform-tools "$AVD_IMAGE"
           adb="$ANDROID_HOME/platform-tools/adb"
           "$adb" start-server
-          "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd +            --name omnialldoc-api37 --package "$AVD_IMAGE" --device pixel_7 <<< no
-          "$ANDROID_HOME/emulator/emulator" -avd omnialldoc-api37 -port 5554 +            -cores 2 -memory 3072 -no-window -gpu swiftshader_indirect -no-snapshot +            -noaudio -no-boot-anim -camera-back emulated -camera-front none +            > build/android-qa/emulator.log 2>&1 &
+          "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            --name omnialldoc-api37 --package "$AVD_IMAGE" --device pixel_7 <<< no
+          "$ANDROID_HOME/emulator/emulator" -avd omnialldoc-api37 -port 5554 \
+            -cores 2 -memory 3072 -no-window -gpu swiftshader_indirect -no-snapshot \
+            -noaudio -no-boot-anim -camera-back emulated -camera-front none \
+            > build/android-qa/emulator.log 2>&1 &
           emulator_pid=$!
           trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
           device=emulator-5554
