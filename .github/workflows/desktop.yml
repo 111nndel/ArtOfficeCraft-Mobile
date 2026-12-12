@@ -2,8 +2,11 @@ name: Desktop portable builds
 
 on:
   push:
-    branches: ['codex/omnialldoc-desktop-preview']
+    branches: [main, 'codex/omnialldoc-desktop-preview']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

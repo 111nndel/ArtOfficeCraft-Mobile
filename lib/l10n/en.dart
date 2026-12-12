@@ -204,8 +204,8 @@ const english = <String, String>{
       "Source code:\nhttps://github.com/111nndel/ArtOfficeCraft-Mobile",
   "Не удалось прочитать версии нативных движков этой сборки.":
       "Could not read this build's native engine versions.",
-  "Движки доступны в Android-сборке.":
-      "Engines are available in the Android build.",
+  "Нативное ядро этой сборки недоступно.":
+      "This build’s native core is unavailable.",
   "Нативное ядро {0} · ABI {1}": "Native core {0} · ABI {1}",
   "Лицензии и авторские права": "Licenses and copyright",
   "Меню файла": "File menu",
@@ -829,7 +829,8 @@ const english = <String, String>{
   "Установка подтверждается в системном окне Android. Документы обрабатываются локально и не отправляются на сервер.": "Installation is confirmed in Android’s system dialog. Documents are processed locally and are not sent to a server.",
   "Обновление готово к установке": "An update is ready to install",
   "Открыть": "Open",
-  "Движки обновляются вместе с подписанной APK после проверки исходных репозиториев и точных коммитов. Отдельные нативные библиотеки из сети не подгружаются.": "Engines are updated with the signed APK after reviewing upstream repositories and exact commits. Separate native libraries are not loaded from the network.",
+  "Движки обновляются вместе с приложением. Версии и исходные коммиты указаны выше.":
+      "Engines update with the application. Versions and source commits are listed above.",
   "Скопировать сведения о сборке": "Copy build information",
   "Сведения о сборке скопированы": "Build information copied",
   "Не удалось скопировать сведения о сборке":

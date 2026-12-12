@@ -1,6 +1,6 @@
 # Document capture in Omnialldoc
 
-The scanner button opens the Android camera directly in a sheet over the workspace. **Choose photo** is available in the same sheet. Text and any supported document fields can be corrected before exporting. Blank files start from the format cards on Home.
+The scanner button opens the Android camera in a sheet over the workspace. **Choose photo** accepts an existing image on Android, Windows and Linux. Text and any supported document fields can be corrected before exporting. Blank files start from the format cards on Home.
 
 | Input | Recognition | Result |
 | --- | --- | --- |
@@ -13,12 +13,18 @@ The review screen can copy text or save UTF-8 TXT. In PDF, open the file menu an
 
 ## RussianDocsOCR
 
-On Android, choose **Document fields** after taking a photo. The bundled
-[RussianDocsOCR](https://github.com/protei300/RussianDocsOCR) Kotlin engine can
-align known forms and extract individual fields on the device. PP-OCR remains
-the page-text reader. When the form recognizer yields no fields, the scanner
-tries the Latin passport recognizer and uses the printed MRZ check digits to
-validate its result. Review the extracted fields against the original photo.
+Choose **Document fields** after scanning a photo. Bundled
+[RussianDocsOCR](https://github.com/protei300/RussianDocsOCR) recognizes supported
+Russian passports, registration pages, SNILS, driving licences, birth
+certificates, vehicle registration certificates and migration cards. The
+Android app uses the Kotlin port. Desktop uses the .NET port with a bundled
+runtime. PP-OCR reads general Russian and English text.
+
+The scanner can also read the two machine-readable lines of an ICAO TD3 passport,
+including a foreign passport. It uses the printed check digits for the passport
+number and dates, and shows the Latin-script name and issuing country. Other
+foreign forms such as visas, ID cards and driving licences use the general text
+mode. Review the extracted fields against the original photo.
 
 The form engine unpacks its verified assets into app-private storage on first use. The Android service runs in a private process and receives photos via an anonymous pipe. If it exits, the review sheet keeps the text from PP-OCR. The camera uses [AndroidX CameraX 1.5.3](https://developer.android.com/jetpack/androidx/releases/camera), distributed under Apache-2.0.
 The application and its bundled files work without a network connection.

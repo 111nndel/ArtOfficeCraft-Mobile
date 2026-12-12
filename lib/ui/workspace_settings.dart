@@ -34,10 +34,10 @@ void registerNativeLicenses() {
         ], await rootBundle.loadString(notice));
       }
     }
+    for (final text in await structuredOcrLicenses()) {
+      yield LicenseEntryWithLineBreaks(['Structured document OCR'], text);
+    }
     if (Platform.isAndroid) {
-      for (final text in await structuredOcrLicenses()) {
-        yield LicenseEntryWithLineBreaks(['Structured document OCR'], text);
-      }
       final storage = const AndroidApplicationStorage();
       final workspace = await storage.workspaceDirectory();
       for (final kind in offlineModelKinds) {
@@ -283,7 +283,7 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                         final data = snapshot.data;
                         if (data == null) {
                           return const UiText(
-                            'Движки доступны в Android-сборке.',
+                            'Нативное ядро этой сборки недоступно.',
                           );
                         }
                         final engines = data['engines'];
@@ -334,8 +334,7 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                   ),
                   const SizedBox(height: 12),
                   const UiText(
-                    'Движки обновляются вместе с подписанной APK после проверки исходных репозиториев и точных коммитов. '
-                    'Отдельные нативные библиотеки из сети не подгружаются.',
+                    'Движки обновляются вместе с приложением. Версии и исходные коммиты указаны выше.',
                   ),
                 ],
               ),

@@ -1,11 +1,14 @@
 # Omnialldoc
 
-An independent, experimental offline Android office app using Flutter/Dart and native Rust engines.
+An independent offline office preview for Android ARM64, Windows x64 and Linux x64. Flutter provides the interface and Rust engines handle DOCX, XLSX, PPTX and PDF.
 
-**Current preview — alpha 0.76.0.**
+**Current source version — 0.78.0.**
 
-[Download Android previews](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases)
+[Download previews](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases)
+· [Portable desktop instructions](docs/desktop-portable.txt)
 · [Contribute or fork this app](CONTRIBUTING.md)
+
+On Windows and Linux, extract the portable archive to a writable folder and launch the bundled application. The `Omnialldoc-data` folder stores working copies and settings next to the executable. Close the app before moving that folder to a new release.
 
 English and Russian UI follow the Android language, with a persisted override in
 Settings. Spreadsheets support pinch zoom and pan; PDF opens at page width in the
@@ -69,7 +72,7 @@ PDF prioritizes visible pages during rapid navigation and reuses cached previews
 PowerPoint can bring selected objects to the front or send them to the back.
 Excel calculates its read-ahead window when it needs to fetch cells.
 PDF text notes support editing and deletion from the comment list.
-See the [0.76.0 release notes and limits](docs/release-0.76.0-alpha.1.md).
+See the [0.78.0 release notes and limits](docs/release-0.78.0-alpha.1.md).
 See [capture and recognition](docs/capture.md) for photo, dictation and export.
 The workflow also runs the editors on an Android 16 emulator hosted by GitHub;
 future tagged publication requires that job to pass. See
@@ -84,10 +87,10 @@ future tagged publication requires that job to pass. See
 
 ### Architecture and current limits
 
-Cross-platform portability is a project goal. Android is the packaged UI target.
-Native loading, document file dialogs, application storage and PDF page rendering
-now have shared boundaries; see [platform contracts and remaining work](docs/platform-boundaries.md).
-No additional runtime packages or online services were introduced for these boundaries.
+The Android and desktop apps share editors, document workers and offline OCR.
+Android has a built-in camera. The desktop scanner opens an image from disk.
+Windows and Linux runs verify native editor operations, Russian and English OCR,
+structured passport and SNILS recognition, and starting from an unrelated directory.
 
 Flutter owns touch interaction and display. `DocumentBackend` sends file parsing,
 editing, recalculation and serialization to one persistent Dart worker per native
@@ -111,8 +114,7 @@ is session-local. See docs/validation-0.24.0.md for current checks and limits.
 Opening another file or creating a new one inside any editor starts a separate recent-file identity, preserving previous imports and favorites.
 The shared panel navigation follows design/INTERACTION_SPEC.md.
 
-The mobile app integrates four independent upstream projects. It is an independent
-Android port, rather than a GitHub fork with a single upstream parent:
+The app integrates four independent upstream projects:
 
 | Engine | Original source | Pinned version |
 | --- | --- | --- |
@@ -159,7 +161,7 @@ Before a manual Android build, run `python tools/offline_models.py` and
 models and JNI bridge. Use `--abi x86_64 --test-fixtures` for the Android
 emulator checks. Staging requires JDK 21, Git and the pinned Android NDK.
 
-For one-command Windows debug build: run build_native_preview.ps1. Debug APK is a development preview, not for production release. Release signing is deliberately not configured.
+The Windows `build_native_preview.ps1` script builds an Android debug APK. The release workflow signs the Android preview separately using the established project certificate.
 
 ### Upstream updates
 
@@ -167,11 +169,11 @@ For one-command Windows debug build: run build_native_preview.ps1. Debug APK is 
 - stage-rust-engines.ps1 -Latest — download new stable source revisions into ignored staging folders.
 - Update the pinned commit only after reviewing licenses and API compatibility, building and testing all document formats.
 
-GitHub Actions now defines Flutter/Python checks, Rust tests and an offline ARM64
-APK build. Version tags additionally use an isolated signing job with the existing
-preview certificate, then publish through GitHub CLI. See
-[CI and signing](docs/CI_AND_SIGNING.md) for setup, provenance and remaining manual
-Android QA requirements. Engine pins are never automatically advanced.
+GitHub Actions runs Flutter, Python and Rust checks, builds an ARM64 APK, and
+exercises the editors on an Android 16 emulator. Tagged previews also build and
+check the portable Windows and Linux archives. An isolated job signs the Android
+APK and publishes all three packages on GitHub. See
+[CI and signing](docs/CI_AND_SIGNING.md) for Android signing and provenance.
 
 ### Updates and local document processing
 

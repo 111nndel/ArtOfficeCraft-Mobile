@@ -91,7 +91,7 @@ void main() {
   );
 
   test('ICAO passports expose checked fields and keep names reviewable', () {
-    final header = 'P<RUSTESTOV<<IVAN'.padRight(44, '<');
+    final header = 'P<GBRSMITH<<ALICE'.padRight(44, '<');
     final number = 'AB1000123';
     final birth = '930417';
     final expiry = '321014';
@@ -101,18 +101,18 @@ void main() {
     final expiresChecked = expiry + digit(expiry);
     final finalDigit = digit('$document$birthChecked$expiresChecked${empty}0');
     final data =
-        '${document}RUS${birthChecked}M$expiresChecked${empty}0$finalDigit';
+        '${document}GBR${birthChecked}M$expiresChecked${empty}0$finalDigit';
     final lines = '$header\n$data';
     expect(looksLikePassport(lines), isTrue);
     final fields = parsePassportMrz(lines);
     expect(
       {for (final field in fields) field.label: field.value},
       {
-        'ФИО': 'TESTOV IVAN',
+        'ФИО': 'SMITH ALICE',
         'Номер': number,
         'Дата рождения': '17.04.93',
         'Действителен до': '14.10.32',
-        'Государство выдачи': 'RUS',
+        'Государство выдачи': 'GBR',
       },
     );
     expect(fields.first.needsReview, isTrue);
