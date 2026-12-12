@@ -152,11 +152,9 @@ if __name__ == '__main__':
     destination.mkdir(parents=True, exist_ok=True)
     run('python', 'tools/engine_updater.py', 'stage')
     run('python', 'tools/sync_native_pins.py')
-    run('cargo', '+1.99.1', 'build', '--release', '--locked', '--manifest-path',
-        CORE_MANIFEST)
     metadata = destination / 'core-licenses-metadata.json'
     with metadata.open('wb') as output:
-        run('cargo', '+1.99.1', 'metadata', '--offline', '--locked',
+        run('cargo', '+1.99.1', 'metadata', '--locked',
             '--format-version', '1', '--filter-platform', RUST_TARGET,
             '--manifest-path', CORE_MANIFEST, stdout=output)
     run('python', 'tools/collect_rust_licenses.py', '--metadata', metadata)
@@ -170,7 +168,6 @@ if __name__ == '__main__':
     else:
         core = 'libartoffice_core.so'
         target = bundle / 'lib' / core
-    shutil.copyfile(ROOT / 'native/artoffice_core/target/release' / core, target)
     for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
         shutil.copy(ROOT / name, bundle)
     shutil.copy(ROOT / 'docs/desktop-portable.txt', bundle / 'Readme.txt')
@@ -179,4 +176,7 @@ if __name__ == '__main__':
     with TemporaryDirectory(prefix='omni-desktop-') as work:
         work = Path(work)
         structured_fields(bundle, work)
+        run('cargo', '+1.99.1', 'build', '--release', '--locked', '--manifest-path',
+            CORE_MANIFEST)
+        shutil.copyfile(ROOT / 'native/artoffice_core/target/release' / core, target)
         run_core_checks(bundle, onnx, work)
