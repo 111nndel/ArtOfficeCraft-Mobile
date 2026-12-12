@@ -116,16 +116,16 @@ Android port, rather than a GitHub fork with a single upstream parent:
 
 | Engine | Original source | Pinned version |
 | --- | --- | --- |
-| WordCraft | https://github.com/storytold/wordcraft | v0.20.1 |
+| WordCraft | https://github.com/storytold/wordcraft | v0.21.0 |
 | GridCraft | https://github.com/storytold/gridcraft | v0.20.0 |
 | DeckCraft | https://github.com/storytold/deckcraft | v0.20.0 |
 | PDFCraft | https://github.com/storytold/pdfcraft | v0.23.2 |
 
 Exact commits are recorded in `upstream/engines.lock.json` and embedded in the
 native binary (`ac_engine_info`). The About screen reads those binary values.
-Rust dependency license texts are included in the APK and in its Licenses screen.
-Updates require reviewed source changes, compatible adapters, tests and a new APK;
-there is no runtime download or replacement of native engines.
+Builds collect the resolved Rust dependency licenses for the target platform.
+Updating a native engine requires rebuilding and testing the APK or the portable
+desktop bundle with the reviewed source revision.
 
 ### Independence and license
 
