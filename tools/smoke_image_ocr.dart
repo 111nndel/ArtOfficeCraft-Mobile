@@ -34,7 +34,7 @@ Future<void> main(List<String> args) async {
       }
     }
     stdout.writeln(
-      'PASS image OCR: Linux AOT worker, Rust PNG decoder, ONNX Runtime C API, Russian/English and repeated cleanup',
+      'PASS image OCR: ${Platform.operatingSystem} AOT worker, Rust PNG decoder, ONNX Runtime C API, Russian/English and repeated cleanup',
     );
   } finally {
     await renderer.close(session);

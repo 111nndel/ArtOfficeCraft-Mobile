@@ -14,7 +14,7 @@ from offline_models import load_lock, matches
 from structured_ocr import (
     RDOCS_PORT, RDOCS_PORT_COMMIT, RDOCS_REFERENCE, RDOCS_REFERENCE_COMMIT,
     RELEASE_OCR_FIXTURES, TEMPLATES, source_checkout,
-    stage_document_assets, patch_upstream,
+    stage_document_assets, patch_upstream, verified_file,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,12 +22,18 @@ WINDOWS = os.name == 'nt'
 PLATFORM = 'windows' if WINDOWS else 'linux'
 EXE = '.exe' if WINDOWS else ''
 RUNTIME = 'win-x64' if WINDOWS else 'linux-x64'
+RUST_TARGET = 'x86_64-pc-windows-msvc' if WINDOWS else 'x86_64-unknown-linux-gnu'
+CORE_MANIFEST = 'native/artoffice_core/Cargo.toml'
 
 
 def run(*arguments, **kwargs):
     args = [str(arg) for arg in arguments]
     print('Running: ' + ' '.join(args), flush=True)
-    return subprocess.run(args, cwd=kwargs.pop('cwd', ROOT), check=True, **kwargs)
+    executable = shutil.which(args[0])
+    if executable is None:
+        raise FileNotFoundError(args[0])
+    return subprocess.run([executable, *args[1:]], cwd=kwargs.pop('cwd', ROOT),
+                          check=True, **kwargs)
 
 
 def nuget_notices(project, fields):
@@ -46,7 +52,8 @@ def nuget_notices(project, fields):
                 if entry.is_file() and entry.name.lower().startswith(
                     ('license', 'thirdpartynotices', 'third-party-notices', 'notice')
                 ) and entry.suffix.lower() in ('.txt', '.md', ''):
-                    shutil.copy(entry, notices / f'{path.parent.name}-{entry.name}.txt')
+                    name = entry.name if entry.suffix else f'{entry.name}.txt'
+                    shutil.copy(entry, notices / f'{path.parent.name}-{name}')
             break
 
 
@@ -81,6 +88,13 @@ def structured_fields(bundle, work):
     for component, source in [('RussianDocsOCR', reference), ('RussianDocsOCR-dotnet', port)]:
         for name in ('LICENSE', 'NOTICE'):
             shutil.copy(source / name, notices / f'{component}-{name}.txt')
+    verified_file(notices / 'OpenCvSharp-LICENSE.txt', {
+        'url': 'https://raw.githubusercontent.com/shimat/opencvsharp/b161e7e012f5101f6d5dc68a835c59db6cc88b18/LICENSE',
+        'size': 11336,
+        'sha256': '93a73400a67ba64071d073386c96b21da8d8265574de0c71520061f741b0d645',
+    })
+    for name in ('OpenCV-Core.txt', 'OpenCV-Codecs.txt', 'OpenCV-Intel-x86.txt'):
+        shutil.copy(ROOT / 'licenses/third-party/opencv-4.13.0' / name, notices)
     nuget_notices(project, fields)
     for fixture, expected in zip(RELEASE_OCR_FIXTURES, ('INTPASSPORT_2011', 'SNILS_1996'), strict=True):
         photo = (reference / fixture).read_bytes()
@@ -139,8 +153,13 @@ if __name__ == '__main__':
     run('python', 'tools/engine_updater.py', 'stage')
     run('python', 'tools/sync_native_pins.py')
     run('cargo', '+1.99.1', 'build', '--release', '--locked', '--manifest-path',
-        'native/artoffice_core/Cargo.toml')
-    run('python', 'tools/collect_rust_licenses.py')
+        CORE_MANIFEST)
+    metadata = destination / 'core-licenses-metadata.json'
+    with metadata.open('wb') as output:
+        run('cargo', '+1.99.1', 'metadata', '--offline', '--locked',
+            '--format-version', '1', '--filter-platform', RUST_TARGET,
+            '--manifest-path', CORE_MANIFEST, stdout=output)
+    run('python', 'tools/collect_rust_licenses.py', '--metadata', metadata)
     run('flutter', 'build', PLATFORM, '--release', '--no-pub')
     relative = 'windows/x64/runner/Release' if WINDOWS else 'linux/x64/release/bundle'
     bundle = destination / f'Omnialldoc-{PLATFORM}-x64'
