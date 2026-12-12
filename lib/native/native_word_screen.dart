@@ -1,7 +1,5 @@
 import '../platform/document_files.dart';
 import '../platform/application_storage.dart';
-import '../ai/local_proofreader.dart';
-import '../ai/word_proofreading_dialog.dart';
 import '../dictation/gigaam_dictation.dart';
 import '../dictation/word_dictation_dialog.dart';
 import '../dictation/word_dictation_input.dart';
@@ -347,55 +345,6 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         'char': {property: !inline.propertyAtSelection(property)},
       },
     );
-  }
-
-  Future<void> proofread() async {
-    final id = activeBlock;
-    if (id == null || busy || operationPending) return;
-    final before = inline.text;
-    final selection = inline.selection;
-    final selected = selection.isValid && !selection.isCollapsed;
-    final start = selected ? selection.start : 0;
-    final end = selected ? selection.end : before.length;
-    final source = before.substring(start, end);
-    if (!isProofreadingInput(source) || utf8.encode(source).length > 1024) {
-      inform('Выделите короткий фрагмент одного абзаца для вычитки.');
-      return;
-    }
-    inlineFocus.unfocus();
-    final proposed = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => WordProofreadingDialog(
-        source: source,
-        proofreader: LocalProofreader(widget.storage),
-      ),
-    );
-    if (!mounted ||
-        proposed == null ||
-        activeBlock != id ||
-        inline.text != before ||
-        !validProofreading(source, proposed)) {
-      return;
-    }
-    await guarded(() async {
-      final previous = document!;
-      final updated = await engine!.editAndInspect(previous, {
-        'action': 'proofread',
-        'block': id,
-        'start': start,
-        'end': end,
-        'find': source,
-        'replacement': proposed,
-      });
-      await updatePreview(updated.bytes, preview: updated.preview);
-      if (!mounted) return;
-      history.push(previous);
-      setState(() {
-        changed = true;
-        selectedBlock = id;
-      });
-    });
   }
 
   static final _afterWord = RegExp(
@@ -800,15 +749,6 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         'word',
         exclude: {'Шрифт и стиль', 'Ж', 'К', 'Ч'},
         leading: {
-          'Рецензирование': [
-            EditorTool(
-              'Офлайн-вычитка',
-              Icons.spellcheck,
-              onPressed: editing && inline.text.trim().isNotEmpty
-                  ? proofread
-                  : null,
-            ),
-          ],
           'Главная': [
             EditorTool(
               'Стиль',

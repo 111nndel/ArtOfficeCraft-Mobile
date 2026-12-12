@@ -22,10 +22,6 @@ import 'update_panel.dart';
 
 void registerNativeLicenses() {
   LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks([
-      'llama.cpp',
-      'llamadart-native',
-    ], await rootBundle.loadString('assets/legal/llama-native.txt'));
     final models = await loadOfflineModels();
     for (final attribution in models.attributions) {
       for (final notice in attribution.notices) {
