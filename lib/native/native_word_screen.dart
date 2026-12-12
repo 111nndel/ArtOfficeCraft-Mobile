@@ -925,6 +925,28 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                     ),
                 ],
               ),
+              for (final (label, property, icon) in [
+                ('Интервал до абзаца', 'spaceBefore', Icons.vertical_align_top),
+                (
+                  'Интервал после абзаца',
+                  'spaceAfter',
+                  Icons.vertical_align_bottom,
+                ),
+              ])
+                EditorTool(
+                  label,
+                  icon,
+                  children: [
+                    for (final points in [0, 6, 12, 18, 24, 36])
+                      EditorTool(
+                        '$points pt',
+                        icon,
+                        onPressed: editing
+                            ? () => commitInline(patch: {property: points})
+                            : null,
+                      ),
+                  ],
+                ),
             ],
           ),
         },
@@ -997,14 +1019,20 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         sliver: SliverList.builder(
           itemCount: before ? _anchorBlock : blocks.length - _anchorBlock,
           itemBuilder: (_, offset) => paragraph(
-            blocks[before ? _anchorBlock - 1 - offset : _anchorBlock + offset],
+            before ? _anchorBlock - 1 - offset : _anchorBlock + offset,
           ),
         ),
       ),
     ),
   );
 
-  Widget paragraph(Map<String, dynamic> block) {
+  double paragraphSpacing(Map<String, dynamic> block, String key) =>
+      ((block[key] as num?)?.toDouble() ?? (key == 'spaceAfter' ? 9.0 : 0.0))
+          .clamp(0.0, 2000.0)
+          .toDouble();
+
+  Widget paragraph(int position) {
+    final block = blocks[position];
     final colors = DocumentColors.of(context);
     final highlighted = navigationTarget == block['block'];
     final alignment = switch (block['align']) {
@@ -1024,6 +1052,13 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     final runs = block['runs'] as List? ?? const [];
     final text = block['text']?.toString() ?? '';
     final marker = block['listMarker'] as String?;
+    final previous = position > 0 ? blocks[position - 1] : null;
+    var before = paragraphSpacing(block, 'spaceBefore');
+    if (previous != null &&
+        block['block'] as int == (previous['block'] as int) + 1 &&
+        block['pageBreakBefore'] != true) {
+      before -= paragraphSpacing(previous, 'spaceAfter');
+    }
     final content = Padding(
       padding: EdgeInsets.only(
         left:
@@ -1033,7 +1068,8 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
             ) *
             4 /
             3,
-        bottom: (block['spaceAfter'] as num?)?.toDouble() ?? 12,
+        top: before.clamp(0.0, 2000.0).toDouble() * 4 / 3,
+        bottom: paragraphSpacing(block, 'spaceAfter') * 4 / 3,
       ),
       child: Material(
         color: highlighted ? colors.highlight : Colors.transparent,

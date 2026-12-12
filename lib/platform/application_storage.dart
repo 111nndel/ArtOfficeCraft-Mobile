@@ -35,8 +35,8 @@ final class AndroidApplicationStorage with _ReadingModeFiles {
   Future<void> restoreBundledModel(String id) =>
       _workspace.invokeMethod<void>('restoreBundledModel', {'id': id});
 
-  Future<void> unpackDictation(String cache, List<Map<String, Object>> files) =>
-      _workspace.invokeMethod<void>('unpackDictation', {
+  Future<void> unpackModels(String cache, List<Map<String, Object>> files) =>
+      _workspace.invokeMethod<void>('unpackModels', {
         'cache': cache,
         'files': files,
       });

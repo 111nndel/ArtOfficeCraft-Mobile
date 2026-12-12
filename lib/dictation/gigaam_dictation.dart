@@ -29,9 +29,10 @@ class GigaAmDictation implements WordDictationInput {
   >
   _selected() async {
     final models = await loadOfflineModels();
-    final pack = models.requirePack('dictation', 'sherpa-nemo-ctc-16k-64');
+    const kind = OfflineModelKind.dictation;
+    final pack = models.requirePack(kind);
     final workspace = await storage.workspaceDirectory();
-    final installed = await installedOfflineModel(workspace, 'dictation', pack);
+    final installed = await installedOfflineModel(workspace, kind.id, pack);
     return (
       cache:
           installed?.files ??
@@ -83,7 +84,7 @@ class GigaAmDictation implements WordDictationInput {
           throw const FormatException('Invalid imported dictation model');
         }
       } else if (storage case final AndroidApplicationStorage android) {
-        await android.unpackDictation(
+        await android.unpackModels(
           cacheName,
           files.map((file) => file.toPlatformArguments()).toList(),
         );
@@ -94,7 +95,7 @@ class GigaAmDictation implements WordDictationInput {
         }
       }
     } on PlatformException catch (error) {
-      if (error.code == 'DICTATION_NO_SPACE') {
+      if (error.code == 'MODEL_NO_SPACE') {
         throw WordDictationFailure.storageFull;
       }
       rethrow;
@@ -116,7 +117,7 @@ class GigaAmDictation implements WordDictationInput {
     final selected = await _selected();
     if (storage case final AndroidApplicationStorage android
         when selected.imported) {
-      await android.restoreBundledModel('dictation');
+      await android.restoreBundledModel(OfflineModelKind.dictation.id);
     } else if (await selected.cache.exists()) {
       await selected.cache.delete(recursive: true);
     }

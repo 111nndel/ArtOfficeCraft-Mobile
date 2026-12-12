@@ -54,8 +54,8 @@ class MainActivity : FlutterActivity() {
                         modelArchives.restore(requireNotNull(call.argument<String>("id")))
                         result.success(null)
                     }
-                    "unpackDictation" -> {
-                        unpackDictation(
+                    "unpackModels" -> {
+                        unpackModels(
                             requireNotNull(call.argument<String>("cache")),
                             requireNotNull(call.argument<List<Map<String, Any>>>("files")),
                         )
@@ -64,8 +64,8 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             } catch (error: Exception) {
-                if (call.method == "unpackDictation" && error.isOutOfSpace()) {
-                    result.error("DICTATION_NO_SPACE", "Not enough storage for the dictation model", null)
+                if (call.method == "unpackModels" && error.isOutOfSpace()) {
+                    result.error("MODEL_NO_SPACE", "Not enough storage for the offline models", null)
                 } else {
                     result.error("WORKSPACE_UNAVAILABLE", "Cannot prepare private workspace", null)
                 }
@@ -105,21 +105,22 @@ class MainActivity : FlutterActivity() {
             }
     }
 
-    private fun unpackDictation(cache: String, files: List<Map<String, Any>>) {
+    private fun unpackModels(cache: String, files: List<Map<String, Any>>) {
         require(cache.matches(Regex("[a-z0-9][a-z0-9-]*")))
+        val modelAsset = Regex("assets/(ocr/models|dictation/gigaam)/[a-zA-Z0-9][a-zA-Z0-9._-]*")
         val directory = File(filesDir, "workspace/$cache")
         check(directory.isDirectory || directory.mkdirs())
         for (file in files) {
             val asset = file["asset"] as String
             val size = (file["size"] as Number).toLong()
             val expected = file["sha256"] as String
-            require(asset.matches(Regex("assets/dictation/gigaam/[a-zA-Z0-9][a-zA-Z0-9._-]*")))
+            require(asset.matches(modelAsset))
             require(size > 0 && expected.matches(Regex("[0-9a-f]{64}")))
             val name = asset.substringAfterLast('/')
             val target = File(directory, name)
             if (target.isFile && target.length() == size &&
                 target.inputStream().buffered().use { hash(it) } == expected) continue
-            if (StatFs(directory.absolutePath).availableBytes < size) throw DictationStorageFull()
+            if (StatFs(directory.absolutePath).availableBytes < size) throw ModelStorageFull()
             val temporary = File.createTempFile(name, ".pending", directory)
             val digest = MessageDigest.getInstance("SHA-256")
             try {
@@ -148,11 +149,11 @@ class MainActivity : FlutterActivity() {
 
     private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 
-    private class DictationStorageFull : java.io.IOException()
+    private class ModelStorageFull : java.io.IOException()
 
     private fun Exception.isOutOfSpace(): Boolean = generateSequence<Throwable>(this) { it.cause }
         .any {
-            it is DictationStorageFull || (it is ErrnoException && it.errno == OsConstants.ENOSPC) ||
+            it is ModelStorageFull || (it is ErrnoException && it.errno == OsConstants.ENOSPC) ||
                 (it is java.io.IOException && it.message?.contains("ENOSPC") == true)
         }
 

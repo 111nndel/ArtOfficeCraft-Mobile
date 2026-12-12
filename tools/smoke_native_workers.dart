@@ -35,6 +35,7 @@ Future<void> main() async {
         final request = switch (kind) {
           NativeDocumentKind.word => <String, dynamic>{
             'action': 'paragraph', 'block': 0, 'text': 'Linux edit 😀',
+            'spaceBefore': 18, 'spaceAfter': 6,
           },
           NativeDocumentKind.grid => <String, dynamic>{
             'sheet': 0, 'address': 'B2', 'value': '=SUM(12,8)',
@@ -54,6 +55,15 @@ Future<void> main() async {
           case NativeDocumentKind.word:
             check((preview['paragraphs'] as List).contains('Linux edit 😀'),
               'Word edit lost');
+            final paragraph = (preview['blocks'] as List).first as Map;
+            check(paragraph['spaceBefore'] == 18 && paragraph['spaceAfter'] == 6,
+              'Word paragraph spacing lost after reopen');
+            try {
+              (edited.preview['blocks'] as List).clear();
+              throw StateError('Worker returned mutable preview data');
+            } on UnsupportedError {
+              // Worker results remain deeply immutable after crossing the isolate.
+            }
           case NativeDocumentKind.grid:
             final cells = (preview['sheets'] as List).first['cells'] as Map;
             check(cells['B2']['display'] == '20', 'Grid formula lost');

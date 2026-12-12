@@ -36,8 +36,8 @@ void registerNativeLicenses() {
     if (Platform.isAndroid) {
       final storage = const AndroidApplicationStorage();
       final workspace = await storage.workspaceDirectory();
-      for (final kind in offlineModelKinds) {
-        final bundled = models.requirePack(kind.id, kind.format);
+      for (final kind in OfflineModelKind.values) {
+        final bundled = models.requirePack(kind);
         final installed = await installedOfflineModel(
           workspace,
           kind.id,

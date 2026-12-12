@@ -305,6 +305,8 @@ const english = <String, String>{
   "По ширине": "Justify",
   "Распределённое (исходное)": "Distributed (original)",
   "Межстрочный интервал": "Line spacing",
+  "Интервал до абзаца": "Space before paragraph",
+  "Интервал после абзаца": "Space after paragraph",
   "Список": "List",
   "Цвет текста": "Text color",
   "Вставка": "Insert",

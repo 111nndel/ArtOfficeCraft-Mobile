@@ -7,7 +7,7 @@
       "name": "PP-OCRv6 Medium Cyrillic",
       "format": "paddle-db-ctc-v6-medium-geometry",
       "license": "Apache-2.0",
-      "source": "https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/tree/4f35024ef590b24c12101abfa5184c7fbb5f7299",
+      "source": "https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/tree/56787d99816ae8a26017a04a3daf359a74900c3f",
       "files": [
         {
           "path": "assets/ocr/models/det.onnx",
@@ -18,8 +18,8 @@
         {
           "path": "assets/ocr/models/rec.onnx",
           "size": 62764959,
-          "sha256": "997e543cc73c2f99935fce99a79a74a5165602c816e15cf2b3e923e5a3420ac0",
-          "url": "https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/resolve/4f35024ef590b24c12101abfa5184c7fbb5f7299/inference.onnx"
+          "sha256": "7783d40db0a9a09a6c8bdd35bc707132b1308d6ad03e03e5ec174b8c14ca0920",
+          "url": "https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/resolve/56787d99816ae8a26017a04a3daf359a74900c3f/inference.onnx"
         },
         {
           "path": "assets/ocr/models/orient.onnx",
@@ -56,13 +56,13 @@
           "path": "assets/ocr/models/Metrika-Labs-LICENSE.txt",
           "size": 11343,
           "sha256": "7cee4a0f79107556a3e2db609b15655d07925497ecea3b66c21f43b58ef1616e",
-          "url": "https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/resolve/4f35024ef590b24c12101abfa5184c7fbb5f7299/LICENSE"
+          "url": "https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/resolve/56787d99816ae8a26017a04a3daf359a74900c3f/LICENSE"
         },
         {
           "path": "assets/ocr/models/Metrika-Labs-NOTICE.txt",
           "size": 115,
           "sha256": "5a4a4b6c9e20d1a1be7e3a8ae6d0de82e7bbdd983d3c49404fc70c7b0e2e97e5",
-          "url": "https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/resolve/4f35024ef590b24c12101abfa5184c7fbb5f7299/NOTICE"
+          "url": "https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx/resolve/56787d99816ae8a26017a04a3daf359a74900c3f/NOTICE"
         }
       ]
     },

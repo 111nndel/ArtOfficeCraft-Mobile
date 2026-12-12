@@ -132,10 +132,23 @@ jobs:
           retention-days: 7
 
   emulator:
-    name: Android 16 emulator and editor scenarios
+    name: Android ${{ matrix.android }} emulator and editor scenarios
     if: ${{ !startsWith(github.ref, 'refs/heads/codex/release-v') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - android: 16
+            api: 36
+            image: '36'
+            target: google_apis
+          - android: 17
+            api: 37
+            image: '37.0'
+            target: google_apis_ps16k
+            page_size: 16384
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -172,9 +185,13 @@ jobs:
           python tools/structured_ocr.py --abi x86_64 --test-fixtures
       - name: Run real-engine scenarios and ordinary-app checks
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          EXPECTED_ANDROID_API: ${{ matrix.api }}
+          EXPECTED_ANDROID_PAGE_SIZE: ${{ matrix.page_size }}
         with:
           api-level: 36
-          target: google_apis
+          system-image-api-level: ${{ matrix.image }}
+          target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_7
           cores: 2
@@ -189,7 +206,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: android-16-qa
+          name: android-${{ matrix.android }}-qa
           path: |
             build/android-qa/
             build/grid-touch-import-018/

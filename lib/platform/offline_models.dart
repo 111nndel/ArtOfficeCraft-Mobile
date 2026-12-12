@@ -6,6 +6,18 @@ import 'package:flutter/services.dart';
 
 const offlineModelManifestAsset = 'assets/offline-models.json';
 
+/// Supported model interfaces. Versions and artifact hashes live in the manifest.
+enum OfflineModelKind {
+  paddle('paddle', 'paddle-db-ctc-v6-medium-geometry'),
+  russianDocs('russianDocs', 'rdocs-latin-ctc'),
+  dictation('dictation', 'sherpa-nemo-ctc-16k-64');
+
+  const OfflineModelKind(this.id, this.format);
+
+  final String id;
+  final String format;
+}
+
 Future<OfflineModels> loadOfflineModels([AssetBundle? assets]) async {
   final data = jsonDecode(
     await (assets ?? rootBundle).loadString(offlineModelManifestAsset),
@@ -46,10 +58,10 @@ class OfflineModels {
     }
   }
 
-  OfflineModelPack requirePack(String id, String format) {
-    final data = (_data['packs'] as Map<String, dynamic>)[id];
-    if (data is! Map<String, dynamic> || data['format'] != format) {
-      throw FormatException('Incompatible offline model: $id');
+  OfflineModelPack requirePack(OfflineModelKind kind) {
+    final data = (_data['packs'] as Map<String, dynamic>)[kind.id];
+    if (data is! Map<String, dynamic> || data['format'] != kind.format) {
+      throw FormatException('Incompatible offline model: ${kind.id}');
     }
     return OfflineModelPack._(data);
   }
