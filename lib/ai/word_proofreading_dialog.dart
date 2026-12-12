@@ -8,10 +8,13 @@ class WordProofreadingDialog extends StatefulWidget {
     super.key,
     required this.source,
     required this.proofreader,
+    this.before = '',
+    this.after = '',
   });
 
   final String source;
   final LocalProofreader proofreader;
+  final String before, after;
 
   @override
   State<WordProofreadingDialog> createState() => _WordProofreadingDialogState();
@@ -69,7 +72,11 @@ class _WordProofreadingDialogState extends State<WordProofreadingDialog> {
   });
 
   Future<void> _proofread() => _run('Вычитываем текст…', () async {
-    final revised = await widget.proofreader.proofread(widget.source);
+    final revised = await widget.proofreader.proofread(
+      widget.source,
+      before: widget.before,
+      after: widget.after,
+    );
     if (mounted) setState(() => _result = revised);
   });
 

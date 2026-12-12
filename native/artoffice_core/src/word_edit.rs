@@ -142,8 +142,14 @@ fn apply_proofreading(
 fn replace_matches(doc:&mut wordcraft_doc::Document,j:&J,all:bool,proofread:bool)->Result<(),String> {
     let find=j.get("find").and_then(J::as_str).filter(|s|!s.is_empty() && s.len()<=1024).ok_or("Find text must contain 1..1024 bytes")?;
     let replacement=j.get("replacement").and_then(J::as_str).filter(|s|s.len()<=65536 && !s.contains('\0') && !s.contains(wordcraft_doc::para::OBJ)).ok_or("Invalid replacement text")?;
-    if proofread && replacement.len() > 4096 {
-        return Err("Proofreading replacement exceeds 4 KiB".into())
+    if proofread
+        && (replacement.len() > 4096
+            || replacement.trim().is_empty()
+            || replacement.chars().any(|c| {
+                matches!(c, '\u{0}'..='\u{8}' | '\u{a}'..='\u{1f}' | '\u{2028}' | '\u{2029}')
+            }))
+    {
+        return Err("Proofreading requires a nonempty single-line replacement of up to 4 KiB".into());
     }
     let index=if all {None} else {Some(j.get("block").and_then(J::as_u64).and_then(|n|usize::try_from(n).ok()).ok_or("Invalid paragraph index")?)};
     if index.is_some_and(|n|n>=doc.body.len()) {return Err("Paragraph not found".into())}
@@ -419,11 +425,19 @@ mod tests{
          "action": "paragraph", "block": 0, "start": 15, "end": 28,
          "char": {"bold": true}
      })).unwrap();
-     let updated = edit(&styled, json!({
+     let mut request = json!({
          "action": "proofread", "block": 0, "start": 3, "end": text.encode_utf16().count(),
          "find": "We recieved invoice 00123 yesturday.",
          "replacement": "We received invoice 00123 yesterday."
-     })).unwrap();
+     });
+     for invalid in ["", "Amended.\nExtra paragraph.", "Amended.\u{2028}Extra line."] {
+         let mut invalid_request = request.clone();
+         invalid_request["replacement"] = json!(invalid);
+         assert!(edit(&styled, invalid_request).is_err());
+     }
+     let updated = edit(&styled, request.clone()).unwrap();
+     request["replacement"] = json!("Cannot apply to text that changed.");
+     assert!(edit(&updated, request).is_err());
      let doc = wordcraft_docx::read(&updated).unwrap();
      let para = doc.body[0].as_para().unwrap();
      assert_eq!(para.text, "😀 We received invoice 00123 yesterday.");

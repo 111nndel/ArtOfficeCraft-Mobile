@@ -3,9 +3,11 @@
 Edit an editable paragraph and open **Review → Offline proofreading**. The
 tool uses the selected text, or the current paragraph when the selection is
 empty. It accepts Russian and English text, including mixed passages up to
-600 UTF-16 code units and 1,024 UTF-8 bytes. Review the suggestion before applying
-it. Undo works through the editor's document history. Unchanged text keeps its
-original Word formatting.
+600 UTF-16 code units and 1,024 UTF-8 bytes. Nearby text in the same paragraph
+helps the model check grammar and punctuation at the selection edges. Review the
+original and suggested text before applying the spelling, grammar, syntax and
+punctuation corrections. The edit replaces the selection and can be undone through
+the document history. Unchanged text keeps its original Word formatting.
 
 The optional [Qwen3.5-2B Q4_K_M model](https://huggingface.co/SoAIHQ/Qwen3.5-2B-GGUF)
 takes 1.31 GB. Omnialldoc downloads the pinned model only after the user requests it,

@@ -351,14 +351,18 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
 
   Future<void> proofread() async {
     final id = activeBlock;
-    if (id == null || busy || operationPending) return;
+    final original = document;
+    if (id == null || original == null || busy || operationPending) return;
     final before = inline.text;
     final selection = inline.selection;
-    final selected = selection.isValid && !selection.isCollapsed;
+    final selected =
+        selection.isValid &&
+        !selection.isCollapsed &&
+        selection.end <= before.length;
     final start = selected ? selection.start : 0;
     final end = selected ? selection.end : before.length;
     final source = before.substring(start, end);
-    if (!isProofreadingInput(source) || utf8.encode(source).length > 1024) {
+    if (!isProofreadingInput(source)) {
       inform('Выделите короткий фрагмент одного абзаца для вычитки.');
       return;
     }
@@ -368,11 +372,14 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
       barrierDismissible: false,
       builder: (_) => WordProofreadingDialog(
         source: source,
+        before: before.substring(0, start),
+        after: before.substring(end),
         proofreader: LocalProofreader(widget.storage),
       ),
     );
     if (!mounted ||
         proposed == null ||
+        !identical(document, original) ||
         activeBlock != id ||
         inline.text != before ||
         !validProofreading(source, proposed)) {
@@ -391,10 +398,12 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
       await updatePreview(updated.bytes, preview: updated.preview);
       if (!mounted) return;
       history.push(previous);
-      setState(() {
-        changed = true;
-        selectedBlock = id;
-      });
+      setState(() => changed = true);
+      startInline(
+        blocks[textIndex.positionOf(id)!],
+        focus: false,
+        selection: TextSelection.collapsed(offset: start + proposed.length),
+      );
     });
   }
 
