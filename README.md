@@ -2,7 +2,7 @@
 
 An independent offline office preview for Android ARM64, Windows x64 and Linux x64. Flutter provides the interface and Rust engines handle DOCX, XLSX, PPTX and PDF.
 
-**Current source version — 0.78.0.**
+**Current source version — 0.78.1.**
 
 [Download previews](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases)
 · [Portable desktop instructions](docs/desktop-portable.txt)
@@ -72,7 +72,7 @@ PDF prioritizes visible pages during rapid navigation and reuses cached previews
 PowerPoint can bring selected objects to the front or send them to the back.
 Excel calculates its read-ahead window when it needs to fetch cells.
 PDF text notes support editing and deletion from the comment list.
-See the [0.78.0 release notes and limits](docs/release-0.78.0-alpha.1.md).
+See the [0.78.1 release notes and limits](docs/release-0.78.1-alpha.1.md).
 See [capture and recognition](docs/capture.md) for photo, dictation and export.
 The workflow also runs the editors on an Android 16 emulator hosted by GitHub;
 future tagged publication requires that job to pass. See

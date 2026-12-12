@@ -48,6 +48,9 @@ Future<void> main() async {
           : MobileDocumentFiles.saveData,
     ),
   );
+  if (Platform.isAndroid || isDesktopBundle) {
+    unawaited(removeRetiredModelCache(storage));
+  }
 }
 
 class OmnialldocApp extends StatefulWidget {

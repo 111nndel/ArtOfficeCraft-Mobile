@@ -44,7 +44,16 @@ void main() {
     await storage.writeReadingMode('pdf', ReadingMode.continuous.name);
     await storage.writeReadingMode('deck', ReadingMode.vertical.name);
 
+    final obsolete = await Directory('${root.path}/local-proofreader').create();
+    await File('${obsolete.path}/cached.gguf').writeAsString('old model');
     final restarted = DirectoryApplicationStorage(Directory(root.path));
+    await removeRetiredModelCache(restarted);
+    expect(await obsolete.exists(), isFalse);
+    if (!Platform.isWindows) {
+      final alias = await Link(obsolete.path).create(root.path);
+      await removeRetiredModelCache(restarted);
+      expect(await alias.exists(), isTrue);
+    }
     final nextTheme = ThemeSettings(storage: restarted);
     final nextLanguage = LanguageSettings(storage: restarted);
     final nextWorkspace = WorkspaceStore(storage: restarted);

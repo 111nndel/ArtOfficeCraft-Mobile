@@ -10,6 +10,20 @@ abstract interface class ApplicationStorage {
   Future<void> writeReadingMode(String format, String mode);
 }
 
+/// Reclaim an old model download without following a link outside the workspace.
+Future<void> removeRetiredModelCache(ApplicationStorage storage) async {
+  try {
+    final root = await storage.workspaceDirectory();
+    final cache = Directory.fromUri(root.uri.resolve('local-proofreader'));
+    if (await FileSystemEntity.type(cache.path, followLinks: false) ==
+        FileSystemEntityType.directory) {
+      await cache.delete(recursive: true);
+    }
+  } on Exception {
+    // An in-use cache or unavailable drive can be retried at the next launch.
+  }
+}
+
 /// Android supplies the private workspace directory.
 final class AndroidApplicationStorage with _ReadingModeFiles {
   const AndroidApplicationStorage();
