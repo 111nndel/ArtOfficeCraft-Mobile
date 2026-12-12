@@ -88,12 +88,13 @@ def main():
     from rewrite_release_metadata import notes_for
     current_tag = tag or f'v{name}-alpha.1'
     notes = notes_for(current_tag)
-    apk_name = f'Omnialldoc-{name}-arm64-preview.apk'
-    preview_url = (f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}'
-                   f'/releases/download/{current_tag}/{apk_name}')
+    release_url = (f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}'
+                   f'/releases/download/{current_tag}')
     download = ('## Download\n\n'
-                f'- [Android ARM64 preview APK]({preview_url})\n'
-                '- Development preview; check the release assets for SHA-256 checksums.\n\n')
+                f'- [Android ARM64 preview APK]({release_url}/Omnialldoc-{name}-arm64-preview.apk)\n'
+                f'- [Windows x64 portable ZIP]({release_url}/Omnialldoc-Windows-x64.zip)\n'
+                f'- [Linux x64 portable archive]({release_url}/Omnialldoc-Linux-x64.tar.gz)\n'
+                '- See `SHA256SUMS.txt` for the download checksums.\n\n')
     notes = notes.replace('## Known Limitations', download + '## Known Limitations', 1)
     notes += ('\n\n## Build & Verification\n\n'
               '- Flutter unit/widget tests, Rust tests and APK package checks passed.\n'
