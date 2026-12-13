@@ -105,6 +105,25 @@ def emulator_onnx_runtime(variant='debug'):
             target.unlink()
 
 
+@contextmanager
+def offline_radios(adb):
+    disabled = []
+    try:
+        for radio in ('wifi', 'data'):
+            capture([*adb, 'shell', 'svc', radio, 'disable'])
+            disabled.append(radio)
+        yield
+    finally:
+        active_error = sys.exc_info()[1]
+        for radio in disabled:
+            try:
+                capture([*adb, 'shell', 'svc', radio, 'enable'])
+            except (OSError, subprocess.SubprocessError) as restore_error:
+                if active_error is None:
+                    raise
+                active_error.add_note(f'Could not restore {radio}: {restore_error}')
+
+
 def dictation_check(device, adb, output):
     target = 'integration_test/gigaam_microphone_test.dart'
     apk = ROOT / 'build/app/outputs/flutter-apk/app-debug.apk'
@@ -124,16 +143,11 @@ def dictation_check(device, adb, output):
                             f"run-as {package} sh -c 'cat > files/workspace/{path.name}'"],
                            stdin=image, check=True, timeout=30)
     # ADB forwarding is available with both device network radios disabled.
-    for radio in ('wifi', 'data'):
-        capture([*adb, 'shell', 'svc', radio, 'disable'])
-    try:
+    with offline_radios(adb):
         run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds',
              '--driver=test_driver/ci_integration.dart', f'--target={target}',
              f'--use-application-binary={apk}', '-d', device],
             output / 'gigaam-microphone.log')
-    finally:
-        for radio in ('wifi', 'data'):
-            capture([*adb, 'shell', 'svc', radio, 'enable'])
 
 
 def release_structured_ocr_check(adb, sdk, output):
@@ -307,7 +321,7 @@ def update_checks(device, adb, apks, private, key, build_tools, output):
 
 def checks(device, output, *, recognition_only=False, release_ocr_only=False):
     if not re.fullmatch(r'emulator-\d+', device):
-        raise ValueError('Use a disposable emulator, not a physical device')
+        raise ValueError('Use a disposable QA emulator')
     sdk = Path(os.environ['ANDROID_HOME'])
     adb = [str(sdk / 'platform-tools/adb'), '-s', device]
     api = int(capture([*adb, 'shell', 'getprop', 'ro.build.version.sdk']))

@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
@@ -14,6 +15,19 @@ spec.loader.exec_module(qa)
 
 
 class AndroidChecksTests(unittest.TestCase):
+    def test_offline_cleanup_preserves_the_original_failure(self):
+        adb = ['adb', '-s', 'emulator-5554']
+        disconnected = subprocess.CalledProcessError(1, adb)
+        with patch.object(qa, 'capture', side_effect=[None, None, disconnected, disconnected]) as capture:
+            with self.assertRaisesRegex(RuntimeError, 'OCR check failed') as error:
+                with qa.offline_radios(adb):
+                    raise RuntimeError('OCR check failed')
+        self.assertEqual(capture.call_count, 4)
+        self.assertEqual([call.args[0][-2:] for call in capture.call_args_list],
+                         [['wifi', 'disable'], ['data', 'disable'],
+                          ['wifi', 'enable'], ['data', 'enable']])
+        self.assertEqual(len(error.exception.__notes__), 2)
+
     def test_manifest_is_restored_byte_for_byte_when_a_suite_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -1,5 +1,5 @@
-// Ordinary Android 16 app: recent copies survive restart and an optional APK update.
-// Uses only a dedicated emulator and generated QA files under Download/AOC-QA-018.
+// Ordinary Android app: recent copies survive restart and an optional APK update.
+// Uses only a dedicated emulator and generated QA files under Download/AOC-QA-021.
 // Run: node tools/test_recent_imports.js emulator-5582 baseline.apk [update.apk]
 const fs=require('fs'), path=require('path'), cp=require('child_process');
 const device=process.argv[2], apk=process.argv[3], update=process.argv[4];
@@ -23,7 +23,12 @@ function nodes(){
 }
 async function waitFor(pattern,label=String(pattern)){
   const end=Date.now()+20000;
-  while(Date.now()<end){const n=nodes().find(n=>typeof pattern==='function'?pattern(n):pattern instanceof RegExp?pattern.test(n.label):n.label===pattern);if(n)return n;await pause(150);}
+  while(Date.now()<end){
+    const visible=nodes();
+    const match=visible.find(n=>typeof pattern==='function'?pattern(n,visible):pattern instanceof RegExp?pattern.test(n.label):n.label===pattern);
+    if(match)return match;
+    await pause(150);
+  }
   throw Error(`UI not found: ${label}`);
 }
 function rect(n){const m=/\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(n.bounds||'');if(!m)throw Error('Missing bounds');return {x:+m[1],y:+m[2],w:+m[3]-m[1],h:+m[4]-m[2]};}
@@ -89,11 +94,24 @@ async function historyAction(label) {
   tap(await reveal('Recent file actions'));
   tap(await waitFor(label));
 }
-async function clearHistory() {
+async function clearHistory({undo = false} = {}) {
   await historyAction('Clear all recents');
   await waitFor('Clear all recents?');
   tap(await waitFor('Clear'));
-  await waitFor('Removed from recents');
+  if (undo) {
+    await undoHistoryRemoval();
+  } else {
+    await waitFor('Removed from recents');
+  }
+}
+
+async function undoHistoryRemoval() {
+  // Reading the notice and its action in separate UI dumps can exhaust its five seconds.
+  const undo = await waitFor((node, visible) => node.label === 'Undo' &&
+    node.enabled === 'true' &&
+    visible.some(item => item.label.split('\n').includes('Removed from recents')),
+  'Undo in removal notice');
+  tap(undo);
 }
 
 (async()=>{
@@ -152,13 +170,11 @@ async function clearHistory() {
   tap(await reveal('Select all'));
   await waitFor('Selected: 2');
   tap(await waitFor('Remove from recents'));
-  await waitFor('Removed from recents');
-  tap(await waitFor('Undo'));
+  await undoHistoryRemoval();
   await reveal(n=>n.label.startsWith(second));
 
   await freshHome();
-  await clearHistory();
-  tap(await waitFor('Undo'));
+  await clearHistory({undo: true});
   await reveal(n=>n.label.startsWith(second));
   await freshHome();
   await clearHistory();
@@ -215,6 +231,6 @@ async function clearHistory() {
   await findTestCopies();
   await expectOlderFirst();
 
-  const result={passed:true,device,api:36,installedUpdate:Boolean(update),files:[first,second],checks:['real Android file picker','second import from inside editor','force-stop and fresh process','both recent copies retained','both copies reopened','clear cancellation retains history','long press and batch removal with undo','clear all with undo','cleared history survives restart','favorites retained','hidden copy reopened from Files','reopened copy returns to recents without a duplicate','single entry removal','history feedback absent in editors','history feedback expires without restoring entries','file sort survives force-stop']};
+  const result={passed:true,device,api:Number(command(['shell','getprop','ro.build.version.sdk']).trim()),installedUpdate:Boolean(update),files:[first,second],checks:['real Android file picker','second import from inside editor','force-stop and fresh process','both recent copies retained','both copies reopened','clear cancellation retains history','long press and batch removal with undo','clear all with undo','cleared history survives restart','favorites retained','hidden copy reopened from Files','reopened copy returns to recents without a duplicate','single entry removal','history feedback absent in editors','history feedback expires without restoring entries','file sort survives force-stop']};
   fs.writeFileSync(path.join(proof,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});
