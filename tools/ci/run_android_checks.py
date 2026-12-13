@@ -138,7 +138,7 @@ def dictation_check(device, adb, output):
 
 def release_structured_ocr_check(adb, sdk, output):
     """Exercise JNI after R8 with the same private service and QA app identity."""
-    package = 'ai.artofficecraft.artofficecraft_mobile.qa7'
+    package = 'ai.artofficecraft.artofficecraft_mobile.qa8'
     activity = 'ai.artofficecraft.artofficecraft_mobile.MainActivity'
     target = 'integration_test/structured_ocr_release_probe.dart'
     source = ROOT / 'build/app/outputs/flutter-apk/app-release.apk'
