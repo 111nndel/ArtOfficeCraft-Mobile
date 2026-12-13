@@ -1,11 +1,10 @@
-// Real updater UI and system installer on a disposable Android emulator.
+// Real updater UI and system installer on a disposable Android 16 emulator.
 const fs=require('fs'),path=require('path'),cp=require('child_process');
-const {isQaDevice, commandTimeout}=require('./ci/android_qa_device');
 const device=process.argv[2],apk=process.argv[3],fixture=JSON.parse(fs.readFileSync(process.argv[4]));
-if(!isQaDevice(device))throw Error('Use a dedicated emulator');
+if(!/^emulator-\d+$/.test(device||''))throw Error('Use a dedicated emulator');
 const adb=path.join(process.env.ANDROID_HOME,'platform-tools/adb'),pkg='ai.artofficecraft.artofficecraft_mobile';
 const proof=path.resolve('build/app-update-qa');fs.mkdirSync(proof,{recursive:true});
-function command(args,binary=false){const r=cp.spawnSync(adb,['-s',device,...args],{encoding:binary?undefined:'utf8',timeout:commandTimeout(device,args),maxBuffer:20*1024*1024});if(r.status!==0)throw Error(r.stderr||r.error||r.stdout);return r.stdout;}
+function command(args,binary=false){const r=cp.spawnSync(adb,['-s',device,...args],{encoding:binary?undefined:'utf8',timeout:30000,maxBuffer:20*1024*1024});if(r.status!==0)throw Error(r.stderr||r.error||r.stdout);return r.stdout;}
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 function nodes(){
  const dumpPath='/data/local/tmp/aoc-updates.xml';

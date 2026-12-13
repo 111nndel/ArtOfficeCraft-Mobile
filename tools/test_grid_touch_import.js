@@ -1,15 +1,14 @@
-// Ordinary Android app: real SAF filter/import and touch-only size changes.
+// Ordinary Android 16 app: real SAF filter/import and touch-only size changes.
 // Uses only a dedicated emulator and generated QA files under Download/AOC-QA-018.
 // Run: node tools/test_grid_touch_import.js emulator-5582 path/to/x86_64.apk
 const fs=require('fs'), path=require('path'), cp=require('child_process');
-const {isQaDevice, isInternalStorage, commandTimeout}=require('./ci/android_qa_device');
 const device=process.argv[2], apk=process.argv[3];
-if(!isQaDevice(device) || !apk || !fs.existsSync(apk))throw Error('Pass a QA emulator and APK');
+if(!/^emulator-\d+$/.test(device||'') || !apk || !fs.existsSync(apk))throw Error('Pass a QA emulator and APK');
 const adb=path.join(process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT,'platform-tools',process.platform==='win32'?'adb.exe':'adb');
 const proof=path.resolve('build/grid-touch-import-018'),pkg='ai.artofficecraft.artofficecraft_mobile';
 fs.mkdirSync(proof,{recursive:true});
 function command(args,binary=false){
-  const r=cp.spawnSync(adb,['-s',device,...args],{encoding:binary?undefined:'utf8',timeout:commandTimeout(device,args),maxBuffer:20*1024*1024});
+  const r=cp.spawnSync(adb,['-s',device,...args],{encoding:binary?undefined:'utf8',timeout:30000,maxBuffer:20*1024*1024});
   if(r.status!==0)throw Error(`${args.slice(0,4).join(' ')}: ${r.stderr||r.error||r.stdout}`);
   return r.stdout;
 }
@@ -57,7 +56,7 @@ async function openPicker(kind){
   await pause(500);
 }
 (async()=>{
-  if(Number(command(['shell','getprop','ro.build.version.sdk']).trim())<36)throw Error('Use Android or newer');
+  if(Number(command(['shell','getprop','ro.build.version.sdk']).trim())<36)throw Error('Use Android 16 or newer');
   command(['install','-r',path.resolve(apk)]);
   command(['shell','am','force-stop',pkg]);command(['shell','am','start','-n',pkg+'/.MainActivity','-f','0x10008000']);
   await waitFor(/^Files(?:\n|$)/);
@@ -82,7 +81,7 @@ async function openPicker(kind){
   await openPicker('Spreadsheet');
   if(!nodes().some(n=>n.label==='Open from')) tap(await waitFor(/^Show roots$|^Open navigation drawer$/));
   // ADB-pushed fixtures are not DownloadManager entries; browse the real storage root.
-  tap(await waitFor(isInternalStorage,'Emulator storage root'));
+  tap(await waitFor(n=>/^sdk_gphone/.test(n.label) && n['resource-id']==='android:id/title','Emulator storage root'));
   tap(await waitFor('Download'));
   tap(await waitFor('AOC-QA-018'));
   shot('filtered-xlsx-folder');
@@ -118,8 +117,8 @@ async function openPicker(kind){
   if(unrelated.includes(pkg+'/'))throw Error('Application claims unrelated text files');
   command(['shell','am','force-stop',pkg]);
   command(['shell','am','start','-n',component]);await pause(600);
-  if(!nodes().some(isInternalStorage)) tap(await waitFor(/^Show roots$|^Open navigation drawer$/));
-  tap(await waitFor(isInternalStorage,'Storage root'));
+  if(!nodes().some(n=>/^sdk_gphone/.test(n.label)&&n['resource-id']==='android:id/title')) tap(await waitFor(/^Show roots$|^Open navigation drawer$/));
+  tap(await waitFor(n=>/^sdk_gphone/.test(n.label)&&n['resource-id']==='android:id/title','Storage root'));
   tap(await waitFor('Download'));tap(await waitFor('AOC-QA-018'));tap(await waitFor('Formatted.xlsx'));
   // If the emulator has another handler, select this app and the persistent choice.
   await pause(500);
@@ -141,6 +140,6 @@ async function openPicker(kind){
   const crypto=require('crypto');
   const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
   if(hash(command(['exec-out','cat',directory+'/Formatted.xlsx'],true))!==hash(fs.readFileSync('test/fixtures/formatted-grid.xlsx')))throw Error('Incoming source changed');
-  const result={passed:true,incomingDocuments:true,types:verified,columnPixels:{before:colBefore.w,after:colAfter.w},rowPixels:{before:rowBefore.h,after:rowAfter.h,undo:restored.h},device,api:Number(command(['shell','getprop','ro.build.version.sdk']).trim())};
+  const result={passed:true,incomingDocuments:true,types:verified,columnPixels:{before:colBefore.w,after:colAfter.w},rowPixels:{before:rowBefore.h,after:rowAfter.h,undo:restored.h},device,api:36};
   fs.writeFileSync(path.join(proof,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

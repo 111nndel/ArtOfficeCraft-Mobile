@@ -1,15 +1,14 @@
 // Ordinary Android app: recent copies survive restart and an optional APK update.
-// Uses only a dedicated emulator and generated QA files under Download/AOC-QA-018.
+// Uses only a dedicated emulator and generated QA files under Download/AOC-QA-021.
 // Run: node tools/test_recent_imports.js emulator-5582 baseline.apk [update.apk]
 const fs=require('fs'), path=require('path'), cp=require('child_process');
-const {isQaDevice, isInternalStorage, commandTimeout}=require('./ci/android_qa_device');
 const device=process.argv[2], apk=process.argv[3], update=process.argv[4];
-if(!isQaDevice(device) || !apk || !fs.existsSync(apk) || (update && !fs.existsSync(update)))throw Error('Pass a QA emulator and APK');
+if(!/^emulator-\d+$/.test(device||'') || !apk || !fs.existsSync(apk) || (update && !fs.existsSync(update)))throw Error('Pass a QA emulator and APK');
 const adb=path.join(process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT,'platform-tools',process.platform==='win32'?'adb.exe':'adb');
 const proof=path.resolve('build/recents-021'),pkg='ai.artofficecraft.artofficecraft_mobile';
 fs.mkdirSync(proof,{recursive:true});
 function command(args,binary=false){
-  const r=cp.spawnSync(adb,['-s',device,...args],{encoding:binary?undefined:'utf8',timeout:commandTimeout(device,args),maxBuffer:20*1024*1024});
+  const r=cp.spawnSync(adb,['-s',device,...args],{encoding:binary?undefined:'utf8',timeout:30000,maxBuffer:20*1024*1024});
   if(r.status!==0)throw Error(`${args.slice(0,4).join(' ')}: ${r.stderr||r.error||r.stdout}`);
   return r.stdout;
 }
@@ -52,7 +51,7 @@ async function openPicker(kind){
 }
 async function selectFixture(name) {
   if(!nodes().some(n=>n.label==='Open from')) tap(await waitFor(/^Show roots$|^Open navigation drawer$/));
-  tap(await waitFor(isInternalStorage,'Emulator storage'));
+  tap(await waitFor(n=>/^sdk_gphone/.test(n.label) && n['resource-id']==='android:id/title','Emulator storage'));
   tap(await waitFor('Download'));
   tap(await waitFor('AOC-QA-021'));
   // DocumentsUI may retain grid mode and older fixture files across QA runs.
@@ -116,7 +115,7 @@ async function undoHistoryRemoval() {
 }
 
 (async()=>{
-  if(Number(command(['shell','getprop','ro.build.version.sdk']).trim())<36)throw Error('Use Android or newer');
+  if(Number(command(['shell','getprop','ro.build.version.sdk']).trim())<36)throw Error('Use Android 16 or newer');
   command(['install','-r',path.resolve(apk)]);
   command(['shell','am','force-stop',pkg]);
   command(['shell','am','start','-n',pkg+'/.MainActivity','-f','0x10008000']);
