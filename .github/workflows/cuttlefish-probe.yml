@@ -33,7 +33,13 @@ jobs:
           cvd fetch --default_build=aosp-android-latest-release/aosp_cf_x86_64_only_phone-userdebug --target_directory="$probe"
           sudo -u "$USER" -- id
           trap 'sudo -u "$USER" -- cvd stop || true' EXIT
-          sudo -u "$USER" -- cvd create --host_path="$probe" --product_path="$probe" --gpu_mode=guest_swiftshader --start_webrtc=false
+          ls -l /dev/kvm /dev/vhost-vsock /dev/net/tun || true
+          if ! sudo -u "$USER" -- cvd create --host_path="$probe" --product_path="$probe" --gpu_mode=guest_swiftshader --start_webrtc=false; then
+            sudo -u "$USER" -- cvd logs || true
+            find "$HOME/cuttlefish" "$probe" -type f \( -name launcher.log -o -name kernel.log \) \
+              -exec sh -c 'printf "%s\n" "$1"; tail -60 "$1"' sh {} \; 2>/dev/null || true
+            exit 1
+          fi
           adb="$ANDROID_HOME/platform-tools/adb"
           "$adb" connect 127.0.0.1:6520
           timeout 120s "$adb" -s 127.0.0.1:6520 wait-for-device
