@@ -234,6 +234,27 @@ jobs:
           "$adb" -s "$device" shell settings put secure spell_checker_enabled 0
           timeout 25s "$adb" -s "$device" exec-out screencap -p > build/android-qa/emulator-boot.png
           python3 -c 'from pathlib import Path; assert Path("build/android-qa/emulator-boot.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")'
+          # The Cuttlefish Package Installer can stall when streaming a large APK
+          # through the Binder shell. Normal ADB file transfer is fast on this guest.
+          export CVD_REAL_ADB="$adb"
+          qa_sdk="$RUNNER_TEMP/omnialldoc-qa-sdk"
+          mkdir -p "$qa_sdk/platform-tools"
+          for entry in "$ANDROID_HOME"/*; do
+            if [[ "${entry##*/}" != platform-tools ]]; then
+              ln -s "$entry" "$qa_sdk/"
+            fi
+          done
+          cat > "$qa_sdk/platform-tools/adb" <<'ADB_WRAPPER'
+          #!/usr/bin/env bash
+          if [[ "${1:-}" == -s && "${2:-}" == 127.0.0.1:6520 && "${3:-}" == install ]]; then
+            shift 3
+            exec "$CVD_REAL_ADB" -s 127.0.0.1:6520 install --no-streaming "$@"
+          fi
+          exec "$CVD_REAL_ADB" "$@"
+          ADB_WRAPPER
+          chmod +x "$qa_sdk/platform-tools/adb"
+          export ANDROID_HOME="$qa_sdk"
+          export ANDROID_SDK_ROOT="$qa_sdk"
           python3 tools/ci/run_android_checks.py --device "$device" ${{ github.ref == 'refs/heads/codex/omnialldoc-release-ocr-qa7' && '--release-ocr-only' || '' }}
       - name: Retain Android QA evidence
         if: always()
