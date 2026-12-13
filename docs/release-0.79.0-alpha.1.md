@@ -4,8 +4,8 @@
 
 - Set spacing above or below a paragraph in the DOCX editor. WordCraft writes the values into the DOCX file, and the same controls work on Android, Windows and Linux.
 - The document worker prepares immutable previews before sending them to Flutter, reducing work on the interface thread. Android streams the bundled OCR files to storage instead of loading them into Dart memory.
-- Updated the PP-OCRv6 Medium Cyrillic recognizer. On a sample of 100 difficult Russian text crops, the new recognizer read 68 exactly versus 64 with the previous revision. This comparison measures cropped text recognition on a Linux CPU.
-- Android CI covers API 36 and a 16 KB API 37 system image.
+- Updated the PP-OCRv6 Medium Cyrillic recognizer. On 100 difficult Russian text crops, whole-line matches ignoring whitespace rose from 64 to 68. This comparison measures cropped text recognition on a Linux CPU.
+- CI runs Android API 36 and API 37 scenarios and checks 16 KB alignment of native libraries in the ARM64 APK.
 
 ## Upgrading
 

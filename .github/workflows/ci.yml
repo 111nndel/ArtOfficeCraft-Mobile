@@ -146,12 +146,10 @@ jobs:
             target: google_apis
           - android: 17
             api: 37
-            image: '37.2'
-            target: google_apis_ps16k
-            page_size: 16384
+            image: '37.0'
+            target: aosp_atd
     env:
       EXPECTED_ANDROID_API: ${{ matrix.api }}
-      EXPECTED_ANDROID_PAGE_SIZE: ${{ matrix.page_size }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
