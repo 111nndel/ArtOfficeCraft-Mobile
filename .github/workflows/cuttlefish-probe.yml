@@ -65,3 +65,9 @@ jobs:
           done
           "$adb" -s 127.0.0.1:6520 shell svc wifi enable
           "$adb" -s 127.0.0.1:6520 shell svc data enable
+          # Exercise the transport separately from Package Installer's streaming API.
+          truncate -s 128M "$probe/transfer.bin"
+          time timeout 220s "$adb" -s 127.0.0.1:6520 push -Z "$probe/transfer.bin" /data/local/tmp/cvd-qa-transfer.bin
+          transferred="$("$adb" -s 127.0.0.1:6520 shell stat -c%s /data/local/tmp/cvd-qa-transfer.bin)"
+          test "$transferred" = 134217728
+          "$adb" -s 127.0.0.1:6520 shell rm /data/local/tmp/cvd-qa-transfer.bin
