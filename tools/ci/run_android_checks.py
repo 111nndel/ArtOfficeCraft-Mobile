@@ -124,7 +124,7 @@ def offline_radios(adb):
                 active_error.add_note(f'Could not restore {radio}: {restore_error}')
 
 
-def dictation_check(device, adb, output, drive_flags):
+def dictation_check(device, adb, output):
     target = 'integration_test/gigaam_microphone_test.dart'
     apk = ROOT / 'build/app/outputs/flutter-apk/app-debug.apk'
     run(['flutter', 'build', 'apk', '--debug', '--no-pub',
@@ -144,16 +144,7 @@ def dictation_check(device, adb, output, drive_flags):
                            stdin=image, check=True, timeout=30)
     # ADB forwarding is available with both device network radios disabled.
     with offline_radios(adb):
-        if drive_flags:
-            # Observe the API 37 guest offline before starting any app code.
-            with (output / 'offline-adb.log').open('w') as log:
-                for _ in range(4):
-                    time.sleep(5)
-                    state = capture([*adb, 'shell', 'getprop', 'sys.boot_completed'])
-                    print(f'{time.monotonic():.3f} boot_completed={state}', file=log, flush=True)
-                    if state != '1':
-                        raise RuntimeError('Emulator restarted before offline app checks')
-        run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds', *drive_flags,
+        run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds',
              '--driver=test_driver/ci_integration.dart', f'--target={target}',
              f'--use-application-binary={apk}', '-d', device],
             output / 'gigaam-microphone.log')
@@ -328,8 +319,7 @@ def update_checks(device, adb, apks, private, key, build_tools, output):
                 server.wait()
 
 
-def checks(device, output, *, recognition_only=False, release_ocr_only=False,
-           software_rendering=False):
+def checks(device, output, *, recognition_only=False, release_ocr_only=False):
     if not re.fullmatch(r'emulator-\d+', device):
         raise ValueError('Use a disposable emulator, not a physical device')
     sdk = Path(os.environ['ANDROID_HOME'])
@@ -343,7 +333,6 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False,
     if expected_api and api != int(expected_api):
         raise ValueError(f'Expected Android API {expected_api}, got {api}')
     output.mkdir(parents=True, exist_ok=True)
-    drive_flags = ('--enable-software-rendering', '--no-enable-impeller') if software_rendering else ()
     report = {'device': device, 'api': api, 'abi': abi, 'pageSize': page_size, 'passed': False,
               'source': os.environ.get('GITHUB_SHA'), 'suites': []}
     logcat = None
@@ -360,7 +349,7 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False,
             return
         manifest = ROOT / 'android/app/src/debug/AndroidManifest.xml'
         with test_manifest(manifest), emulator_onnx_runtime():
-            dictation_check(device, adb, output, drive_flags)
+            dictation_check(device, adb, output)
             report['gigaamMicrophone'] = True
             report['structuredOcrOffline'] = True
             report['offlineModelPreparation'] = True
@@ -376,7 +365,7 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False,
                 if directory.exists():
                     shutil.rmtree(directory)
                 env = {**os.environ, 'AOC_SCREENSHOTS': str(directory)}
-                run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds', *drive_flags,
+                run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds',
                      '--driver=test_driver/ci_integration.dart',
                      f'--target=integration_test/{suite}_test.dart', '-d', device],
                     output / f'{suite}.log', env=env)
@@ -474,10 +463,9 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False,
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--device', default='emulator-5554')
-    parser.add_argument('--software-rendering', action='store_true')
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--recognition-only', action='store_true')
     modes.add_argument('--release-ocr-only', action='store_true')
     args = parser.parse_args()
     checks(args.device, ROOT / 'build/android-qa', recognition_only=args.recognition_only,
-           release_ocr_only=args.release_ocr_only, software_rendering=args.software_rendering)
+           release_ocr_only=args.release_ocr_only)
