@@ -9,4 +9,8 @@ function isInternalStorage(node) {
     node['resource-id'] === 'android:id/title';
 }
 
-module.exports = {isQaDevice, isInternalStorage};
+function commandTimeout(device, args) {
+  return device === '127.0.0.1:6520' && args[0] === 'install' ? 350000 : 30000;
+}
+
+module.exports = {isQaDevice, isInternalStorage, commandTimeout};

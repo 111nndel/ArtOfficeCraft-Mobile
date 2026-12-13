@@ -220,7 +220,8 @@ jobs:
           trap collect_logs EXIT
           # QEMU runs on the hosted runner without the mount namespaces required by crosvm.
           sudo -u "$USER" -- cvd create --host_path="$guest" --product_path="$guest" \
-            --vm_manager=qemu_cli --gpu_mode=guest_swiftshader --start_webrtc=false
+            --vm_manager=qemu_cli --gpu_mode=guest_swiftshader --start_webrtc=false \
+            --cpus=2 --memory_mb=6144
           adb="$ANDROID_HOME/platform-tools/adb"
           device=127.0.0.1:6520
           "$adb" connect "$device"
@@ -234,8 +235,8 @@ jobs:
           "$adb" -s "$device" shell settings put secure spell_checker_enabled 0
           timeout 25s "$adb" -s "$device" exec-out screencap -p > build/android-qa/emulator-boot.png
           python3 -c 'from pathlib import Path; assert Path("build/android-qa/emulator-boot.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")'
-          # The Cuttlefish Package Installer can stall when streaming a large APK
-          # through the Binder shell. Normal ADB file transfer is fast on this guest.
+          # The guest stalled in the compressed ADB sync of a full APK.
+          # Stage APKs with the uncompressed sync used by the transfer probe.
           export CVD_REAL_ADB="$adb"
           qa_sdk="$RUNNER_TEMP/omnialldoc-qa-sdk"
           mkdir -p "$qa_sdk/platform-tools"
@@ -244,13 +245,28 @@ jobs:
               ln -s "$entry" "$qa_sdk/"
             fi
           done
+          for entry in "$ANDROID_HOME/platform-tools/"*; do
+            if [[ "${entry##*/}" != adb ]]; then
+              ln -s "$entry" "$qa_sdk/platform-tools/"
+            fi
+          done
           cat > "$qa_sdk/platform-tools/adb" <<'ADB_WRAPPER'
           #!/usr/bin/env bash
-          if [[ "${1:-}" == -s && "${2:-}" == 127.0.0.1:6520 && "${3:-}" == install ]]; then
-            shift 3
-            exec "$CVD_REAL_ADB" -s 127.0.0.1:6520 install --no-streaming "$@"
+          set -euo pipefail
+          if [[ "${1:-}" != -s || "${2:-}" != 127.0.0.1:6520 || "${3:-}" != install ]]; then
+            exec "$CVD_REAL_ADB" "$@"
           fi
-          exec "$CVD_REAL_ADB" "$@"
+          shift 3
+          adb=("$CVD_REAL_ADB" -s 127.0.0.1:6520)
+          apk="${@: -1}"
+          remote_dir="$(timeout 30s "${adb[@]}" shell mktemp -d /data/local/tmp/omni-qa.XXXXXX)"
+          [[ "$remote_dir" =~ ^/data/local/tmp/omni-qa\.[[:alnum:]]+$ ]]
+          trap 'timeout 10s "${adb[@]}" shell "rm -f $remote_dir/base.apk; rmdir $remote_dir" >/dev/null 2>&1 || true' EXIT
+          echo "Transferring APK ($(stat -c%s "$apk") bytes) to Cuttlefish" >&2
+          timeout 180s "${adb[@]}" push -Z "$apk" "$remote_dir/base.apk"
+          echo "Installing staged APK on Cuttlefish" >&2
+          shift_count=$(($# - 1))
+          timeout 120s "${adb[@]}" shell pm install "${@:1:shift_count}" "$remote_dir/base.apk"
           ADB_WRAPPER
           chmod +x "$qa_sdk/platform-tools/adb"
           export ANDROID_HOME="$qa_sdk"

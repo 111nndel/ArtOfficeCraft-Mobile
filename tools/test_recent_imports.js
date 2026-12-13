@@ -2,14 +2,14 @@
 // Uses only a dedicated emulator and generated QA files under Download/AOC-QA-018.
 // Run: node tools/test_recent_imports.js emulator-5582 baseline.apk [update.apk]
 const fs=require('fs'), path=require('path'), cp=require('child_process');
-const {isQaDevice, isInternalStorage}=require('./ci/android_qa_device');
+const {isQaDevice, isInternalStorage, commandTimeout}=require('./ci/android_qa_device');
 const device=process.argv[2], apk=process.argv[3], update=process.argv[4];
 if(!isQaDevice(device) || !apk || !fs.existsSync(apk) || (update && !fs.existsSync(update)))throw Error('Pass a QA emulator and APK');
 const adb=path.join(process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT,'platform-tools',process.platform==='win32'?'adb.exe':'adb');
 const proof=path.resolve('build/recents-021'),pkg='ai.artofficecraft.artofficecraft_mobile';
 fs.mkdirSync(proof,{recursive:true});
 function command(args,binary=false){
-  const r=cp.spawnSync(adb,['-s',device,...args],{encoding:binary?undefined:'utf8',timeout:30000,maxBuffer:20*1024*1024});
+  const r=cp.spawnSync(adb,['-s',device,...args],{encoding:binary?undefined:'utf8',timeout:commandTimeout(device,args),maxBuffer:20*1024*1024});
   if(r.status!==0)throw Error(`${args.slice(0,4).join(' ')}: ${r.stderr||r.error||r.stdout}`);
   return r.stdout;
 }
@@ -24,7 +24,12 @@ function nodes(){
 }
 async function waitFor(pattern,label=String(pattern)){
   const end=Date.now()+20000;
-  while(Date.now()<end){const n=nodes().find(n=>typeof pattern==='function'?pattern(n):pattern instanceof RegExp?pattern.test(n.label):n.label===pattern);if(n)return n;await pause(150);}
+  while(Date.now()<end){
+    const visible=nodes();
+    const match=visible.find(n=>typeof pattern==='function'?pattern(n,visible):pattern instanceof RegExp?pattern.test(n.label):n.label===pattern);
+    if(match)return match;
+    await pause(150);
+  }
   throw Error(`UI not found: ${label}`);
 }
 function rect(n){const m=/\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(n.bounds||'');if(!m)throw Error('Missing bounds');return {x:+m[1],y:+m[2],w:+m[3]-m[1],h:+m[4]-m[2]};}
@@ -90,11 +95,24 @@ async function historyAction(label) {
   tap(await reveal('Recent file actions'));
   tap(await waitFor(label));
 }
-async function clearHistory() {
+async function clearHistory({undo = false} = {}) {
   await historyAction('Clear all recents');
   await waitFor('Clear all recents?');
   tap(await waitFor('Clear'));
-  await waitFor('Removed from recents');
+  if (undo) {
+    await undoHistoryRemoval();
+  } else {
+    await waitFor('Removed from recents');
+  }
+}
+
+async function undoHistoryRemoval() {
+  // Reading the notice and its action in separate UI dumps can exhaust its five seconds.
+  const undo = await waitFor((node, visible) => node.label === 'Undo' &&
+    node.enabled === 'true' &&
+    visible.some(item => item.label.split('\n').includes('Removed from recents')),
+  'Undo in removal notice');
+  tap(undo);
 }
 
 (async()=>{
@@ -153,13 +171,11 @@ async function clearHistory() {
   tap(await reveal('Select all'));
   await waitFor('Selected: 2');
   tap(await waitFor('Remove from recents'));
-  await waitFor('Removed from recents');
-  tap(await waitFor('Undo'));
+  await undoHistoryRemoval();
   await reveal(n=>n.label.startsWith(second));
 
   await freshHome();
-  await clearHistory();
-  tap(await waitFor('Undo'));
+  await clearHistory({undo: true});
   await reveal(n=>n.label.startsWith(second));
   await freshHome();
   await clearHistory();

@@ -2,14 +2,14 @@
 // Uses only a dedicated emulator and generated QA files under Download/AOC-QA-018.
 // Run: node tools/test_grid_touch_import.js emulator-5582 path/to/x86_64.apk
 const fs=require('fs'), path=require('path'), cp=require('child_process');
-const {isQaDevice, isInternalStorage}=require('./ci/android_qa_device');
+const {isQaDevice, isInternalStorage, commandTimeout}=require('./ci/android_qa_device');
 const device=process.argv[2], apk=process.argv[3];
 if(!isQaDevice(device) || !apk || !fs.existsSync(apk))throw Error('Pass a QA emulator and APK');
 const adb=path.join(process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT,'platform-tools',process.platform==='win32'?'adb.exe':'adb');
 const proof=path.resolve('build/grid-touch-import-018'),pkg='ai.artofficecraft.artofficecraft_mobile';
 fs.mkdirSync(proof,{recursive:true});
 function command(args,binary=false){
-  const r=cp.spawnSync(adb,['-s',device,...args],{encoding:binary?undefined:'utf8',timeout:30000,maxBuffer:20*1024*1024});
+  const r=cp.spawnSync(adb,['-s',device,...args],{encoding:binary?undefined:'utf8',timeout:commandTimeout(device,args),maxBuffer:20*1024*1024});
   if(r.status!==0)throw Error(`${args.slice(0,4).join(' ')}: ${r.stderr||r.error||r.stdout}`);
   return r.stdout;
 }
