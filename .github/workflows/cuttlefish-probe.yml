@@ -36,7 +36,7 @@ jobs:
           ls -l /dev/kvm /dev/vhost-vsock /dev/net/tun || true
           if ! sudo -u "$USER" -- cvd create --host_path="$probe" --product_path="$probe" --gpu_mode=guest_swiftshader --start_webrtc=false; then
             sudo -u "$USER" -- cvd logs || true
-            find "$HOME/cuttlefish" "$probe" -type f \( -name launcher.log -o -name kernel.log \) \
+            find "/var/tmp/cvd/$(id -u)" -type f \( -name launcher.log -o -name kernel.log -o -name crosvm_openwrt.log \) \
               -exec sh -c 'printf "%s\n" "$1"; tail -60 "$1"' sh {} \; 2>/dev/null || true
             exit 1
           fi
