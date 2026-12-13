@@ -1,0 +1,47 @@
+name: Android 17 Cuttlefish graphics probe
+
+on:
+  push:
+    branches: [checks/android17-cuttlefish]
+
+permissions:
+  contents: read
+
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Install the AOSP Cuttlefish host prerequisites
+        run: |
+          if [[ ! -e /dev/kvm ]]; then
+            sudo modprobe kvm
+            if grep -q GenuineIntel /proc/cpuinfo; then sudo modprobe kvm_intel; else sudo modprobe kvm_amd; fi
+          fi
+          curl -fsSL https://us-apt.pkg.dev/doc/repo-signing-key.gpg |
+            sudo tee /usr/share/keyrings/cuttlefish-artifact-registry.asc >/dev/null
+          echo 'deb [signed-by=/usr/share/keyrings/cuttlefish-artifact-registry.asc] https://us-apt.pkg.dev/projects/android-cuttlefish-artifacts android-cuttlefish main' |
+            sudo tee /etc/apt/sources.list.d/cuttlefish-artifact-registry.list
+          sudo apt-get update
+          sudo apt-get install -y cuttlefish-base
+          sudo usermod -aG kvm,cvdnetwork,render "$USER"
+          cvd version
+      - name: Boot Android 17 and capture the launcher
+        run: |
+          probe="$RUNNER_TEMP/cuttlefish-probe"
+          mkdir -p "$probe"
+          cvd fetch --default_build=aosp-android-latest-release/aosp_cf_x86_64_only_phone-userdebug --target_directory="$probe"
+          trap 'cvd stop || true' EXIT
+          cvd create --host_path="$probe" --product_path="$probe" --gpu_mode=guest_swiftshader --start_webrtc=false
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$adb" connect 127.0.0.1:6520
+          timeout 120s "$adb" -s 127.0.0.1:6520 wait-for-device
+          api="$("$adb" -s 127.0.0.1:6520 shell getprop ro.build.version.sdk)"
+          echo "API $api"
+          test "$api" = 37
+          "$adb" -s 127.0.0.1:6520 shell input keyevent 82
+          for attempt in 1 2 3; do
+            timeout 25s "$adb" -s 127.0.0.1:6520 exec-out screencap -p > "$probe/screen.png"
+            python3 -c 'import sys; from pathlib import Path; assert Path(sys.argv[1]).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")' "$probe/screen.png"
+            sleep 2
+          done
