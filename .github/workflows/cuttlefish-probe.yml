@@ -23,7 +23,7 @@ jobs:
           echo 'deb [signed-by=/usr/share/keyrings/cuttlefish-artifact-registry.asc] https://us-apt.pkg.dev/projects/android-cuttlefish-artifacts android-cuttlefish main' |
             sudo tee /etc/apt/sources.list.d/cuttlefish-artifact-registry.list
           sudo apt-get update
-          sudo apt-get install -y cuttlefish-base
+          sudo apt-get install -y cuttlefish-base qemu-system-x86
           sudo usermod -aG kvm,cvdnetwork,render "$USER"
           cvd version
       - name: Boot Android 17 and capture the launcher
@@ -34,7 +34,7 @@ jobs:
           sudo -u "$USER" -- id
           trap 'sudo -u "$USER" -- cvd stop || true' EXIT
           ls -l /dev/kvm /dev/vhost-vsock /dev/net/tun || true
-          if ! sudo -u "$USER" -- cvd create --host_path="$probe" --product_path="$probe" --gpu_mode=guest_swiftshader --start_webrtc=false; then
+          if ! sudo -u "$USER" -- cvd create --host_path="$probe" --product_path="$probe" --vm_manager=qemu_cli --gpu_mode=guest_swiftshader --start_webrtc=false; then
             sudo -u "$USER" -- cvd logs || true
             find "/var/tmp/cvd/$(id -u)" -type f \( -name launcher.log -o -name kernel.log -o -name crosvm_openwrt.log \) \
               -exec sh -c 'printf "%s\n" "$1"; tail -60 "$1"' sh {} \; 2>/dev/null || true
