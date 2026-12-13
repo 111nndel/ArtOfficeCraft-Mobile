@@ -1,9 +1,10 @@
-// Ordinary Android 16 app: recent copies survive restart and an optional APK update.
+// Ordinary Android app: recent copies survive restart and an optional APK update.
 // Uses only a dedicated emulator and generated QA files under Download/AOC-QA-018.
 // Run: node tools/test_recent_imports.js emulator-5582 baseline.apk [update.apk]
 const fs=require('fs'), path=require('path'), cp=require('child_process');
+const {isQaDevice, isInternalStorage}=require('./ci/android_qa_device');
 const device=process.argv[2], apk=process.argv[3], update=process.argv[4];
-if(!/^emulator-\d+$/.test(device||'') || !apk || !fs.existsSync(apk) || (update && !fs.existsSync(update)))throw Error('Pass a QA emulator and APK');
+if(!isQaDevice(device) || !apk || !fs.existsSync(apk) || (update && !fs.existsSync(update)))throw Error('Pass a QA emulator and APK');
 const adb=path.join(process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT,'platform-tools',process.platform==='win32'?'adb.exe':'adb');
 const proof=path.resolve('build/recents-021'),pkg='ai.artofficecraft.artofficecraft_mobile';
 fs.mkdirSync(proof,{recursive:true});
@@ -46,7 +47,7 @@ async function openPicker(kind){
 }
 async function selectFixture(name) {
   if(!nodes().some(n=>n.label==='Open from')) tap(await waitFor(/^Show roots$|^Open navigation drawer$/));
-  tap(await waitFor(n=>/^sdk_gphone/.test(n.label) && n['resource-id']==='android:id/title','Emulator storage'));
+  tap(await waitFor(isInternalStorage,'Emulator storage'));
   tap(await waitFor('Download'));
   tap(await waitFor('AOC-QA-021'));
   // DocumentsUI may retain grid mode and older fixture files across QA runs.
@@ -97,7 +98,7 @@ async function clearHistory() {
 }
 
 (async()=>{
-  if(Number(command(['shell','getprop','ro.build.version.sdk']).trim())<36)throw Error('Use Android 16 or newer');
+  if(Number(command(['shell','getprop','ro.build.version.sdk']).trim())<36)throw Error('Use Android or newer');
   command(['install','-r',path.resolve(apk)]);
   command(['shell','am','force-stop',pkg]);
   command(['shell','am','start','-n',pkg+'/.MainActivity','-f','0x10008000']);
@@ -215,6 +216,6 @@ async function clearHistory() {
   await findTestCopies();
   await expectOlderFirst();
 
-  const result={passed:true,device,api:36,installedUpdate:Boolean(update),files:[first,second],checks:['real Android file picker','second import from inside editor','force-stop and fresh process','both recent copies retained','both copies reopened','clear cancellation retains history','long press and batch removal with undo','clear all with undo','cleared history survives restart','favorites retained','hidden copy reopened from Files','reopened copy returns to recents without a duplicate','single entry removal','history feedback absent in editors','history feedback expires without restoring entries','file sort survives force-stop']};
+  const result={passed:true,device,api:Number(command(['shell','getprop','ro.build.version.sdk']).trim()),installedUpdate:Boolean(update),files:[first,second],checks:['real Android file picker','second import from inside editor','force-stop and fresh process','both recent copies retained','both copies reopened','clear cancellation retains history','long press and batch removal with undo','clear all with undo','cleared history survives restart','favorites retained','hidden copy reopened from Files','reopened copy returns to recents without a duplicate','single entry removal','history feedback absent in editors','history feedback expires without restoring entries','file sort survives force-stop']};
   fs.writeFileSync(path.join(proof,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

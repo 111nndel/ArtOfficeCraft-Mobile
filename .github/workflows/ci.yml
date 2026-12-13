@@ -146,8 +146,6 @@ jobs:
             target: google_apis
           - android: 17
             api: 37
-            image: '37.0'
-            target: aosp_atd
     env:
       EXPECTED_ANDROID_API: ${{ matrix.api }}
     steps:
@@ -203,63 +201,39 @@ jobs:
           script: python3 tools/ci/run_android_checks.py ${{ github.ref == 'refs/heads/codex/omnialldoc-release-ocr-qa7' && '--release-ocr-only' || '' }}
       - name: Run Android 17 editor and compatibility checks
         if: matrix.android == 17
-        env:
-          AVD_IMAGE: system-images;android-${{ matrix.image }};${{ matrix.target }};x86_64
         run: |
-          bash tools/ci/install_android.sh 'cmdline-tools;22.0' emulator platform-tools "$AVD_IMAGE"
+          curl -fsSL https://us-apt.pkg.dev/doc/repo-signing-key.gpg |
+            sudo tee /usr/share/keyrings/cuttlefish-artifact-registry.asc >/dev/null
+          echo 'deb [signed-by=/usr/share/keyrings/cuttlefish-artifact-registry.asc] https://us-apt.pkg.dev/projects/android-cuttlefish-artifacts android-cuttlefish main' |
+            sudo tee /etc/apt/sources.list.d/cuttlefish-artifact-registry.list
+          sudo apt-get update
+          sudo apt-get install -y cuttlefish-base=1.57.15 qemu-system-x86
+          sudo usermod -aG kvm,cvdnetwork,render "$USER"
+          guest="$RUNNER_TEMP/omnialldoc-cuttlefish"
+          mkdir -p "$guest"
+          cvd fetch --default_build=17174557/aosp_cf_x86_64_only_phone-userdebug --target_directory="$guest"
+          collect_logs() {
+            find "/var/tmp/cvd/$(id -u)" -name launcher.log -type f \
+              -exec tail -120 {} \; > build/android-qa/cuttlefish.log 2>/dev/null || true
+            sudo -u "$USER" -- cvd stop || true
+          }
+          trap collect_logs EXIT
+          # QEMU runs on the hosted runner without the mount namespaces required by crosvm.
+          sudo -u "$USER" -- cvd create --host_path="$guest" --product_path="$guest" \
+            --vm_manager=qemu_cli --gpu_mode=guest_swiftshader --start_webrtc=false
           adb="$ANDROID_HOME/platform-tools/adb"
-          "$adb" start-server
-          export ANDROID_AVD_HOME="$RUNNER_TEMP/omnialldoc-avd"
-          mkdir -p "$ANDROID_AVD_HOME"
-          "$ANDROID_HOME/cmdline-tools/22.0/bin/avdmanager" create avd --force \
-            --name omnialldoc-api37 --package "$AVD_IMAGE" --device pixel_7 <<< no
-          config="$ANDROID_AVD_HOME/omnialldoc-api37.avd/config.ini"
-          # Older avdmanager versions write android-0 for major.minor image names.
-          grep -Fx 'target=android-${{ matrix.image }}' "$ANDROID_AVD_HOME/omnialldoc-api37.ini"
-          sed -i '/^hw.cpu.ncore=/d; /^vm.heapSize=/d; /^disk.dataPartition.size=/d' "$config"
-          printf '\nhw.cpu.ncore=2\nvm.heapSize=512M\ndisk.dataPartition.size=8G\n' >> "$config"
-          # The API 37 ranchu mapper cannot read color buffers through DMA.
-          # Disable the host features that advertise the DMA readback path.
-          df -h "$RUNNER_TEMP" "$ANDROID_HOME"
-          "$ANDROID_HOME/emulator/emulator" -avd omnialldoc-api37 -port 5554 \
-            -memory 3072 -no-window -gpu software -no-snapshot \
-            -feature -Vulkan,-HasSharedSlotsHostMemoryAllocator,-GLDirectMem \
-            -noaudio -no-boot-anim -camera-back emulated -camera-front none \
-            > build/android-qa/emulator.log 2>&1 &
-          emulator_pid=$!
-          trap 'df -h "$RUNNER_TEMP" "$ANDROID_HOME"; kill "$emulator_pid" 2>/dev/null || true' EXIT
-          device=emulator-5554
-          ready=0
-          # API 37 can report boot completed before the input service responds.
-          for attempt in {1..120}; do
-            if ! kill -0 "$emulator_pid" 2>/dev/null; then
-              tail -40 build/android-qa/emulator.log
-              exit 1
-            fi
-            if [[ "$("$adb" -s "$device" shell getprop sys.boot_completed 2>/dev/null)" == 1 ]] &&
-                "$adb" -s "$device" shell input keyevent 82 >/dev/null 2>&1; then
-              ready=1
-              break
-            fi
-            sleep 5
-          done
-          test "$ready" = 1
-          "$adb" -s "$device" shell df -h /data
+          device=127.0.0.1:6520
+          "$adb" connect "$device"
+          timeout 120s "$adb" -s "$device" wait-for-device
+          "$adb" -s "$device" shell input keyevent 82
+          "$adb" -s "$device" shell wm size 1080x2400
+          "$adb" -s "$device" shell wm density 420
           for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
             "$adb" -s "$device" shell settings put global "$setting" 0.0
           done
           "$adb" -s "$device" shell settings put secure spell_checker_enabled 0
-          # Three-button navigation avoids the emulator's gesture-bar sampling
-          # path when the runner's graphics mapper reads back a frame.
-          "$adb" -s "$device" shell cmd overlay enable-exclusive --category \
-            com.android.internal.systemui.navbar.threebutton
-          # Detect a broken guest graphics mapper before building the app.
-          if ! timeout 25s "$adb" -s "$device" exec-out screencap -p > build/android-qa/emulator-boot.png ||
-              ! python3 -c 'from pathlib import Path; assert Path("build/android-qa/emulator-boot.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")'; then
-            timeout 15s "$adb" -s "$device" logcat -b crash -d > build/android-qa/graphics-crash.txt || true
-            echo 'API 37 emulator could not capture a screen'
-            exit 1
-          fi
+          timeout 25s "$adb" -s "$device" exec-out screencap -p > build/android-qa/emulator-boot.png
+          python3 -c 'from pathlib import Path; assert Path("build/android-qa/emulator-boot.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")'
           python3 tools/ci/run_android_checks.py --device "$device" ${{ github.ref == 'refs/heads/codex/omnialldoc-release-ocr-qa7' && '--release-ocr-only' || '' }}
       - name: Retain Android QA evidence
         if: always()

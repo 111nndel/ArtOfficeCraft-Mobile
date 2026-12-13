@@ -144,6 +144,12 @@ def dictation_check(device, adb, output):
                            stdin=image, check=True, timeout=30)
     # ADB forwarding is available with both device network radios disabled.
     with offline_radios(adb):
+        if device == '127.0.0.1:6520':
+            deadline = time.monotonic() + 15
+            while 'Active default network: none' not in capture([*adb, 'shell', 'dumpsys', 'connectivity']):
+                if time.monotonic() >= deadline:
+                    raise RuntimeError('The Cuttlefish guest still has a default network')
+                time.sleep(1)
         run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds',
              '--driver=test_driver/ci_integration.dart', f'--target={target}',
              f'--use-application-binary={apk}', '-d', device],
@@ -320,14 +326,18 @@ def update_checks(device, adb, apks, private, key, build_tools, output):
 
 
 def checks(device, output, *, recognition_only=False, release_ocr_only=False):
-    if not re.fullmatch(r'emulator-\d+', device):
-        raise ValueError('Use a disposable emulator, not a physical device')
+    cuttlefish = (device == '127.0.0.1:6520' and os.environ.get('GITHUB_ACTIONS') == 'true'
+                  and os.environ.get('EXPECTED_ANDROID_API') == '37')
+    if not cuttlefish and not re.fullmatch(r'emulator-\d+', device):
+        raise ValueError('Use a disposable QA emulator')
     sdk = Path(os.environ['ANDROID_HOME'])
     adb = [str(sdk / 'platform-tools/adb'), '-s', device]
     api = int(capture([*adb, 'shell', 'getprop', 'ro.build.version.sdk']))
     abi = capture([*adb, 'shell', 'getprop', 'ro.product.cpu.abi'])
     if api < 36 or abi != 'x86_64':
         raise ValueError('Use Android 16+ x86_64 with the matching native library')
+    if cuttlefish and not capture([*adb, 'shell', 'getprop', 'ro.product.model']).startswith('Cuttlefish '):
+        raise ValueError('The CI loopback device is not the Cuttlefish guest')
     page_size = int(capture([*adb, 'shell', 'getconf', 'PAGE_SIZE']))
     expected_api = os.environ.get('EXPECTED_ANDROID_API')
     if expected_api and api != int(expected_api):
