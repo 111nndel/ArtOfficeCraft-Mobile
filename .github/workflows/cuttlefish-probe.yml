@@ -52,3 +52,16 @@ jobs:
             python3 -c 'import sys; from pathlib import Path; assert Path(sys.argv[1]).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")' "$probe/screen.png"
             sleep 2
           done
+          "$adb" -s 127.0.0.1:6520 shell getprop ro.product.model
+          "$adb" -s 127.0.0.1:6520 shell pm list features | grep -E 'camera|microphone|ethernet'
+          "$adb" -s 127.0.0.1:6520 shell dumpsys media.camera | sed -n "1,60p"
+          "$adb" -s 127.0.0.1:6520 reverse tcp:8765 tcp:8765
+          "$adb" -s 127.0.0.1:6520 reverse --list
+          "$adb" -s 127.0.0.1:6520 shell svc wifi disable
+          "$adb" -s 127.0.0.1:6520 shell svc data disable
+          for attempt in {1..5}; do
+            "$adb" -s 127.0.0.1:6520 shell dumpsys connectivity | sed -n '/Active default network:/p'
+            sleep 2
+          done
+          "$adb" -s 127.0.0.1:6520 shell svc wifi enable
+          "$adb" -s 127.0.0.1:6520 shell svc data enable
