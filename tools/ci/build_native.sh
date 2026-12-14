@@ -27,7 +27,8 @@ cargo build --locked --release --target "$target" --manifest-path native/artoffi
 git diff --exit-code -- native/artoffice_core/Cargo.toml native/artoffice_core/Cargo.lock
 mkdir -p build/native-candidate
 cp "native/artoffice_core/target/$target/release/libartoffice_core.so" build/native-candidate/
-if [[ "$target" == aarch64-linux-android ]]; then
-  python tools/collect_rust_licenses.py
-  cp assets/legal/rust-licenses.json upstream/engines.lock.json build/native-candidate/
-fi
+# Each isolated build packages its own notices, including the emulator APK.
+cargo metadata --locked --format-version 1 --filter-platform "$target" \
+  --manifest-path native/artoffice_core/Cargo.toml > build/android-metadata.json
+python tools/collect_rust_licenses.py --metadata build/android-metadata.json
+cp assets/legal/rust-licenses.json upstream/engines.lock.json build/native-candidate/
