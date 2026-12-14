@@ -123,10 +123,14 @@ class FeaturesBackend implements DocumentBackend {
           'id': 42,
           'geometry': {'name': request['preset']},
           'fillRgb': '#CC6243',
-          'canFill': true,
+          'canFill': true, 'canDuplicate': true,
           'movable': true,
           'rect': {'x': 320, 'y': 160, 'w': 320, 'h': 220},
         });
+      case 'duplicate_shape':
+        final shapes = data['slides'][request['slide']]['shapes'] as List;
+        final source = shapes.firstWhere((s) => s['id'] == request['shape']) as Map;
+        shapes.add({...source, 'id': 43});
       case 'fill_shape':
         final shapes = data['slides'][request['slide']]['shapes'] as List;
         shapes.firstWhere((s) => s['id'] == request['shape'])['fillRgb'] =

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'loaded_editors_test.dart' show setup;
 import 'office_features_backend.dart';
+import 'document_picker_test.dart' show RecordingDocumentFiles;
 
 class _RejectedLineEditBackend extends FeaturesBackend {
   _RejectedLineEditBackend()
@@ -56,6 +57,69 @@ Future<void> historyAction(WidgetTester tester, bool undo) async {
 }
 
 void main() {
+  testWidgets('Word case targets a backward UTF-16 selection', (tester) async {
+    const text = '😀До После';
+    final backend = FeaturesBackend({
+      'paragraphs': [text],
+      'tables': 0,
+      'blocks': [
+        {'block': 0, 'text': text, 'editable': true},
+      ],
+    });
+    await setup(tester, const Size(393, 873), 1, NativeWordScreen(
+      backend: backend,
+      launch: EditorLaunch(bytes: await backend.create()),
+    ));
+    await tester.tap(find.byKey(const ValueKey(('word-paragraph', 0))));
+    await tester.pumpAndSettle();
+    final input = tester.widget<TextField>(find.byKey(const Key('word-inline-input')));
+    input.controller!.selection = const TextSelection(baseOffset: 4, extentOffset: 2);
+    await tester.pumpAndSettle();
+    await tool(tester, 'Главная', 'Изменить регистр');
+    await press(tester, 'ВСЕ ПРОПИСНЫЕ');
+    expect(backend.requests.single, {
+      'action': 'paragraph', 'block': 0, 'case': 'upper', 'start': 2, 'end': 4,
+    });
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('PDF odd and even export keep original page numbers and leave history empty', (tester) async {
+    final backend = FeaturesBackend({
+      'pages': [
+        for (var i = 0; i < 4; i++)
+          {'index': i, 'width': 595, 'height': 842, 'rotation': 0},
+      ],
+    });
+    final files = RecordingDocumentFiles();
+    await setup(tester, const Size(393, 873), 1.6, NativePdfScreen(
+      backend: backend, files: files, renderer: MemoryPdfRenderer(),
+      launch: EditorLaunch(bytes: await backend.create(), name: 'Book.pdf'),
+    ));
+    await tool(tester, 'Страницы', 'Сохранить диапазон страниц');
+    await press(tester, 'Сохранить чётные страницы');
+    expect(find.text('В диапазоне нет страниц выбранной чётности'), findsOneWidget);
+    expect(backend.requests, isEmpty);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('pdf-range-first')), '2');
+    await tester.enterText(find.byKey(const Key('pdf-range-last')), '4');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    for (final (label, subset) in const [
+      ('Сохранить чётные страницы', 'even'),
+      ('Сохранить нечётные страницы', 'odd'),
+      ('Сохранить в обратном порядке', 'reverse'),
+    ]) {
+      await press(tester, label);
+      expect(backend.requests.last, {
+        'action': 'extract_pages', 'page': 1, 'through': 3, 'subset': subset,
+      });
+      expect(files.name, 'Book-2-4-$subset.pdf');
+    }
+    expect(tester.widget<EditorToolPanel>(find.byType(EditorToolPanel)).undo, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Worksheet appearance can be edited and undone', (tester) async {
     final backend = FeaturesBackend({
       'sheets': [
@@ -333,6 +397,13 @@ void main() {
     await tool(tester, 'Дизайн', 'Заливка фигуры');
     await press(tester, 'Синий');
     expect(backend.viewed!['slides'][0]['shapes'][0]['fillRgb'], '#3565CA');
+    tester.state<EditorToolPanelState>(find.byType(EditorToolPanel)).openTool(0, []);
+    await tester.pumpAndSettle();
+    await press(tester, 'Дублировать объект');
+    expect(backend.requests.last, {'action': 'duplicate_shape', 'slide': 0, 'shape': 42});
+    expect(find.byKey(const ValueKey('deck-object-0-43')), findsOneWidget);
+    await historyAction(tester, true);
+    expect(find.byKey(const ValueKey('deck-object-0-43')), findsNothing);
     await historyAction(tester, true);
     expect(backend.viewed!['slides'][0]['shapes'][0]['fillRgb'], '#CC6243');
     await historyAction(tester, true);
