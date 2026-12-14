@@ -330,6 +330,11 @@ void main() {
     final oval = find.byKey(const ValueKey('deck-object-0-42'));
     expect(oval, findsOneWidget);
     expect(find.byKey(const Key('deck-object-resize')), findsOneWidget);
+    await tool(tester, 'Дизайн', 'Заливка фигуры');
+    await press(tester, 'Синий');
+    expect(backend.viewed!['slides'][0]['shapes'][0]['fillRgb'], '#3565CA');
+    await historyAction(tester, true);
+    expect(backend.viewed!['slides'][0]['shapes'][0]['fillRgb'], '#CC6243');
     await historyAction(tester, true);
     expect(oval, findsNothing);
     await historyAction(tester, false);
@@ -520,6 +525,11 @@ void main() {
           launch: EditorLaunch(bytes: await backend.create()),
         ),
       );
+      await tool(tester, 'Страницы', 'Повернуть');
+      await press(tester, 'Повернуть на 180°');
+      expect(backend.viewed!['pages'][0]['rotation'], 180);
+      expect(tester.widget<PdfViewport>(find.byType(PdfViewport)).pageWidth, 595);
+      await historyAction(tester, true);
       await tool(tester, 'Страницы', 'Повернуть');
       await press(tester, 'Повернуть вправо');
       final page = tester.widget<PdfViewport>(find.byType(PdfViewport));

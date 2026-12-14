@@ -385,34 +385,69 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     });
   }
 
-  Future<void> reorderObject(bool front) => action(() async {
+  Map? get selectedShape {
+    final shapes = slides[index]['shapes'] as List? ?? const [];
+    return shapes.whereType<Map>().where((s) => s['id'] == selectedObject).firstOrNull;
+  }
+
+  Future<void> editObject(Map<String, dynamic> patch) => action(() async {
     final id = selectedObject;
-    if (id == null || data == null || objectPreview.value != null) return;
-    await applyPendingText();
-    if (!mounted) return;
-    final previous = data!, slide = index;
-    final update = await engine!.editAndInspect(previous, {
-      'action': 'reorder_shape',
-      'slide': slide,
-      'shape': id,
-      'front': front,
-    });
-    await load(
-      update.bytes,
-      preview: update.preview,
-      selected: slide,
-      changed: true,
-    );
-    if (mounted) history.push(previous, position: slide);
+    if (id == null || data == null) return;
+    final slide = index;
+    try {
+      await applyPendingText();
+      if (!mounted || slide != index || id != selectedObject) return;
+      final previous = data!;
+      final update = await engine!.editAndInspect(previous, {
+        ...patch,
+        'slide': slide,
+        'shape': id,
+      });
+      await load(
+        update.bytes,
+        preview: update.preview,
+        selected: slide,
+        changed: true,
+      );
+      if (mounted) history.push(previous, position: slide);
+    } finally {
+      if (mounted) cancelObjectDrag();
+    }
   });
+
+  EditorTool fillTool() {
+    final shape = selectedShape;
+    final enabled = objectEditing && shape?['canFill'] == true;
+    return EditorTool(
+      'Заливка фигуры',
+      Icons.format_color_fill,
+      children: [
+        if (!enabled)
+          EditorTool(
+            'Выбрать фигуру',
+            Icons.open_with,
+            inline: true,
+            builder: (_) => const Padding(
+              padding: EdgeInsets.all(16),
+              child: UiText('Включите «Правка объектов» и выберите фигуру на слайде.'),
+            ),
+          ),
+        for (final (label, color) in officeColors)
+          EditorTool(
+            label,
+            shape?['fillRgb'] == color ? Icons.check_circle : Icons.circle,
+            iconColor: DocumentColors.explicitRgb(color),
+            onPressed: !enabled || busy || shape?['fillRgb'] == color
+                ? null
+                : () => editObject({'action': 'fill_shape', 'color': color}),
+          ),
+      ],
+    );
+  }
 
   Widget objectAlignmentMenu() {
     final id = selectedObject;
-    final shapes = slides[index]['shapes'] as List? ?? const [];
-    final shape = shapes
-        .whereType<Map>()
-        .where((s) => s['id'] == id)
-        .firstOrNull;
+    final shape = selectedShape;
     final rect = shape == null ? Rect.zero : shapeRect(shape);
     final slide = index;
     final dx = pageW - rect.width;
@@ -424,7 +459,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       enabled: !busy && id != null && shape?['movable'] == true,
       onSelected: (next) {
         if (!busy && slide == index && id != null && id == selectedObject) {
-          commitObjectRect(id, next);
+          commitObjectRect(next);
         }
       },
       itemBuilder: (_) => [
@@ -462,7 +497,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       icon: const Icon(Icons.layers_outlined),
       tooltip: tr(context, 'Порядок объектов'),
       enabled: canOrder,
-      onSelected: reorderObject,
+      onSelected: (front) =>
+          editObject({'action': 'reorder_shape', 'front': front}),
       itemBuilder: (_) => [
         PopupMenuItem(
           value: true,
@@ -553,37 +589,16 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       cancelObjectDrag();
       return;
     }
-    commitObjectRect(id, next);
+    commitObjectRect(next);
   }
 
-  void commitObjectRect(int id, Rect next) {
-    final slide = index;
-    action(() async {
-      try {
-        await applyPendingText();
-        if (!mounted) return;
-        final previous = data!;
-        final updated = await engine!.editAndInspect(previous, {
-          'action': 'transform_shape',
-          'slide': slide,
-          'shape': id,
-          'x': next.left,
-          'y': next.top,
-          'w': next.width,
-          'h': next.height,
-        });
-        await load(
-          updated.bytes,
-          preview: updated.preview,
-          selected: slide,
-          changed: true,
-        );
-        if (mounted) history.push(previous, position: slide);
-      } finally {
-        if (mounted) cancelObjectDrag();
-      }
-    });
-  }
+  Future<void> commitObjectRect(Rect next) => editObject({
+    'action': 'transform_shape',
+    'x': next.left,
+    'y': next.top,
+    'w': next.width,
+    'h': next.height,
+  });
 
   Future<void> duplicateSlide() => action(() async {
     await applyPendingText();
@@ -1108,6 +1123,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       },
       exclude: {'Текст'},
       overrides: {
+        'Формат объекта': fillTool(),
         'Дублировать': EditorTool(
           'Дублировать слайд',
           Icons.copy_outlined,

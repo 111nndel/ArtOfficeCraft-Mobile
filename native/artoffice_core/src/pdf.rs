@@ -537,12 +537,12 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                     .map_err(|error| error.to_string())?;
                 return save(&output);
             },
-            "rotate_cw"|"rotate_ccw"=>{
+            "rotate_cw" | "rotate_ccw" | "rotate_180" => {
                 if doc.permissions().is_some_and(|p| !p.modify() && !p.assemble()) {
                     return Err("This PDF restricts page organization".into());
                 }
                 let range = page_range(&j, index, all.len())?;
-                let offset = if action == "rotate_cw" { 90 } else { -90 };
+                let offset = match action { "rotate_cw" => 90, "rotate_ccw" => -90, _ => 180 };
                 for page in &all[range] {
                     let rotation = (page.rotation(&doc).rem_euclid(360) + offset).rem_euclid(360);
                     doc.update_dict(page.obj, |dict| {
@@ -834,6 +834,11 @@ mod tests{
         let doc = parse(&rotated).unwrap();
         let angles: Vec<_> = pages(&doc).iter().map(|page| page.rotation(&doc)).collect();
         assert_eq!(angles, [270, 0, 0]);
+        let request = json!({"action":"rotate_180","page":1,"through":2}).to_string();
+        let flipped = result(ac_pdf_edit(source.as_ptr(), source.len(), request.as_ptr(), request.len())).unwrap();
+        let doc = parse(&flipped).unwrap();
+        let angles: Vec<_> = pages(&doc).iter().map(|page| page.rotation(&doc)).collect();
+        assert_eq!(angles, [0, 270, 180]);
         assert!(rotate(1, json!(0)).is_err());
         assert!(rotate(0, json!(3)).is_err());
         assert!(rotate(0, json!("2")).is_err());

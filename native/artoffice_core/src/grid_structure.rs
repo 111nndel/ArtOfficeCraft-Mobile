@@ -21,11 +21,7 @@ pub(super) fn edit(
         Some("columns") => false,
         _ => return Err("Expected rows or columns".into()),
     };
-    let insert = match request["operation"].as_str() {
-        Some("insert") => true,
-        Some("delete") => false,
-        _ => return Err("Expected insert or delete".into()),
-    };
+    let operation = request["operation"].as_str().ok_or("Missing line operation")?;
     let limit = if rows { MAX_ROWS } else { MAX_COLS };
     let start = request["start"]
         .as_u64()
@@ -44,7 +40,7 @@ pub(super) fn edit(
     if workbook.protected_structure || target.is_protected() {
         return Err("Protected sheet cannot be changed".into());
     }
-    if insert {
+    if operation == "insert" {
         // The engine guards populated cells. Also protect imported line sizes
         // and merged regions with empty tails at the edge of the worksheet.
         let first_lost = start.max(limit - count);
@@ -57,12 +53,28 @@ pub(super) fn edit(
             return Err("Insertion would shift sheet formatting past the boundary".into());
         }
     }
-    let (command, params) = match (rows, insert) {
-        (true, true) => ("home.insertRows", json!({"rows": RangeRef::rows(start, end - 1).a1()})),
-        (true, false) => ("home.deleteRows", json!({"rows": RangeRef::rows(start, end - 1).a1()})),
-        (false, true) => ("home.insertColumns", json!({"cols": RangeRef::cols(start, end - 1).a1()})),
-        (false, false) => ("home.deleteColumns", json!({"cols": RangeRef::cols(start, end - 1).a1()})),
+    let command = match (rows, operation) {
+        (true, "insert") => "home.insertRows",
+        (false, "insert") => "home.insertColumns",
+        (true, "delete") => "home.deleteRows",
+        (false, "delete") => "home.deleteColumns",
+        (true, "autofit") => "home.autofitRowHeight",
+        (false, "autofit") => "home.autofitColumnWidth",
+        _ => return Err("Unknown row or column operation".into()),
     };
+    let range = if rows { RangeRef::rows } else { RangeRef::cols };
+    let lines = if operation == "autofit" {
+        // GridCraft reveals fitted lines. Leave hidden and filtered lines alone.
+        let visible: Vec<_> = (start..end)
+            .filter(|&i| if rows { !target.is_row_hidden(i) } else { !target.is_col_hidden(i) })
+            .map(|i| range(i, i).a1())
+            .collect();
+        if visible.is_empty() { return Err("No visible lines to fit".into()); }
+        visible.join(",")
+    } else {
+        range(start, end - 1).a1()
+    };
+    let params = if rows { json!({"rows": lines}) } else { json!({"cols": lines}) };
     let mut session = command_session(workbook, sheet, active)?;
     session.execute(command, params).map_err(|error| error.to_string())?;
     write(&session.doc().map_err(|error| error.to_string())?.wb)
@@ -162,6 +174,26 @@ mod tests {
         assert_eq!(shifted.input_text(address("E1")), "=#REF!+D1");
         assert_eq!(shifted.value(address("D1")), Value::number(12.0));
         assert_eq!(before.sheet(0).unwrap().input_text(address("D1")), "=B1+C1");
+    }
+
+    #[test]
+    fn autofit_resizes_only_visible_selected_lines_after_reopening() {
+        let mut before = Workbook::new();
+        crate::grid::put(&mut before, 0, "A1", "Long column heading that needs more space").unwrap();
+        crate::grid::put(&mut before, 0, "B1", "Hidden").unwrap();
+        let source = before.sheet_mut(0).unwrap();
+        source.cols.insert(1, LineInfo { hidden: true, ..Default::default() });
+        source.rows.insert(0, LineInfo { size: Some(125.0), custom: true, ..Default::default() });
+        source.rows.insert(1, LineInfo { hidden: true, ..Default::default() });
+        let wide = change(&before, "columns", "autofit", 0, 2).unwrap();
+        let fitted = change(&wide, "rows", "autofit", 0, 2).unwrap();
+        let sheet = fitted.sheet(0).unwrap();
+        assert!(sheet.col_width(0) > before.sheet(0).unwrap().col_width(0));
+        assert!(sheet.row_height(0) < 125.0);
+        assert!(sheet.is_col_hidden(1) && sheet.is_row_hidden(1));
+        assert_eq!(sheet.input_text(address("A1")), before.sheet(0).unwrap().input_text(address("A1")));
+        assert!(change(&fitted, "columns", "autofit", 1, 1).is_err());
+        assert!(change(&fitted, "columns", "invalid", 0, 1).is_err());
     }
 
     #[test]

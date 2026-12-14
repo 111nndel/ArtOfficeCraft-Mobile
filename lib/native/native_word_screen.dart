@@ -837,6 +837,17 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                 ),
             ],
           ),
+          'Очистить форматирование текста': EditorTool(
+            'Очистить форматирование текста',
+            Icons.format_clear,
+            onPressed: editing
+                ? () => commitInline(
+                    patch: {
+                      'char': {'clear': true},
+                    },
+                  )
+                : null,
+          ),
           'Цвет выделения текста': EditorTool(
             'Цвет выделения текста',
             Icons.border_color_outlined,
@@ -868,18 +879,8 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
             'Цвет текста',
             Icons.format_color_text,
             children: [
-              EditorTool(
-                'Автоматический',
-                Icons.format_color_reset,
-                onPressed: editing
-                    ? () => commitInline(
-                        patch: {
-                          'char': {'color': null},
-                        },
-                      )
-                    : null,
-              ),
-              for (final color in [
+              for (final (label, value) in const [
+                ('Автоматический', null),
                 ('Чёрный', '#000000'),
                 ('Синий', '#3565CA'),
                 ('Зелёный', '#147553'),
@@ -887,12 +888,13 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                 ('Фиолетовый', '#7B45A0'),
               ])
                 EditorTool(
-                  color.$1,
-                  Icons.circle,
+                  label,
+                  value == null ? Icons.format_color_reset : Icons.circle,
+                  iconColor: DocumentColors.explicitRgb(value),
                   onPressed: editing
                       ? () => commitInline(
                           patch: {
-                            'char': {'color': color.$2},
+                            'char': {'color': value},
                           },
                         )
                       : null,

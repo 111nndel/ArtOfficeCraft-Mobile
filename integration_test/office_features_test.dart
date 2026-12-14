@@ -192,7 +192,7 @@ void main() {
     WidgetTester tester,
     String section,
     String name, {
-    int? child,
+    String? child,
   }) async {
     final p = panel(tester),
         state = tester.state<EditorToolPanelState>(
@@ -200,7 +200,11 @@ void main() {
         );
     final i = p.sections.indexWhere((s) => s.label == section);
     final j = p.sections[i].tools.indexWhere((t) => t.label == name);
-    state.openTool(i, [j, ?child]);
+    final sub = child == null
+        ? null
+        : p.sections[i].tools[j].children!.indexWhere((t) => t.label == child);
+    if (sub != null) expect(sub, greaterThanOrEqualTo(0), reason: child);
+    state.openTool(i, [j, ?sub]);
     await tester.pumpAndSettle();
   }
 
@@ -1589,7 +1593,7 @@ void main() {
       );
       var viewport = tester.widget<PdfViewport>(find.byType(PdfViewport));
       expect(viewport.pageWidth, greaterThan(viewport.pageHeight));
-      await tool(tester, 'Страницы', 'Порядок страниц', child: 2);
+      await tool(tester, 'Страницы', 'Порядок страниц', child: 'Переместить к номеру');
       await tester.enterText(find.byKey(const Key('pdf-target-page')), '3');
       await press(tester, 'Переместить страницу');
       await until(tester, () => panel(tester).undo != null, 'native page move');
@@ -1606,7 +1610,7 @@ void main() {
       expect(viewport.pageWidth, greaterThan(viewport.pageHeight));
       await history(tester, false);
       await capture(tester, 'pdf-page-order-022');
-      await tool(tester, 'Страницы', 'Повернуть', child: 2);
+      await tool(tester, 'Страницы', 'Повернуть', child: 'Повернуть диапазон');
       await tester.enterText(find.byKey(const Key('pdf-range-first')), '1');
       await tester.enterText(find.byKey(const Key('pdf-range-last')), '2');
       FocusManager.instance.primaryFocus?.unfocus();
@@ -1645,7 +1649,7 @@ void main() {
         0,
         90,
       ]);
-      await tool(tester, 'Страницы', 'Порядок страниц', child: 3);
+      await tool(tester, 'Страницы', 'Порядок страниц', child: 'Обратный порядок страниц');
       await press(tester, 'Изменить порядок на обратный');
       await until(tester, () => panel(tester).undo != null, 'reverse pages');
       final reversed = await backend.inspect(await save(tester, 'Сохранить PDF'));

@@ -22,12 +22,9 @@ def file_sha256(path):
 
 
 def release_tag(ref, version):
-    if ref.startswith('refs/tags/'):
-        tag = ref.removeprefix('refs/tags/')
-    elif ref.startswith('refs/heads/codex/release-'):
-        tag = ref.removeprefix('refs/heads/codex/release-')
-    else:
+    if not ref.startswith('refs/tags/'):
         return ''
+    tag = ref.removeprefix('refs/tags/')
     if not re.fullmatch('v' + re.escape(version) + r'-alpha\.[0-9]+', tag):
         raise ValueError('Release ref must match the application version')
     return tag
