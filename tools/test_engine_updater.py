@@ -1,6 +1,7 @@
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 import engine_updater as m
 
@@ -27,6 +28,44 @@ class UpdaterTests(unittest.TestCase):
             self.assertTrue(m.clean_source(folder))
             (folder/'build.rs').write_text('fn main() {}')
             self.assertFalse(m.clean_source(folder))
+
+    def test_interrupted_clone_retries_only_that_engine_in_a_clean_directory(self):
+        pin = m.config()['engines']['wordcraft']
+        attempts = []
+        def run(cmd, **kwargs):
+            if cmd[1] == 'ls-remote':
+                return subprocess.CompletedProcess(cmd, 0, pin['commit'] + ' refs/tags/' + pin['tag'], '')
+            if cmd[1] == 'rev-parse':
+                return subprocess.CompletedProcess(cmd, 0, pin['commit'], '')
+            self.assertEqual(cmd[1], 'clone')
+            folder = Path(cmd[-1])
+            self.assertFalse(any(folder.iterdir()))
+            attempts.append(folder)
+            if len(attempts) == 1:
+                (folder / 'partial').touch()
+                return subprocess.CompletedProcess(cmd, 128, '', 'fatal: Empty reply from server')
+            (folder / 'Cargo.toml').write_text(f'[workspace.package]\nversion = "{pin["tag"][1:]}"\n')
+            return subprocess.CompletedProcess(cmd, 0, '', '')
+        with tempfile.TemporaryDirectory() as tmp, patch.object(m, 'STAGED', Path(tmp)), \
+                patch.object(m.subprocess, 'run', side_effect=run), patch.object(m.time, 'sleep') as sleep:
+            m.stage_one('wordcraft', pin['tag'])
+            sleep.assert_called_once_with(3)
+            self.assertEqual(len(attempts), 2)
+            self.assertFalse(attempts[0].exists())
+            self.assertEqual(len(list((Path(tmp) / 'wordcraft').iterdir())), 1)
+
+    def test_retry_is_bounded_and_never_retries_changed_pins(self):
+        pin = m.config()['engines']['wordcraft']
+        with patch.object(m, 'remote_commit', side_effect=ConnectionError('offline')) as remote, \
+                patch.object(m.time, 'sleep') as sleep:
+            with self.assertRaises(ConnectionError):
+                m.stage_one('wordcraft', pin['tag'])
+            self.assertEqual(remote.call_count, 3)
+            self.assertEqual(sleep.call_count, 2)
+        with patch.object(m, 'remote_commit', return_value='0' * 40) as remote:
+            with self.assertRaisesRegex(RuntimeError, 'Pinned tag moved'):
+                m.stage_one('wordcraft', pin['tag'])
+            self.assertEqual(remote.call_count, 1)
 
     def test_cargo_version(self):
         with tempfile.TemporaryDirectory() as tmp:

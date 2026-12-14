@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Four fixed GitHub Rust engines: check published releases, stage, manually pin."""
-import argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, tomllib, urllib.request
+import argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, time, tomllib, urllib.request
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -26,7 +26,14 @@ def git(*args,cwd=None,timeout=240):
     exe=shutil.which('git') or 'git'
     p=subprocess.run([exe,*args],capture_output=True,text=True,encoding='utf-8',errors='replace',
                      cwd=cwd,timeout=timeout,env={**os.environ,'GIT_TERMINAL_PROMPT':'0'})
-    if p.returncode:raise RuntimeError('git failed: '+p.stderr[-600:])
+    if p.returncode:
+        message = 'git failed: ' + p.stderr[-600:]
+        if args[0] in ('ls-remote', 'clone') and re.search(
+            r'empty reply from server|connection (?:reset|timed out)|early EOF|'
+            r'could not resolve host|returned error: (?:429|502|503|504)\b', p.stderr, re.I
+        ):
+            raise ConnectionError(message)
+        raise RuntimeError(message)
     return p.stdout.strip()
 
 def clean_source(folder):
@@ -75,7 +82,19 @@ def cargo_valid(folder,tag):
     item=tomllib.loads((folder/'Cargo.toml').read_text(encoding='utf-8-sig'))
     if item['workspace']['package']['version']!=tag[1:]:raise RuntimeError('Cargo version does not match tag')
 
-def stage_one(name,tag):
+def stage_one(name, tag):
+    # Retry after the failed attempt has cleaned up its temporary directory.
+    for attempt in range(3):
+        try:
+            return _stage_once(name, tag)
+        except ConnectionError:
+            if attempt == 2:
+                raise
+            delay = 3 * (attempt + 1)
+            print(f'{name}: interrupted download, retrying in {delay}s', file=sys.stderr)
+            time.sleep(delay)
+
+def _stage_once(name, tag):
     cfg=config()['engines'][name];sha=remote_commit(cfg['repo'],tag)
     if tag==cfg['tag'] and sha!=cfg['commit']:raise RuntimeError('Pinned tag moved on GitHub')
     dest=STAGED/name/f'{tag}-{sha[:12]}'
