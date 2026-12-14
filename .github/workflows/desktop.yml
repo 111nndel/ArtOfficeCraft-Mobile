@@ -1,10 +1,6 @@
 name: Desktop portable builds
 
 on:
-  push:
-    branches: [main, 'codex/omnialldoc-desktop-preview']
-  pull_request:
-    branches: [main]
   workflow_dispatch:
   workflow_call:
 
@@ -66,7 +62,6 @@ jobs:
           rustup toolchain install 1.99.1 --profile minimal
           python tools/offline_models.py
           flutter pub get --enforce-lockfile
-          flutter analyze
       - name: Build and check desktop bundle
         run: python tools/ci/desktop_bundle.py
       - name: Launch from an unrelated directory on Linux

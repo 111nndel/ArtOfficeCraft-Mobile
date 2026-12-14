@@ -1184,6 +1184,12 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     }
   }
 
+  static const rotations = [
+    ('Повернуть влево', Icons.rotate_left, 'rotate_ccw'),
+    ('Повернуть вправо', Icons.rotate_right, 'rotate_cw'),
+    ('Повернуть на 180°', Icons.rotate_90_degrees_cw_outlined, 'rotate_180'),
+  ];
+
   Widget editorPanel() => EditorToolPanel(
     key: toolPanel,
     color: const Color(0xffc94e59),
@@ -1377,16 +1383,8 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           'Повернуть',
           Icons.rotate_right,
           children: [
-            EditorTool(
-              'Повернуть влево',
-              Icons.rotate_left,
-              onPressed: busy ? null : () => edit('rotate_ccw'),
-            ),
-            EditorTool(
-              'Повернуть вправо',
-              Icons.rotate_right,
-              onPressed: busy ? null : () => edit('rotate_cw'),
-            ),
+            for (final (label, icon, command) in rotations)
+              EditorTool(label, icon, onPressed: busy ? null : () => edit(command)),
             if (pages.length > 1)
               EditorTool(
                 'Повернуть диапазон',
@@ -1396,26 +1394,15 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                   current: selected,
                   count: pages.length,
                   actions: [
-                    (
-                      label: 'Повернуть влево',
-                      icon: Icons.rotate_left,
-                      onPressed: busy
-                          ? null
-                          : (first, last) => edit(
-                              'rotate_ccw',
-                              range: (first: first, last: last),
-                            ),
-                    ),
-                    (
-                      label: 'Повернуть вправо',
-                      icon: Icons.rotate_right,
-                      onPressed: busy
-                          ? null
-                          : (first, last) => edit(
-                              'rotate_cw',
-                              range: (first: first, last: last),
-                            ),
-                    ),
+                    for (final (label, icon, command) in rotations)
+                      (
+                        label: label,
+                        icon: icon,
+                        onPressed: busy
+                            ? null
+                            : (first, last) =>
+                                edit(command, range: (first: first, last: last)),
+                      ),
                   ],
                 ),
               ),

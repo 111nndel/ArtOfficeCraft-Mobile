@@ -29,10 +29,11 @@ flutter analyze
 flutter test
 ```
 
-For intermediate Dart-only work, push a `checks/**` branch to run the fast
-Flutter/analyzer/updater workflow without building native Android libraries.
-Pull requests and release tags still run the full Rust, Flutter, APK and Android
-emulator gate. A successful fast run alone does not qualify an APK for release.
+Pull requests run the fast Flutter analysis, widget tests and Python tests.
+Use the same checks on a work in progress with a checks/** branch. Merging
+does not rebuild the application. Run Mobile checks and APK manually for a full
+pre-release check when needed. A release tag always runs all checks, builds
+both desktop archives and requires a successful Android 16 emulator run.
 
 For native changes also run the Rust tests, verify all four pins with
 `tools/sync_native_pins.py`, and review updated dependency notices. Exercise real

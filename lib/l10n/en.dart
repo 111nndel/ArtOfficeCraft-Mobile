@@ -1,5 +1,14 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "Повернуть на 180°": "Rotate 180°",
+  "Автоподбор высоты строк": "AutoFit row height",
+  "Автоподбор ширины столбцов": "AutoFit column width",
+  "Высота строк подобрана": "Row height adjusted",
+  "Ширина столбцов подобрана": "Column width adjusted",
+  "Очистить форматирование текста": "Clear text formatting",
+  "Заливка фигуры": "Shape fill",
+  "Выбрать фигуру": "Select a shape",
+  "Включите «Правка объектов» и выберите фигуру на слайде.": "Turn on Edit objects and select a shape on the slide.",
   "Дублировать лист": "Duplicate sheet",
   "Копия листа создана": "Sheet duplicated",
   "Зачеркнуть": "Strikethrough",

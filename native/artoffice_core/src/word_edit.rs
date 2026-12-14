@@ -45,7 +45,8 @@ fn patch(p:&mut Paragraph,j:&J)->Result<(),String>{
     if let Some(text)=j.get("text") {replace_text(p,text.as_str().ok_or("Text must be a string")?)?;}
     if let Some(c)=j.get("char") {
         let object=c.as_object().ok_or("Invalid character properties")?;
-        for key in object.keys() {if !["bold","italic","underline","strike","highlight","size","color"].contains(&key.as_str()){return Err("Unsupported character property".into())}}
+        for key in object.keys() {if !["bold","italic","underline","strike","highlight","size","color","clear"].contains(&key.as_str()){return Err("Unsupported character property".into())}}
+        let clear = bool_field(c, "clear")?.unwrap_or(false);
         let bold=bool_field(c,"bold")?;let italic=bool_field(c,"italic")?;let underline=bool_field(c,"underline")?;
         let strike = bool_field(c, "strike")?;
         let highlight = c.get("highlight").map(|v| {
@@ -58,6 +59,7 @@ fn patch(p:&mut Paragraph,j:&J)->Result<(),String>{
         let b=offset(&p.text,units(j,"end",p.text.encode_utf16().count() as u64)?)?;
         if a>b {return Err("Reversed selection".into())}
         let change=|r:&mut CharProps|{
+            if clear { *r = r.cleared(); }
             if let Some(v)=bold {r.bold=Some(v)}; if let Some(v)=italic {r.italic=Some(v)};
             if let Some(v)=underline {r.underline=Some(if v {Underline::Single}else{Underline::None})};
             if let Some(v) = strike { r.strike = Some(v); r.double_strike = Some(false); }
@@ -493,6 +495,24 @@ mod tests{
   assert_eq!(view[2]["outlineLevel"],2);
   assert!(view[3]["outlineLevel"].is_null());
  }
+ #[test]
+ fn clear_formatting_is_limited_to_the_selected_run_and_preserves_paragraph() {
+    let text = "А😀Б";
+    let original = bytes(super::super::ac_docx_create(text.as_ptr(), text.len())).unwrap();
+    let styled = edit(&original, json!({"action":"paragraph","block":0,"indentLeft":24,
+        "char":{"bold":true,"strike":true,"highlight":"yellow","size":22}})).unwrap();
+    let cleared = edit(&styled, json!({"action":"paragraph","block":0,"start":1,"end":3,
+        "char":{"clear":true}})).unwrap();
+    let view = preview(&wordcraft_docx::read(&cleared).unwrap());
+    assert_eq!(view[0]["indentLeft"], 24.0);
+    let runs = view[0]["runs"].as_array().unwrap();
+    assert_eq!(runs[1]["text"], "😀");
+    assert!(runs[1]["bold"] != true && runs[1]["strike"].is_null());
+    assert!(runs[1]["highlight"].is_null() && runs[1]["size"] != 22.0);
+    assert_eq!(runs[0]["bold"], true);
+    assert_eq!(runs[2]["highlight"], "#FFFF00");
+ }
+
  #[test]
  fn marker_and_strike_reopen_and_clear_without_removing_underline() {
     let text = "До 😀 после";

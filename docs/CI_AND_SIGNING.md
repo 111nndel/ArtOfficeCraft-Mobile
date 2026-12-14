@@ -1,11 +1,11 @@
 # Continuous checks and preview signing
 
-The workflow in `.github/workflows/ci.yml` runs on development/main pushes and
-pull requests. Tag pushes matching `v<app-version>-alpha.<number>` additionally
-sign and publish a preview. Manual dispatch becomes available after the workflow
-is present on the repository's default branch; branch pushes work beforehand.
+Pull requests run the fast checks in .github/workflows/flutter-checks.yml.
+Merging into main does not start another build. A tag matching
+v<app-version>-alpha.<number> runs the full workflow in .github/workflows/ci.yml.
+A manual branch dispatch can run the mobile checks without publishing.
 
-## What runs
+## Full release checks
 
 1. Flutter 3.47.9 (framework commit
    `c197ca5199e9ee5661e865596c9c07294dfab51c`), locked Pub dependencies,
@@ -17,8 +17,8 @@ is present on the repository's default branch; branch pushes work beforehand.
 3. An unsigned ARM64 release APK, with checks for application identity,
    disabled Android debugging, permissions, ZIP integrity, native 16-KiB alignment
    and licence texts. Candidate artifacts expire after seven days.
-   Since 0.52.0, only INTERNET and REQUEST_INSTALL_PACKAGES are permitted as
-   Android permissions: optional app updates use GitHub; documents stay local.
+   The manifest allows camera and microphone access for capture and speech,
+   plus network and package installation permissions for optional updates.
 4. For version tags in the original repository only, a separate job downloads
    that run's candidate and signs it with the established preview key. It does
    not check out or run project source. Only this job receives a writable token
@@ -80,8 +80,11 @@ migration to avoid breaking updates for existing installations.
 A push to `release-request/v<VERSION>-alpha.<N>` requests a preview. A separate
 job, with no checkout and no signing environment, creates a missing tag at that
 exact SHA and dispatches the full CI workflow against the tag. An existing tag
-pointing elsewhere is rejected. The tag workflow repeats all Flutter/Rust/package
-and Android 16 checks before publication; old branch artifacts are not reused.
+pointing elsewhere is rejected. The tag workflow runs the fast checks on the tagged sources,
+runs the host Rust tests once, compiles both Android targets and starts one
+API 36 emulator. It builds both desktop archives in the same run. The publisher
+uses only artifacts from this run. Legacy requests under codex/release-v*
+are handled by the same request job.
 
 Only the allowed tag context enters the protected `android-preview` environment.
 Its deployment rules and signing secret stay unchanged. The isolated publisher

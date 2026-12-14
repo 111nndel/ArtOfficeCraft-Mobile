@@ -2,7 +2,7 @@
 
 An independent offline office preview for Android ARM64, Windows x64 and Linux x64. Flutter provides the interface and Rust engines handle DOCX, XLSX, PPTX and PDF.
 
-**Current source version — 0.80.0.**
+**Current source version — 0.81.0.**
 
 [Download previews](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases)
 · [Portable desktop instructions](docs/desktop-portable.txt)
@@ -60,19 +60,19 @@ their shared sort order across restarts.
 Reopening a workspace copy updates Recents without rewriting the document.
 PDF and PowerPoint include a slider for jumping to a page or slide.
 PowerPoint loads embedded images as they come into view and decodes smaller thumbnails.
-PowerPoint duplicates a slide with its notes and embedded objects. PDF rotates or reverses a
+PowerPoint duplicates a slide with its notes and embedded objects. PDF rotates (90°, 180° or 270°) or reverses a
 page range in a single edit that can be undone or redone.
-Word highlights and strikes through selected text. It supports bulleted and numbered body paragraphs, with markers preserved in DOCX.
+Word highlights, strikes through and clears direct formatting on selected text. It supports bulleted and numbered body paragraphs, with markers preserved in DOCX.
 Word also supports page breaks before paragraphs. PowerPoint inserts rectangles,
 rounded rectangles and ovals as editable slide objects.
-Excel saves gridline visibility and tab color per sheet. PDF can remove a selected
+Excel fits visible rows and columns to content and saves gridline visibility and tab color per sheet. PDF can remove a selected
 page range in a single undoable edit.
 Editors show loading progress while reading files opened from the workspace.
 PDF prioritizes visible pages during rapid navigation and reuses cached previews.
-PowerPoint aligns objects to the slide edges and center. It can bring selected objects to the front or send them to the back.
+PowerPoint changes solid shape fills and aligns objects to the slide edges and center. It can bring selected objects to the front or send them to the back.
 Excel calculates its read-ahead window when it needs to fetch cells.
 PDF text notes support editing and deletion from the comment list.
-See the [0.80.0 release notes and limits](docs/release-0.80.0-alpha.1.md).
+See the [0.81.0 release notes and limits](docs/release-0.81.0-alpha.1.md).
 See [capture and recognition](docs/capture.md) for photo, dictation and export.
 The workflow also runs the editors on an Android 16 emulator hosted by GitHub;
 future tagged publication requires that job to pass. See

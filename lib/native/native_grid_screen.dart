@@ -1043,7 +1043,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     return mounted;
   }
 
-  Future<void> editLines(bool rows, bool insert) => run(() async {
+  Future<void> editLines(bool rows, String operation) => run(() async {
     if (book == null) return;
     final blocked = undoableEditBlocked;
     final span = lineSpan(rows);
@@ -1054,7 +1054,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     if (!await applyUndoableEdit({
       'action': 'line_structure',
       'axis': rows ? 'rows' : 'columns',
-      'operation': insert ? 'insert' : 'delete',
+      'operation': operation,
       'start': span.first,
       'count': span.count,
     })) {
@@ -1065,11 +1065,10 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       rangeInput.clear();
     });
     inputFocus.unfocus();
-    tip(switch ((rows, insert)) {
-      (true, true) => 'Строки вставлены',
-      (true, false) => 'Строки удалены',
-      (false, true) => 'Столбцы вставлены',
-      (false, false) => 'Столбцы удалены',
+    tip(switch (operation) {
+      'insert' => rows ? 'Строки вставлены' : 'Столбцы вставлены',
+      'delete' => rows ? 'Строки удалены' : 'Столбцы удалены',
+      _ => rows ? 'Высота строк подобрана' : 'Ширина столбцов подобрана',
     });
   });
 
@@ -1124,7 +1123,12 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       EditorTool(
         rows ? 'Вставить строки выше' : 'Вставить столбцы слева',
         Icons.add_box_outlined,
-        onPressed: enabled && !busy ? () => editLines(rows, true) : null,
+        onPressed: enabled && !busy ? () => editLines(rows, 'insert') : null,
+      ),
+      EditorTool(
+        rows ? 'Автоподбор высоты строк' : 'Автоподбор ширины столбцов',
+        rows ? Icons.height : Icons.swap_horiz,
+        onPressed: enabled && !busy ? () => editLines(rows, 'autofit') : null,
       ),
       EditorTool(
         rows ? 'Удалить строки' : 'Удалить столбцы',
@@ -1150,7 +1154,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                           ? null
                           : () {
                               toolPanel.currentState?.back();
-                              editLines(rows, false);
+                              editLines(rows, 'delete');
                             },
                       icon: const Icon(Icons.delete_outline),
                       label: const UiText('Удалить'),
@@ -2054,16 +2058,12 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
               icon,
               {property: null},
             ),
-            for (final color in [
-              ('Чёрный', '#202938'),
-              ('Белый', '#FFFFFF'),
-              ('Синий', '#3565CA'),
-              ('Зелёный', '#147553'),
-              ('Красный', '#C64246'),
-              ('Жёлтый', '#FFF2CC'),
-              ('Светло-зелёный', '#E2F0D9'),
-            ])
-              action(color.$1, icon, {property: color.$2}),
+            for (final (label, color) in officeColors)
+              EditorTool(
+                label, Icons.circle,
+                iconColor: DocumentColors.explicitRgb(color),
+                onPressed: busy ? null : () => formatCell({property: color}),
+              ),
           ],
         );
     final canEditAppearance = canEditSheets && undoableEditBlocked == null;

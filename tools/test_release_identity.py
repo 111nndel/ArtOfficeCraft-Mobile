@@ -7,15 +7,16 @@ candidate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(candidate)
 
 class ReleaseIdentityTests(unittest.TestCase):
-    def test_tag_and_explicit_branch_identify_same_version(self):
-        for ref in ('refs/tags/v0.24.0-alpha.2', 'refs/heads/codex/release-v0.24.0-alpha.2'):
-            self.assertEqual(candidate.release_tag(ref, '0.24.0'), 'v0.24.0-alpha.2')
+    def test_only_tags_identify_a_release(self):
+        self.assertEqual(candidate.release_tag('refs/tags/v0.24.0-alpha.2', '0.24.0'), 'v0.24.0-alpha.2')
+        for prefix in ('refs/heads/codex/release-', 'refs/heads/release-request/'):
+            self.assertEqual(candidate.release_tag(prefix + 'v0.24.0-alpha.2', '0.24.0'), '')
         self.assertEqual(candidate.release_tag('refs/heads/codex/editor-fix', '0.24.0'), '')
         self.assertEqual(candidate.release_tag('refs/pull/2/merge', '0.24.0'), '')
     def test_mismatched_or_malformed_release_request_fails_closed(self):
         for suffix in ('v0.23.0-alpha.1', 'v0.24.0', 'v0.24.0-alpha.1/x', 'v0.24.0-alpha.1\n'):
             with self.assertRaises(ValueError):
-                candidate.release_tag('refs/heads/codex/release-' + suffix, '0.24.0')
+                candidate.release_tag('refs/tags/' + suffix, '0.24.0')
 
     def test_manifest_verification_rejects_the_android_debuggable_marker(self):
         badging = "application: label='Omnialldoc'\n"

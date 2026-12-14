@@ -12,7 +12,10 @@ rustup override set 1.99.1
 rustup target add "$target"
 python tools/engine_updater.py stage
 python tools/sync_native_pins.py
-cargo test --locked --manifest-path native/artoffice_core/Cargo.toml
+# Cargo tests run on the host, so both Android targets would run the same suite.
+if [[ "$target" == aarch64-linux-android ]]; then
+  cargo test --locked --manifest-path native/artoffice_core/Cargo.toml
+fi
 
 sdk="${ANDROID_HOME:?}"
 bash tools/ci/install_android.sh 'ndk;28.2.13676358'
@@ -21,9 +24,10 @@ variable="${variable//-/_}"
 export "CARGO_TARGET_${variable}_LINKER=$sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/$clang"
 export "CARGO_TARGET_${variable}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384"
 cargo build --locked --release --target "$target" --manifest-path native/artoffice_core/Cargo.toml
-python tools/collect_rust_licenses.py
 git diff --exit-code -- native/artoffice_core/Cargo.toml native/artoffice_core/Cargo.lock
 mkdir -p build/native-candidate
 cp "native/artoffice_core/target/$target/release/libartoffice_core.so" build/native-candidate/
-cp assets/legal/rust-licenses.json build/native-candidate/
-cp upstream/engines.lock.json build/native-candidate/
+if [[ "$target" == aarch64-linux-android ]]; then
+  python tools/collect_rust_licenses.py
+  cp assets/legal/rust-licenses.json upstream/engines.lock.json build/native-candidate/
+fi

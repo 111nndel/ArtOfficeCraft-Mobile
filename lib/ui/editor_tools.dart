@@ -5,6 +5,17 @@ import 'package:flutter/material.dart';
 import 'document_color_settings.dart';
 import 'office_theme.dart';
 
+const officeColors = [
+  ('Чёрный', '#202938'),
+  ('Белый', '#FFFFFF'),
+  ('Синий', '#3565CA'),
+  ('Зелёный', '#147553'),
+  ('Красный', '#C64246'),
+  ('Жёлтый', '#FFF2CC'),
+  ('Светло-зелёный', '#E2F0D9'),
+  ('Фиолетовый', '#7B45A0'),
+];
+
 class EditorCommand {
   const EditorCommand(this.label, this.icon, this.onPressed);
   final String label;
@@ -18,6 +29,7 @@ class EditorTool {
     this.label,
     this.icon, {
     this.onPressed,
+    this.iconColor,
     this.children,
     this.builder,
     this.pending = false,
@@ -27,6 +39,7 @@ class EditorTool {
   final String label;
   final IconData icon;
   final VoidCallback? onPressed;
+  final Color? iconColor;
   final List<EditorTool>? children;
   final WidgetBuilder? builder;
   final bool pending, inline, localize;
@@ -220,7 +233,7 @@ class EditorToolPanelState extends State<EditorToolPanel> {
                         tools[i].icon,
                         color: tools[i].pending
                             ? Theme.of(context).disabledColor
-                            : widget.color,
+                            : tools[i].iconColor ?? widget.color,
                       ),
                       title: UiText(
                         tools[i].label,

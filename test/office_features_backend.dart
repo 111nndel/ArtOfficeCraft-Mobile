@@ -123,9 +123,17 @@ class FeaturesBackend implements DocumentBackend {
           'id': 42,
           'geometry': {'name': request['preset']},
           'fillRgb': '#CC6243',
+          'canFill': true,
           'movable': true,
           'rect': {'x': 320, 'y': 160, 'w': 320, 'h': 220},
         });
+      case 'fill_shape':
+        final shapes = data['slides'][request['slide']]['shapes'] as List;
+        shapes.firstWhere((s) => s['id'] == request['shape'])['fillRgb'] =
+            request['color'];
+      case 'rotate_180':
+        final page = data['pages'][request['page']] as Map;
+        page['rotation'] = ((page['rotation'] as int) + 180) % 360;
       case 'rotate_cw':
         final page = data['pages'][request['page']] as Map;
         page['rotation'] = ((page['rotation'] as int) + 90) % 360;
