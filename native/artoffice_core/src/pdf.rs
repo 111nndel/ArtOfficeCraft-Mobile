@@ -581,6 +581,15 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                 }
                 pdfcraft_organize::delete_pages(&mut doc, &indices).map_err(|error| error.to_string())?;
             },
+            "reverse_pages" => {
+                if doc.permissions().is_some_and(|p| !p.modify() && !p.assemble()) {
+                    return Err("This PDF restricts page organization".into());
+                }
+                let range = page_range(&j, index, all.len())?;
+                if range.start() == range.end() { return Err("Select at least two pages".into()); }
+                all[range].reverse();
+                set_order(&mut doc, &all)?;
+            },
             "move_to"=>{
                 let target=j.get("to").and_then(J::as_u64).and_then(|n|usize::try_from(n).ok()).ok_or("Missing target page")?;
                 if target>=all.len() {return Err("Target page out of range".into())}
@@ -791,6 +800,24 @@ mod tests{
         let one=result(ac_pdf_create(std::ptr::null(),0)).unwrap();
         let s=json!({"action":"delete","page":0}).to_string();
         assert!(result(ac_pdf_edit(one.as_ptr(),one.len(),s.as_ptr(),s.len())).is_err());
+    }
+
+    #[test]
+    fn reverse_page_range_keeps_other_pages_and_checks_bounds() {
+        let one = result(ac_pdf_create(std::ptr::null(), 0)).unwrap();
+        let two = edit(&one, "insert_blank", 0);
+        let three = edit(&two, "insert_blank", 1);
+        let source = edit(&edit(&three, "rotate_cw", 0), "rotate_ccw", 1);
+        let reverse = |first: usize, through: usize| {
+            let request = json!({"action":"reverse_pages","page":first,"through":through}).to_string();
+            result(ac_pdf_edit(source.as_ptr(), source.len(), request.as_ptr(), request.len()))
+        };
+        let doc = parse(&reverse(1, 2).unwrap()).unwrap();
+        let angles: Vec<_> = pages(&doc).iter().map(|page| page.rotation(&doc)).collect();
+        assert_eq!(angles, [90, 0, 270]);
+        assert!(reverse(0, 3).is_err());
+        assert!(reverse(1, 1).is_err());
+        assert!(reverse(2, 1).is_err());
     }
 
     #[test]

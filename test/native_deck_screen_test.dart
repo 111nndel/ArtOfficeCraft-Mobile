@@ -10,6 +10,7 @@ import 'package:artofficecraft_mobile/ui/document_color_settings.dart';
 import 'package:artofficecraft_mobile/ui/editor_tools.dart';
 
 class PictureDeck implements DocumentBackend, DocumentImages {
+  final edits = <Map<String, dynamic>>[];
   final requests = <int, int>{};
   final png = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -26,6 +27,7 @@ class PictureDeck implements DocumentBackend, DocumentImages {
           for (var i = 0; i < 15; i++)
             {
               'id': i + 1,
+              'movable': true,
               'imageId': i + 100,
               'rect': {
                 'x': (i % 5) * 160,
@@ -46,11 +48,50 @@ class PictureDeck implements DocumentBackend, DocumentImages {
   }
 
   @override
-  Future<Uint8List> edit(Uint8List bytes, Map<String, dynamic> request) =>
-      throw UnimplementedError();
+  Future<Uint8List> edit(Uint8List bytes, Map<String, dynamic> request) async {
+    edits.add(request);
+    return Uint8List.fromList([1]);
+  }
 }
 
 void main() {
+  testWidgets('aligning a shape changes one axis on a narrow screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final deck = PictureDeck();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NativeDeckScreen(
+          backend: deck,
+          launch: EditorLaunch(bytes: await deck.create()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('deck-object-editing')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('deck-object-0-7')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('deck-object-align')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('По центру горизонтали'));
+    await tester.pumpAndSettle();
+    expect(deck.edits.single, {
+      'action': 'transform_shape',
+      'shape': 7,
+      'slide': 0,
+      'x': 405.0,
+      'y': 160.0,
+      'w': 150.0,
+      'h': 150.0,
+    });
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a dark slide keeps the original picture rendering', (
     tester,
   ) async {

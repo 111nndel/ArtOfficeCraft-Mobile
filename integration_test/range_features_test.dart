@@ -316,6 +316,12 @@ void main() {
     expect((await inspectCell(backend, saved, 'A1', sheet:0))['display'], '42');
     await tool(tester, 'Вид', 'Управление листами');
     await capture(tester, 'grid-sheet-actions-057');
+    await press(tester, 'Дублировать лист');
+    await until(tester, () => sheetNames(tester).length == 3, 'duplicate sheet');
+    expect(sheetNames(tester), ['Summary', 'Итог 2026', 'Итог 2026 (2)']);
+    expect(cellInput(tester), '21');
+    await history(tester, true);
+    expect(sheetNames(tester), ['Summary', 'Итог 2026']);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -1134,6 +1140,9 @@ void main() {
       await tool(tester, 'Главная', 'Цвет текста');
       await press(tester, 'Синий');
       await until(tester, () => !field().readOnly, 'color');
+      await tool(tester, 'Главная', 'Цвет выделения текста');
+      await press(tester, 'Жёлтый');
+      await until(tester, () => !field().readOnly, 'highlight');
       final span = (field().controller! as WordInlineController).buildTextSpan(
         context: tester.element(input()),
         withComposing: false,
@@ -1167,7 +1176,9 @@ void main() {
       expect(block['spaceAfter'], 6.0);
       expect(
         (block['runs'] as List).any(
-          (r) => r['text'] == '😀' && r['color'] == '#3565CA',
+          (r) => r['text'] == '😀' &&
+              r['color'] == '#3565CA' &&
+              r['highlight'] == '#FFFF00',
         ),
         true,
       );

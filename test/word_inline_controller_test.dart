@@ -6,6 +6,32 @@ import 'package:flutter_test/flutter_test.dart';
 import 'dart:convert';
 
 void main() {
+  test('Word keeps underline, strike and highlight independent', () {
+    final controller = WordInlineController()
+      ..load({
+        'text': 'AB',
+        'runs': [
+          {
+            'text': 'A',
+            'underline': true,
+            'strike': true,
+            'highlight': '#FFFF00',
+          },
+          {'text': 'B'},
+        ],
+      }, selection: const TextSelection.collapsed(offset: 0));
+    addTearDown(controller.dispose);
+    expect(controller.propertyAtSelection('underline'), isTrue);
+    expect(controller.propertyAtSelection('strike'), isTrue);
+    controller.selection = const TextSelection.collapsed(offset: 1);
+    expect(controller.propertyAtSelection('strike'), isFalse);
+    expect(controller.propertyAtSelection('underline'), isFalse);
+    expect(
+      WordInlineController.runStyle({'highlight': '#FFFF00'}).backgroundColor,
+      const Color(0xffffff00),
+    );
+  });
+
   testWidgets(
     'Word adapts dark ink for display and preserves the authored run',
     (tester) async {

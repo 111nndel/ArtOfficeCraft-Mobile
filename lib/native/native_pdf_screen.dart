@@ -735,6 +735,11 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     if (!mounted) return;
     var next = note == null ? operationPage : previousPage;
     if (action == 'move_to') next = to!;
+    if (action == 'reverse_pages' && range != null) {
+      next = previousPage >= range.first && previousPage <= range.last
+          ? range.first + range.last - previousPage
+          : previousPage;
+    }
     if (action == 'move_up') next--;
     if (action == 'move_down' ||
         action == 'duplicate' ||
@@ -1313,6 +1318,34 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                     onPressed: busy ? null : moveToPage,
                     icon: const Icon(Icons.swap_vert),
                     label: const UiText('Переместить страницу'),
+                  ),
+                ],
+              ),
+            ),
+            EditorTool(
+              'Обратный порядок страниц',
+              Icons.swap_vert,
+              builder: (_) => PdfPageRangePanel(
+                key: ObjectKey(contents),
+                current: 0,
+                initialLast: pages.length - 1,
+                count: pages.length,
+                actions: [
+                  (
+                    label: 'Изменить порядок на обратный',
+                    icon: Icons.swap_vert,
+                    onPressed: busy || pages.length < 2
+                        ? null
+                        : (first, last) {
+                            if (first == last) {
+                              tip('Выберите хотя бы две страницы');
+                              return;
+                            }
+                            edit(
+                              'reverse_pages',
+                              range: (first: first, last: last),
+                            );
+                          },
                   ),
                 ],
               ),

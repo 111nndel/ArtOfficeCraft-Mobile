@@ -2,7 +2,7 @@
 
 An independent offline office preview for Android ARM64, Windows x64 and Linux x64. Flutter provides the interface and Rust engines handle DOCX, XLSX, PPTX and PDF.
 
-**Current source version — 0.79.0.**
+**Current source version — 0.80.0.**
 
 [Download previews](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases)
 · [Portable desktop instructions](docs/desktop-portable.txt)
@@ -22,7 +22,7 @@ cells requires confirmation; pending input and the operation form one undo step.
 Find searches displayed values or formulas across the current sheet or the workbook,
 including populated cells beyond the viewport. Match case and Match entire cell
 work with both displayed values and formula text.
-View / Manage sheets renames, moves, hides, shows and deletes worksheets with
+View / Manage sheets duplicates, renames, moves, hides, shows and deletes worksheets with
 undo/redo. Copied ranges can also be pasted transposed with formatted cells and rebased formulas.
 Cross-sheet references and scoped names follow the Rust engine commands;
 hidden sheets stay out of tabs. The last visible sheet and protected structure are guarded.
@@ -60,19 +60,19 @@ their shared sort order across restarts.
 Reopening a workspace copy updates Recents without rewriting the document.
 PDF and PowerPoint include a slider for jumping to a page or slide.
 PowerPoint loads embedded images as they come into view and decodes smaller thumbnails.
-PowerPoint duplicates a slide with its notes and embedded objects. PDF rotates a
+PowerPoint duplicates a slide with its notes and embedded objects. PDF rotates or reverses a
 page range in a single edit that can be undone or redone.
-Word supports bulleted and numbered body paragraphs, with markers preserved in DOCX.
+Word highlights and strikes through selected text. It supports bulleted and numbered body paragraphs, with markers preserved in DOCX.
 Word also supports page breaks before paragraphs. PowerPoint inserts rectangles,
 rounded rectangles and ovals as editable slide objects.
 Excel saves gridline visibility and tab color per sheet. PDF can remove a selected
 page range in a single undoable edit.
 Editors show loading progress while reading files opened from the workspace.
 PDF prioritizes visible pages during rapid navigation and reuses cached previews.
-PowerPoint can bring selected objects to the front or send them to the back.
+PowerPoint aligns objects to the slide edges and center. It can bring selected objects to the front or send them to the back.
 Excel calculates its read-ahead window when it needs to fetch cells.
 PDF text notes support editing and deletion from the comment list.
-See the [0.79.0 release notes and limits](docs/release-0.79.0-alpha.1.md).
+See the [0.80.0 release notes and limits](docs/release-0.80.0-alpha.1.md).
 See [capture and recognition](docs/capture.md) for photo, dictation and export.
 The workflow also runs the editors on an Android 16 emulator hosted by GitHub;
 future tagged publication requires that job to pass. See

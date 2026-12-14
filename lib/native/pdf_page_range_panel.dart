@@ -13,11 +13,13 @@ class PdfPageRangePanel extends StatefulWidget {
   const PdfPageRangePanel({
     super.key,
     required this.current,
+    this.initialLast,
     required this.count,
     required this.actions,
   });
 
   final int current;
+  final int? initialLast;
   final int count;
   final List<PdfPageRangeAction> actions;
 
@@ -28,7 +30,9 @@ class PdfPageRangePanel extends StatefulWidget {
 class _PdfPageRangePanelState extends State<PdfPageRangePanel> {
   final form = GlobalKey<FormState>();
   late final first = TextEditingController(text: '${widget.current + 1}');
-  late final last = TextEditingController(text: '${widget.current + 1}');
+  late final last = TextEditingController(
+    text: '${(widget.initialLast ?? widget.current) + 1}',
+  );
 
   @override
   void dispose() {

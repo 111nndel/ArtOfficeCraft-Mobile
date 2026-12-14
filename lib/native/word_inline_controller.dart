@@ -12,11 +12,13 @@ class WordInlineController extends TextEditingController {
 
   static TextStyle runStyle(Map run) => TextStyle(
     color: textColor(run['color']),
+    backgroundColor: textColor(run['highlight']),
     fontWeight: run['bold'] == true ? FontWeight.bold : FontWeight.normal,
     fontStyle: run['italic'] == true ? FontStyle.italic : FontStyle.normal,
-    decoration: run['underline'] == true
-        ? TextDecoration.underline
-        : TextDecoration.none,
+    decoration: TextDecoration.combine([
+      if (run['underline'] == true) TextDecoration.underline,
+      if (run['strike'] == true) TextDecoration.lineThrough,
+    ]),
     fontSize: ((run['size'] as num?)?.toDouble() ?? 12) * 1.33,
   );
 
@@ -96,7 +98,10 @@ class WordInlineController extends TextEditingController {
     return switch (key) {
       'bold' => style.fontWeight == FontWeight.bold,
       'italic' => style.fontStyle == FontStyle.italic,
-      'underline' => style.decoration == TextDecoration.underline,
+      'underline' =>
+        style.decoration?.contains(TextDecoration.underline) ?? false,
+      'strike' =>
+        style.decoration?.contains(TextDecoration.lineThrough) ?? false,
       _ => false,
     };
   }
@@ -132,7 +137,12 @@ class WordInlineController extends TextEditingController {
         TextSpan(
           text: text.substring(start, end),
           style: composing
-              ? display.copyWith(decoration: TextDecoration.underline)
+              ? display.copyWith(
+                  decoration: TextDecoration.combine([
+                    ?display.decoration,
+                    TextDecoration.underline,
+                  ]),
+                )
               : display,
         ),
       );

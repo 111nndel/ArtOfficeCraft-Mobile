@@ -406,6 +406,45 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     if (mounted) history.push(previous, position: slide);
   });
 
+  Widget objectAlignmentMenu() {
+    final id = selectedObject;
+    final shapes = slides[index]['shapes'] as List? ?? const [];
+    final shape = shapes
+        .whereType<Map>()
+        .where((s) => s['id'] == id)
+        .firstOrNull;
+    final rect = shape == null ? Rect.zero : shapeRect(shape);
+    final slide = index;
+    final dx = pageW - rect.width;
+    final dy = pageH - rect.height;
+    return PopupMenuButton<Rect>(
+      key: const Key('deck-object-align'),
+      icon: const Icon(Icons.align_horizontal_center),
+      tooltip: tr(context, 'Выровнять по слайду'),
+      enabled: !busy && id != null && shape?['movable'] == true,
+      onSelected: (next) {
+        if (!busy && slide == index && id != null && id == selectedObject) {
+          commitObjectRect(id, next);
+        }
+      },
+      itemBuilder: (_) => [
+        for (final (label, x, y) in [
+          ('По левому краю', 0.0, rect.top),
+          ('По центру горизонтали', dx / 2, rect.top),
+          ('По правому краю', dx, rect.top),
+          ('По верхнему краю', rect.left, 0.0),
+          ('По центру вертикали', rect.left, dy / 2),
+          ('По нижнему краю', rect.left, dy),
+        ])
+          PopupMenuItem(
+            value: Rect.fromLTWH(x, y, rect.width, rect.height),
+            enabled: x != rect.left || y != rect.top,
+            child: UiText(label),
+          ),
+      ],
+    );
+  }
+
   Widget objectOrderMenu() {
     final shapes = slides[index]['shapes'] as List? ?? const [];
     final position = selectedObject == null
@@ -509,12 +548,16 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     final old = _objectStart;
     final next = objectPreview.value;
     final id = selectedObject;
-    final slide = index;
     _objectStart = null;
     if (busy || next == null || next == old || id == null || data == null) {
       cancelObjectDrag();
       return;
     }
+    commitObjectRect(id, next);
+  }
+
+  void commitObjectRect(int id, Rect next) {
+    final slide = index;
     action(() async {
       try {
         await applyPendingText();
@@ -1258,8 +1301,12 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                                   style: Theme.of(context).textTheme.bodySmall,
                                 ),
                               ),
-                              if (objectEditing) objectOrderMenu(),
-                              if (constraints.maxWidth < 260 * textScale)
+                              if (objectEditing) ...[
+                                objectAlignmentMenu(),
+                                objectOrderMenu(),
+                              ],
+                              if (constraints.maxWidth <
+                                  (objectEditing ? 320 : 260) * textScale)
                                 IconButton(
                                   key: key,
                                   tooltip: tr(context, label),
