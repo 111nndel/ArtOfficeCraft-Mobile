@@ -1493,9 +1493,23 @@ void main() {
       final originalImage =
           (tester.widget<Image>(raster).image as MemoryImage).bytes;
       await tool(tester, 'Изменить', 'Скан и OCR');
+      final elapsed = Stopwatch()..start();
       await press(tester, 'Распознать страницу');
+      // Native OCR runs independently of Flutter frames on the emulator.
+      final progress = find.text('Распознаём текст…');
+      while (progress.evaluate().isNotEmpty) {
+        if (elapsed.elapsed >= const Duration(minutes: 1)) {
+          fail('PDF OCR still running after ${elapsed.elapsed}');
+        }
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      debugPrint('PDF OCR: ${elapsed.elapsedMilliseconds} ms');
+      expect(find.text('Не удалось распознать страницу'), findsNothing,
+          reason: 'PDF OCR failed');
+      expect(find.text('На странице не распознан текст'), findsNothing,
+          reason: 'PDF OCR returned no text');
       final output = find.byKey(const Key('pdf-ocr-result'));
-      await until(tester, () => output.evaluate().isNotEmpty, 'OCR text');
+      expect(output, findsOneWidget);
       final text = tester.widget<SelectableText>(output).data!;
       expect(text, contains('ПРОВЕРКА ТЕКСТА'));
       expect(text, contains('OFFLINE TEST'));
