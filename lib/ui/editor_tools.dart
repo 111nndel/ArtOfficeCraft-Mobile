@@ -493,13 +493,16 @@ class EditorTextStyleControls extends StatelessWidget {
     this.onBold,
     this.onItalic,
     this.onUnderline,
+    this.onStrike,
+    this.strike,
     this.onSize,
     this.bold = false,
     this.italic = false,
     this.underline = false,
     this.fontSize,
   });
-  final VoidCallback? onBold, onItalic, onUnderline;
+  final VoidCallback? onBold, onItalic, onUnderline, onStrike;
+  final bool? strike;
   final ValueChanged<double>? onSize;
   final bool bold, italic, underline;
   final double? fontSize;
@@ -537,22 +540,20 @@ class EditorTextStyleControls extends StatelessWidget {
       Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          for (final command in [
-            EditorCommand('Жирный', Icons.format_bold, onBold),
-            EditorCommand('Курсив', Icons.format_italic, onItalic),
-            EditorCommand('Подчеркнуть', Icons.format_underlined, onUnderline),
+          for (final (label, icon, selected, action) in [
+            ('Жирный', Icons.format_bold, bold, onBold),
+            ('Курсив', Icons.format_italic, italic, onItalic),
+            ('Подчеркнуть', Icons.format_underlined, underline, onUnderline),
+            if (strike != null)
+              ('Зачеркнуть', Icons.format_strikethrough, strike!, onStrike),
           ])
             SizedBox.square(
               dimension: 56,
               child: IconButton(
-                isSelected: command.icon == Icons.format_bold
-                    ? bold
-                    : command.icon == Icons.format_italic
-                    ? italic
-                    : underline,
-                tooltip: tr(context, command.label),
-                onPressed: command.onPressed,
-                icon: Icon(command.icon, size: 28),
+                isSelected: selected,
+                tooltip: tr(context, label),
+                onPressed: action,
+                icon: Icon(icon, size: 28),
               ),
             ),
         ],

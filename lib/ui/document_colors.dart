@@ -69,9 +69,14 @@ final class DocumentColors {
   }
 
   TextStyle readableStyle(TextStyle style, {Color? background}) {
-    final color = style.color;
+    final color = style.color ?? (style.backgroundColor == null ? null : ink);
     return dark && color != null
-        ? style.copyWith(color: readableInk(color, background ?? paper))
+        ? style.copyWith(
+            color: readableInk(
+              color,
+              style.backgroundColor ?? background ?? paper,
+            ),
+          )
         : style;
   }
 

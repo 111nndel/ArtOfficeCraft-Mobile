@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::HashMap, sync::Arc};
 use serde_json::{json, Value as J};
 use wordcraft_doc::{Block, CharProps, Document, ListKind, Paragraph};
 use wordcraft_doc::numbering::Counters;
-use wordcraft_doc::props::{Align, LineSpacing, NumRef, TextColor, Underline};
+use wordcraft_doc::props::{Align, Highlight, LineSpacing, NumRef, TextColor, Underline};
 use wordcraft_doc::section::NumFormat;
 use super::{AcResult, decode, protect, MAX_INPUT_BYTES, MAX_TEXT_BYTES};
 
@@ -45,8 +45,13 @@ fn patch(p:&mut Paragraph,j:&J)->Result<(),String>{
     if let Some(text)=j.get("text") {replace_text(p,text.as_str().ok_or("Text must be a string")?)?;}
     if let Some(c)=j.get("char") {
         let object=c.as_object().ok_or("Invalid character properties")?;
-        for key in object.keys() {if !["bold","italic","underline","size","color"].contains(&key.as_str()){return Err("Unsupported character property".into())}}
+        for key in object.keys() {if !["bold","italic","underline","strike","highlight","size","color"].contains(&key.as_str()){return Err("Unsupported character property".into())}}
         let bold=bool_field(c,"bold")?;let italic=bool_field(c,"italic")?;let underline=bool_field(c,"underline")?;
+        let strike = bool_field(c, "strike")?;
+        let highlight = c.get("highlight").map(|v| {
+            let name = v.as_str().ok_or("Invalid highlight")?;
+            Highlight::ALL.iter().copied().find(|h| h.ooxml() == name).ok_or("Invalid highlight")
+        }).transpose()?;
         let size=number(c,"size",4.0,96.0)?;
         let color=c.get("color").map(|v|if v.is_null() {Ok(TextColor::Auto)} else {v.as_str().and_then(TextColor::parse).ok_or("Invalid color")}).transpose()?;
         let a=offset(&p.text,units(j,"start",0)?)?;
@@ -55,6 +60,8 @@ fn patch(p:&mut Paragraph,j:&J)->Result<(),String>{
         let change=|r:&mut CharProps|{
             if let Some(v)=bold {r.bold=Some(v)}; if let Some(v)=italic {r.italic=Some(v)};
             if let Some(v)=underline {r.underline=Some(if v {Underline::Single}else{Underline::None})};
+            if let Some(v) = strike { r.strike = Some(v); r.double_strike = Some(false); }
+            if let Some(v) = highlight { r.highlight = Some(v); }
             if let Some(v)=size {r.size=Some(v)};if let Some(v)=color {r.color=Some(v)};
         };
         if p.text.is_empty(){change(&mut p.mark)}else{p.format(a,b,&change).map_err(|e|e.to_string())?;}
@@ -213,6 +220,21 @@ fn count_table_lists(doc: &Document, table: &wordcraft_doc::Table, counters: &mu
     }
 }
 
+fn char_preview(props: &CharProps) -> J {
+    let mut style = json!({
+        "bold": props.bold, "italic": props.italic, "size": props.size,
+        "underline": props.underline.is_some_and(|v| v != Underline::None),
+        "color": match props.color { Some(TextColor::Rgb(rgb)) => Some(format!("#{}", rgb.hex())), _ => None },
+    });
+    if props.strike == Some(true) || props.double_strike == Some(true) {
+        style["strike"] = J::Bool(true);
+    }
+    if let Some(rgb) = props.highlight.and_then(Highlight::rgb) {
+        style["highlight"] = json!(format!("#{}", rgb.hex()));
+    }
+    style
+}
+
 pub fn preview(doc:&Document)->Vec<J>{
     let mut styles = HashMap::new();
     let mut counters = Counters::default();
@@ -228,9 +250,10 @@ pub fn preview(doc:&Document)->Vec<J>{
         };
         let mut off=0usize;
         let runs:Vec<J>=p.runs.iter().map(|r|{let start=off;off=off.saturating_add(r.len).min(p.text.len());
-            json!({"text":p.text.get(start..off).unwrap_or(""),"bold":r.props.bold,"italic":r.props.italic,
-                "underline":r.props.underline.is_some_and(|v|v!=Underline::None),"size":r.props.size,
-                "color":match r.props.color {Some(TextColor::Rgb(rgb))=>Some(format!("#{}",rgb.hex())),_=>None}})}).collect();
+            let mut run = char_preview(&r.props);
+            run["text"] = json!(p.text.get(start..off).unwrap_or(""));
+            run
+        }).collect();
         let editable=editable(p) && !doc.settings.track_changes && doc.settings.protection.is_none() && !doc.settings.protect_formatting;
         // Direct outline level 9 suppresses an inherited heading. Resolve each
         // style chain once, including localized/custom styles and defaults.
@@ -275,9 +298,7 @@ pub fn preview(doc:&Document)->Vec<J>{
             block["listMarker"] = json!(marker);
         }
         if p.text.is_empty() {
-            block["emptyStyle"]=json!({"bold":p.mark.bold,"italic":p.mark.italic,
-                "underline":p.mark.underline.is_some_and(|v|v!=Underline::None),"size":p.mark.size,
-                "color":match p.mark.color {Some(TextColor::Rgb(rgb))=>Some(format!("#{}",rgb.hex())),_=>None}});
+            block["emptyStyle"] = char_preview(&p.mark);
         }
         Some(block)
     }).collect()
@@ -471,6 +492,25 @@ mod tests{
   assert!(view[1]["outlineLevel"].is_null());
   assert_eq!(view[2]["outlineLevel"],2);
   assert!(view[3]["outlineLevel"].is_null());
+ }
+ #[test]
+ fn marker_and_strike_reopen_and_clear_without_removing_underline() {
+    let text = "До 😀 после";
+    let original = bytes(super::super::ac_docx_create(text.as_ptr(), text.len())).unwrap();
+    let patch = |style: J| json!({"action":"paragraph","block":0,"start":3,"end":5,"char":style});
+    let out = edit(&original, patch(json!({"underline":true,"strike":true,"highlight":"yellow"}))).unwrap();
+    let view = preview(&wordcraft_docx::read(&out).unwrap());
+    let runs = view[0]["runs"].as_array().unwrap();
+    assert_eq!(runs[1]["text"], "😀");
+    assert_eq!(runs[1]["strike"], true);
+    assert_eq!(runs[1]["highlight"], "#FFFF00");
+    assert!(runs[0]["highlight"].is_null() && runs[2]["strike"].is_null());
+    let clear = edit(&out, patch(json!({"strike":false,"highlight":"none"}))).unwrap();
+    let view = preview(&wordcraft_docx::read(&clear).unwrap());
+    let run = &view[0]["runs"][1];
+    assert_eq!(run["underline"], true);
+    assert!(run["highlight"].is_null() && run["strike"].is_null());
+    assert!(edit(&original, patch(json!({"highlight":"invalid"}))).is_err());
  }
  #[test]fn selected_color_indent_and_line_spacing_reopen_and_preview_consistently(){
   let text="До 😀 после";let original=bytes(super::super::ac_docx_create(text.as_ptr(),text.len())).unwrap();

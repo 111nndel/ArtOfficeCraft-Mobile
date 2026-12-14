@@ -13,6 +13,7 @@ const officeToolLabels = <String, Map<String, List<String>>>{
       'Абзац',
       'Список',
       'Цвет текста',
+      'Цвет выделения текста',
     ],
     'Вставка': [
       'Таблица',

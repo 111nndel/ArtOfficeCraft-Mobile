@@ -1428,10 +1428,11 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       tip('В книге должен остаться хотя бы один видимый лист');
       return;
     }
-    final preserveView = const {'rename', 'move', 'gridlines', 'tab_color'}
+    final preserveView = const {'rename', 'move', 'copy', 'gridlines', 'tab_color'}
         .contains(operation);
     final next = switch (operation) {
       'add' => sheets.length,
+      'copy' => sheetIndex + 1,
       'move' || 'unhide' => target!,
       'hide' => visible.firstWhere((i) => i != sheetIndex),
       'delete' => visible.any((i) => i > sheetIndex)
@@ -1468,7 +1469,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     tip(switch (operation) {
       'add' => 'Лист создан', 'rename' => 'Лист переименован',
       'move' => 'Лист перемещён', 'delete' => 'Лист удалён',
-      'hide' => 'Лист скрыт',
+      'hide' => 'Лист скрыт', 'copy' => 'Копия листа создана',
       'gridlines' => gridlines == true
           ? 'Линии сетки показаны'
           : 'Линии сетки скрыты',
@@ -2501,6 +2502,9 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                 ),
               EditorTool('Переименовать лист', Icons.edit_outlined,
                 onPressed: canEditSheets ? renameSheet : null),
+              EditorTool('Дублировать лист', Icons.copy_outlined,
+                onPressed: canEditSheets && sheets.length < 256
+                    ? () => run(() => editSheet('copy')) : null),
               EditorTool(
                 'Цвет вкладки листа',
                 Icons.palette_outlined,

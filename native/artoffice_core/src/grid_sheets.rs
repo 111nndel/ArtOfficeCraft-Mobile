@@ -17,13 +17,16 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, req: &Json) ->
     let index = |key: &str| req[key].as_u64().and_then(|v| usize::try_from(v).ok())
         .filter(|&i| i < wb.sheets.len()).ok_or_else(|| format!("Invalid sheet {key}"));
     let mut params = json!({"sheet":sheet});
+    if matches!(op, "add" | "copy") && wb.sheets.len() >= 256 {
+        return Err("Mobile editor supports at most 256 sheets".into());
+    }
     let command = match op {
         "add" => {
-            if wb.sheets.len() >= 256 { return Err("Mobile editor supports at most 256 sheets".into()); }
             params["before"] = json!(wb.sheets.len());
             "home.insertSheet"
         }
         "rename" => "sheet.rename",
+        "copy" => { params["to"] = json!(sheet + 1); params["copy"] = json!(true); "sheet.move" }
         "move" => { params["to"] = json!(index("to")?); params["copy"] = json!(false); "sheet.move" }
         "delete" => "home.deleteSheet",
         "hide" => "sheet.hide",
@@ -132,6 +135,24 @@ mod tests {
         assert_eq!(workbook(&original).unwrap().sheet(0).unwrap().value(at("A1")), Value::number(12.0));
     }
     #[test]
+    fn copy_sheet_inserts_an_independent_tab_with_pending_input_and_layout() {
+        let original = write(&source()).unwrap();
+        let copied = invoke(&original, json!({"operation":"copy","value":"17"})).unwrap();
+        let wb = workbook(&copied).unwrap();
+        assert_eq!(wb.active_sheet(), 1);
+        let copy = wb.sheet(1).unwrap();
+        assert_eq!(copy.name, "Source (2)");
+        assert_eq!(copy.value(at("A1")), Value::number(17.0));
+        assert_eq!(copy.row_height(0), 74.0);
+        assert_eq!(copy.merges, wb.sheet(0).unwrap().merges);
+        assert_eq!(wb.sheet(2).unwrap().value(at("A1")), Value::number(34.0));
+        let appended = invoke(&copied, json!({"operation":"copy","sheet":2})).unwrap();
+        let wb = workbook(&appended).unwrap();
+        assert_eq!(wb.active_sheet(), 3);
+        assert!(wb.sheet(3).unwrap().input_text(at("A1")).contains("Source!A1"));
+        assert_eq!(workbook(&original).unwrap().sheets.len(), 2);
+    }
+    #[test]
     fn hide_unhide_and_delete_keep_visible_active_sheet_and_invalidate_references() {
         let mut wb = source();
         wb.sheets.insert(1, Arc::new(Sheet::new("Hidden")));
@@ -157,18 +178,19 @@ mod tests {
         for patch in [json!({"operation":"rename","name":"Summary"}), json!({"operation":"rename","name":"bad/name"}),
             json!({"operation":"rename","name":""}), json!({"operation":"rename","name":"bad\nname"}),
             json!({"operation":"move","to":999}), json!({"operation":"move","to":-1}),
-            json!({"operation":"unhide","target":999}), json!({"operation":"copy"}), json!({"operation":"add","name":""})] {
+            json!({"operation":"unhide","target":999}), json!({"operation":"unknown"}), json!({"operation":"add","name":""})] {
             let mut patch = patch; patch["value"] = json!("pending");
             assert!(invoke(&original, patch).is_err());
         }
         assert_eq!(workbook(&original).unwrap().sheet(0).unwrap().value(at("A1")), Value::number(12.0));
         let mut protected = source(); protected.protected_structure = true;
         let bytes = write(&protected).unwrap();
-        for op in ["add", "rename", "move", "delete", "hide", "unhide"] {
+        for op in ["add", "copy", "rename", "move", "delete", "hide", "unhide"] {
             assert!(invoke(&bytes, json!({"operation":op,"name":"Changed","to":1,"target":1})).is_err());
         }
         let mut full = source();
         while full.sheets.len() < 256 { full.sheets.push(Arc::new(Sheet::new(format!("Tab{}", full.sheets.len())))); }
+        assert!(edit(full.clone(), 0, "A1", &json!({"operation":"copy"})).is_err());
         assert!(edit(full, 0, "A1", &json!({"operation":"add"})).is_err());
         assert!(edit(Workbook::new(), 0, "A1", &json!({"operation":"delete"})).is_err());
         assert!(edit(Workbook::new(), 0, "A1", &json!({"operation":"hide"})).is_err());

@@ -1645,6 +1645,11 @@ void main() {
         0,
         90,
       ]);
+      await tool(tester, 'Страницы', 'Порядок страниц', child: 3);
+      await press(tester, 'Изменить порядок на обратный');
+      await until(tester, () => panel(tester).undo != null, 'reverse pages');
+      final reversed = await backend.inspect(await save(tester, 'Сохранить PDF'));
+      expect((reversed['pages'] as List).map((p) => p['rotation']), [90, 0, 0]);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

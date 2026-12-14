@@ -758,6 +758,8 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                 bold: editing && inline.propertyAtSelection('bold'),
                 italic: editing && inline.propertyAtSelection('italic'),
                 underline: editing && inline.propertyAtSelection('underline'),
+                strike: editing && inline.propertyAtSelection('strike'),
+                onStrike: editing ? () => formatInline('strike') : null,
                 onBold: editing ? () => formatInline('bold') : null,
                 onItalic: editing ? () => formatInline('italic') : null,
                 onUnderline: editing ? () => formatInline('underline') : null,
@@ -831,6 +833,33 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                   icon,
                   onPressed: editing
                       ? () => commitInline(patch: {'list': kind})
+                      : null,
+                ),
+            ],
+          ),
+          'Цвет выделения текста': EditorTool(
+            'Цвет выделения текста',
+            Icons.border_color_outlined,
+            children: [
+              for (final (label, value) in const [
+                ('Без выделения', 'none'),
+                ('Жёлтый', 'yellow'),
+                ('Салатовый', 'green'),
+                ('Бирюзовый', 'cyan'),
+                ('Розовый', 'magenta'),
+                ('Светло-серый', 'lightGray'),
+              ])
+                EditorTool(
+                  label,
+                  value == 'none'
+                      ? Icons.format_color_reset
+                      : Icons.border_color,
+                  onPressed: editing
+                      ? () => commitInline(
+                          patch: {
+                            'char': {'highlight': value},
+                          },
+                        )
                       : null,
                 ),
             ],
