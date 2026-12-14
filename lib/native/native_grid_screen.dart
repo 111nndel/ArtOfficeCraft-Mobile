@@ -417,6 +417,9 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       await task();
     } catch (e) {
       tip(switch (e) {
+        FormatException(message: 'No duplicate rows found') => 'Повторов не найдено',
+        FormatException(message: 'Duplicate removal requires visible values only') =>
+          'Для удаления дубликатов выберите видимые ячейки без формул и изображений.',
         FormatException(message: 'Transposed paste requires unmerged cells') =>
           'Для транспонирования нужны ячейки без объединения.',
         _ => 'Ошибка: $e',
@@ -960,7 +963,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     inputFocus.unfocus();
   });
 
-  String? fillBlockReason(GridSelection range) =>
+  String? rangeBlockReason(GridSelection range) =>
       undoableEditBlocked ??
       (layout.mergesIn(range).isNotEmpty ||
               layout.tables.any(
@@ -970,12 +973,12 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                     t.column <= range.endColumn &&
                     t.endColumn >= range.column,
               )
-          ? 'Для заполнения выберите диапазон без объединённых ячеек и таблиц Excel'
+          ? 'Выберите диапазон без объединённых ячеек и таблиц Excel'
           : null);
 
   Future<void> fillSelected(String direction) => run(() async {
     if (book == null) return;
-    final range = selectedRange, blocked = fillBlockReason(selectedRange);
+    final range = selectedRange, blocked = rangeBlockReason(selectedRange);
     if (blocked != null) {
       tip(blocked);
       return;
@@ -1166,6 +1169,19 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       ),
     ];
   }
+
+  Future<void> removeDuplicates(GridSelection range, bool header) => run(() async {
+    if (book == null || rangeBlockReason(range) != null) return;
+    if (await applyUndoableEdit({
+      'action': 'remove_duplicates',
+      'range': range.address,
+      'header': header,
+      if (inputDirty) 'value': input.text,
+    }, flushPending: false)) {
+      inputFocus.unfocus();
+      tip('Повторяющиеся строки удалены');
+    }
+  });
 
   Future<void> sortRange(
     GridSelection range,
@@ -2210,6 +2226,32 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
         overrides: {
           'Строки и столбцы': lineTool(),
           'Сортировать': sortTool(),
+          'Удалить дубликаты': EditorTool(
+            'Удалить дубликаты',
+            Icons.filter_alt_off_outlined,
+            builder: (_) {
+              final range = selectedRange;
+              final blocked = rangeBlockReason(range);
+              if (blocked != null) return UiText(blocked);
+              if (range.row == range.endRow) {
+                return const UiText('Выберите минимум две строки с данными');
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(range.address, style: Theme.of(context).textTheme.titleMedium),
+                  const UiText('Сравниваются все выбранные столбцы без учёта регистра. Останется первая из совпавших строк. Ячейки сдвинутся вверх только внутри диапазона.'),
+                  const SizedBox(height: 12),
+                  for (final header in [true, false])
+                    FilledButton.tonal(
+                      onPressed: busy || header && range.endRow - range.row < 2
+                          ? null : () => removeDuplicates(range, header),
+                      child: UiText(header ? 'Удалить повторы под заголовком' : 'Удалить повторы во всём диапазоне'),
+                    ),
+                ],
+              );
+            },
+          ),
           'Фильтр': filterTool(),
           'Копировать': EditorTool(
             'Копировать',
@@ -2268,7 +2310,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
             Icons.copy_all,
             builder: (_) {
               final range = selectedRange,
-                  blocked = fillBlockReason(selectedRange);
+                  blocked = rangeBlockReason(selectedRange);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -2278,33 +2320,23 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                     'Выделите диапазон вместе с исходной строкой или столбцом. Формулы и оформление копируются, относительные ссылки изменяются.',
                   ),
                   const SizedBox(height: 12),
-                  FilledButton.tonalIcon(
-                    onPressed:
-                        busy ||
-                            book == null ||
-                            blocked != null ||
-                            range.row == range.endRow
-                        ? null
-                        : () => fillSelected('down'),
-                    icon: const Icon(Icons.arrow_downward),
-                    label: const UiText('Заполнить вниз'),
-                  ),
-                  const SizedBox(height: 8),
-                  FilledButton.tonalIcon(
-                    onPressed:
-                        busy ||
-                            book == null ||
-                            blocked != null ||
-                            range.column == range.endColumn
-                        ? null
-                        : () => fillSelected('right'),
-                    icon: const Icon(Icons.arrow_forward),
-                    label: const UiText('Заполнить вправо'),
-                  ),
-                  const SizedBox(height: 8),
-                  UiText(
-                    blocked ?? 'Вниз — повторить первую строку; вправо — первый столбец. Скрытые фильтром строки сохраняются.',
-                  ),
+                  for (final (label, direction, icon, vertical) in const [
+                    ('Заполнить вниз', 'down', Icons.arrow_downward, true),
+                    ('Заполнить вправо', 'right', Icons.arrow_forward, false),
+                    ('Заполнить вверх', 'up', Icons.arrow_upward, true),
+                    ('Заполнить влево', 'left', Icons.arrow_back, false),
+                  ]) ...[
+                    FilledButton.tonalIcon(
+                      onPressed: busy || book == null || blocked != null ||
+                              (vertical ? range.row == range.endRow : range.column == range.endColumn)
+                          ? null
+                          : () => fillSelected(direction),
+                      icon: Icon(icon),
+                      label: UiText(label),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  UiText(blocked ?? 'Для заполнения вверх используется последняя строка, влево — последний столбец. Строки, скрытые фильтром, сохраняются.'),
                 ],
               );
             },

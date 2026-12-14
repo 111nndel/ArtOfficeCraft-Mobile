@@ -602,11 +602,16 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     await rememberCurrent();
     tip('Копия PDF сохранена. Подписи могут стать недействительными.');
   });
-  Future<void> exportPages(int first, int last) => execute(() async {
+  Future<void> exportPages(int first, int last, [String? subset]) => execute(() async {
+    if (first == last && (subset == 'odd' && first.isOdd || subset == 'even' && first.isEven)) {
+      tip('В диапазоне нет страниц выбранной чётности');
+      return;
+    }
     final current = contents;
     if (current == null) return;
     final bytes = await engine!.edit(current, {
       'action': 'extract_pages',
+      'subset': ?subset,
       'page': first,
       'through': last,
     });
@@ -618,7 +623,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     final path = await widget.files.save(
       kind: EditorKind.pdf,
       bytes: bytes,
-      name: '$stem-${first + 1}-${last + 1}.pdf',
+      name: '$stem-${first + 1}-${last + 1}${subset == null ? '' : '-$subset'}.pdf',
     );
     if (path != null) tip('Диапазон страниц сохранён');
   });
@@ -1421,11 +1426,17 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
             current: selected,
             count: pages.length,
             actions: [
-              (
-                label: 'Сохранить отдельный PDF',
-                icon: Icons.save_alt,
-                onPressed: busy ? null : exportPages,
-              ),
+              for (final (label, icon, subset) in const [
+                ('Сохранить нечётные страницы', Icons.filter_1_outlined, 'odd'),
+                ('Сохранить чётные страницы', Icons.filter_2_outlined, 'even'),
+                ('Сохранить в обратном порядке', Icons.swap_vert, 'reverse'),
+                ('Сохранить отдельный PDF', Icons.save_alt, null),
+              ])
+                (
+                  label: label,
+                  icon: icon,
+                  onPressed: busy ? null : (a, b) => exportPages(a, b, subset),
+                ),
             ],
           ),
         ),

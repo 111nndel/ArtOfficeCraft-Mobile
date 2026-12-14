@@ -1,4 +1,4 @@
-//! Mobile bounds around GridCraft's existing directional fill commands.
+//! Bounded range edits using GridCraft's fill and duplicate removal commands.
 use gridcraft_core::{CellRef, RangeRef};
 use gridcraft_model::Workbook;
 use serde_json::{Value as Json, json};
@@ -7,10 +7,23 @@ use super::grid::{checked_edit_range, command_session, put, write};
 pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, request: &Json) -> Result<Vec<u8>, String> {
     let range = checked_edit_range(&wb, sheet, request)?;
     let active = CellRef::parse(address).ok_or("Invalid A1 reference")?;
-    let command = match request["direction"].as_str() {
-        Some("down") if range.height() > 1 => "edit.fillDown",
-        Some("right") if range.width() > 1 => "edit.fillRight",
-        _ => return Err("Select the source and at least one destination row or column".into()),
+    let mut params = json!({"sheet": sheet, "range": range.a1()});
+    let deduplicate = request["action"] == "remove_duplicates";
+    let command = if deduplicate {
+        let header = request["header"].as_bool().ok_or("Missing header choice")?;
+        if range.height() < 2 + u32::from(header) {
+            return Err("Select at least two data rows".into());
+        }
+        params["header"] = json!(header);
+        "data.removeDuplicates"
+    } else {
+        match request["direction"].as_str() {
+            Some("down") if range.height() > 1 => "edit.fillDown",
+            Some("up") if range.height() > 1 => "edit.fillUp",
+            Some("right") if range.width() > 1 => "edit.fillRight",
+            Some("left") if range.width() > 1 => "edit.fillLeft",
+            _ => return Err("Select the source and at least one destination row or column".into()),
+        }
     };
     let sh = wb.sheet(sheet).unwrap();
     if sh.merges.iter().any(|r| r.intersects(&range)) ||
@@ -30,10 +43,22 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, request: &Json
         }
         put(&mut wb, sheet, address, value.as_str().ok_or("Cell input must be text")?)?;
     }
+    if deduplicate {
+        let sh = wb.sheet(sheet).unwrap();
+        // The engine compacts cells verbatim. Moving formulas would leave stale relative references.
+        if (range.start.row..=range.end.row).any(|i| sh.is_row_hidden(i)) ||
+            (range.start.col..=range.end.col).any(|i| sh.is_col_hidden(i)) ||
+            range.iter().any(|at| sh.cell(at).is_some_and(|c| c.formula.is_some()) || sh.cell_pictures.contains_key(&at)) {
+            return Err("Duplicate removal requires visible values only".into());
+        }
+    }
     let mut session = command_session(wb, sheet, active)?;
-    session.execute(command, json!({"sheet": sheet, "range": range.a1()})).map_err(|e| e.to_string())?;
+    let result = session.execute(command, params).map_err(|e| e.to_string())?;
+    if deduplicate && result["removed"] == 0 {
+        return Err("No duplicate rows found".into());
+    }
     let doc = session.doc_mut().map_err(|e| e.to_string())?;
-    if pending.is_some() {
+    if deduplicate || pending.is_some() {
         gridcraft_calc::Calc::new().recalc_all(std::sync::Arc::make_mut(&mut doc.wb));
     }
     write(&doc.wb)
@@ -49,7 +74,8 @@ mod tests {
 
     fn at(s: &str) -> CellRef { CellRef::parse(s).unwrap() }
     fn invoke(bytes: &[u8], mut req: Json) -> Result<Vec<u8>, String> {
-        req["action"] = json!("fill_range"); req["sheet"] = json!(0);
+        if req.get("action").is_none() { req["action"] = json!("fill_range"); }
+        req["sheet"] = json!(0);
         if req.get("address").is_none() { req["address"] = json!("B1"); }
         let text = req.to_string();
         let r = ac_xlsx_set_cell(bytes.as_ptr(), bytes.len(), text.as_ptr(), text.len());
@@ -87,6 +113,44 @@ mod tests {
         assert_eq!(sh.input_text(at("C1")), "=B1+$A$1+B$1+$A1");
         assert_eq!(sh.value(at("D1")), Value::number(220.0));
         assert!(saved.styles.get(sh.style_id(at("D1"))).font.bold);
+    }
+    #[test]
+    fn reverse_fill_rebases_from_the_last_row_or_column() {
+        let original = write(&source()).unwrap();
+        for (direction, range, address, value) in [
+            ("up", "B1:B3", "B3", "=A3+$A$1"),
+            ("left", "B1:D1", "D1", "=C1+$A$1"),
+        ] {
+            let out = invoke(&original, json!({"range":range, "direction":direction, "address":address, "value":value})).unwrap();
+            let saved = workbook(&out).unwrap();
+            let sh = saved.sheet(0).unwrap();
+            assert_eq!(sh.input_text(at("B1")), "=A1+$A$1");
+            assert_eq!(sh.value(at("B1")), Value::number(20.0));
+        }
+    }
+    #[test]
+    fn duplicate_removal_keeps_first_displayed_row_header_and_neighbors() {
+        let mut wb = source();
+        let sh = wb.sheet_mut(0).unwrap();
+        for (row, label, number) in [(1,"Name",1.),(2,"Name",1.),(3,"NAME",1.),(4,"Name",2.)] {
+            sh.set_value(at(&format!("A{row}")), Value::text(label));
+            sh.set_value(at(&format!("B{row}")), Value::number(number));
+        }
+        let req = json!({"action":"remove_duplicates","range":"A1:B4","header":true});
+        let original = write(&wb).unwrap();
+        let saved = workbook(&invoke(&original, req.clone()).unwrap()).unwrap();
+        let sh = saved.sheet(0).unwrap();
+        assert_eq!(sh.value(at("A2")), Value::text("Name"));
+        assert_eq!(sh.value(at("B3")), Value::number(2.));
+        assert!(sh.cell(at("B4")).is_none());
+        assert_eq!(sh.value(at("C2")), Value::number(123.));
+        let unique = json!({"action":"remove_duplicates","range":"A1:B3","header":true});
+        assert_eq!(invoke(&write(&saved).unwrap(), unique).unwrap_err(), "No duplicate rows found");
+        let mut draft = req.clone();
+        draft["value"] = json!("=A1");
+        assert!(invoke(&original, draft).is_err());
+        wb.sheet_mut(0).unwrap().rows.entry(2).or_default().hidden = true;
+        assert!(invoke(&write(&wb).unwrap(), req).is_err());
     }
     #[test]
     fn fill_keeps_filtered_rows_and_the_saved_filter() {

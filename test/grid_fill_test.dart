@@ -6,6 +6,37 @@ import 'grid_merge_test.dart' show MergeBackend, open, select, formula;
 import 'office_features_test.dart' show tool, press;
 
 void main() {
+  testWidgets('Reverse fills use the selected range and correct axis', (tester) async {
+    final backend = MergeBackend();
+    await open(tester, backend);
+    for (final (address, label, direction) in const [
+      ('A1:A3', 'Заполнить вверх', 'up'),
+      ('A1:C1', 'Заполнить влево', 'left'),
+    ]) {
+      await select(tester, address);
+      await tool(tester, 'Главная', 'Заполнить диапазон');
+      await press(tester, label);
+      expect(backend.requests.last, containsPair('range', address));
+      expect(backend.requests.last, containsPair('direction', direction));
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deduplication includes a pending edit and preserves the header choice', (tester) async {
+    final backend = MergeBackend();
+    await open(tester, backend);
+    await select(tester, 'A1:B4');
+    await tester.enterText(formula, 'Name');
+    await tool(tester, 'Данные', 'Удалить дубликаты');
+    await press(tester, 'Удалить повторы под заголовком');
+    final request = backend.requests.single;
+    expect(request['action'], 'remove_duplicates');
+    expect(request['header'], true);
+    expect(request['range'], 'A1:B4');
+    expect(request['value'], 'Name');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Rejected fill keeps pending input and can be retried without a separate commit',
     (tester) async {
@@ -36,9 +67,11 @@ void main() {
       await tool(tester, 'Главная', 'Заполнить диапазон');
       expect(find.text('Fill down'), findsOneWidget);
       expect(find.text('Fill right'), findsOneWidget);
+      expect(find.text('Fill left'), findsOneWidget);
+      expect(find.text('Fill up'), findsOneWidget);
       expect(
         find.text(
-          'For filling, select a range without merged cells or Excel tables',
+          'Select a range without merged cells or Excel tables',
         ),
         findsOneWidget,
       );

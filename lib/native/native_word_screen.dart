@@ -288,7 +288,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
           'action': 'paragraph',
           'block': id,
           if (editing && inlineDirty) 'text': inline.text,
-          if (patch.containsKey('char')) ...{
+          if (patch.containsKey('char') || patch.containsKey('case')) ...{
             'start': selection.isValid && !selection.isCollapsed
                 ? selection.start
                 : 0,
@@ -302,7 +302,18 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         if (!mounted) return false;
         history.push(previous);
         if (editing) {
-          inline.load(blocks[textIndex.positionOf(id)!], selection: selection);
+          final updatedBlock = blocks[textIndex.positionOf(id)!];
+          var next = selection;
+          if (patch.containsKey('case') && selection.isValid && !selection.isCollapsed) {
+            final delta = (updatedBlock['text'] as String).length - inline.text.length;
+            next = selection.copyWith(
+              baseOffset: selection.baseOffset == selection.end
+                  ? selection.end + delta : selection.start,
+              extentOffset: selection.extentOffset == selection.end
+                  ? selection.end + delta : selection.start,
+            );
+          }
+          inline.load(updatedBlock, selection: next);
         }
         setState(() {
           changed = true;
@@ -833,6 +844,25 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                   icon,
                   onPressed: editing
                       ? () => commitInline(patch: {'list': kind})
+                      : null,
+                ),
+            ],
+          ),
+          'Изменить регистр': EditorTool(
+            'Изменить регистр',
+            Icons.text_fields,
+            children: [
+              for (final (label, mode) in const [
+                ('ВСЕ ПРОПИСНЫЕ', 'upper'),
+                ('все строчные', 'lower'),
+                ('Каждое Слово С Прописной', 'title'),
+                ('Инвертировать регистр', 'toggle'),
+              ])
+                EditorTool(
+                  label,
+                  Icons.text_fields,
+                  onPressed: editing && inline.text.isNotEmpty
+                      ? () => commitInline(patch: {'case': mode})
                       : null,
                 ),
             ],

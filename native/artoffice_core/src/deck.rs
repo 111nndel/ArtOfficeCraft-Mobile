@@ -117,6 +117,7 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
                 "rect":rect,
                 "movable":movable(shape),
                 "canFill":can_fill(shape),
+                "canDuplicate":movable(shape) && shape.ph.is_none(),
                 "editableText":shape.text.is_some() && !shape.locked,
             })
         }).collect();
@@ -232,6 +233,31 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                     rect.h = h;
                 }
             },
+            "duplicate_shape" => {
+                let id = value["shape"].as_u64().and_then(|v| u32::try_from(v).ok())
+                    .ok_or("Missing shape identifier")?;
+                let i = value["slide"].as_u64().and_then(|v| usize::try_from(v).ok())
+                    .filter(|&i| i < p.slides.len()).ok_or("Slide index out of bounds")?;
+                let slide = &p.slides[i];
+                if slide.shapes.len() >= MAX_PREVIEW_SHAPES {
+                    return Err("Slide has reached the preview shape limit".into());
+                }
+                let mut copy = slide.shapes.iter()
+                    .find(|s| s.id == ShapeId(id) && movable(s) && s.ph.is_none())
+                    .ok_or("Shape cannot be duplicated")?.clone();
+                copy.id = ShapeId(p.alloc_id().ok_or("No free shape identifier")?);
+                copy.name = format!("{} {}", copy.kind_name(), copy.id.0);
+                // Opaque extensions may carry identity data belonging to the original.
+                copy.raw_ext = None;
+                let rect = copy.xfrm.as_mut().ok_or("Missing shape geometry")?;
+                let shift = |pos: f64, size: f64, bound: f64| {
+                    let offset = bound * 0.03;
+                    if pos + size + offset <= bound { pos + offset } else { (pos - offset).max(0.) }
+                };
+                rect.x = shift(rect.x, rect.w, p.slide_size.width);
+                rect.y = shift(rect.y, rect.h, p.slide_size.height);
+                Arc::make_mut(&mut p.slides[i]).shapes.push(copy);
+            },
             "reorder_shape" => {
                 let front = value["front"].as_bool().ok_or("Missing layer direction")?;
                 let id = value["shape"].as_u64().and_then(|n| u32::try_from(n).ok())
@@ -244,7 +270,12 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                 let shapes = &mut Arc::make_mut(slide).shapes;
                 let source = shapes.iter().position(|shape| shape.id == ShapeId(id) && movable(shape))
                     .ok_or("Shape cannot change layers")?;
-                let target = if front { shapes.len() - 1 } else { 0 };
+                let target = match value.get("step") {
+                    None | Some(J::Bool(false)) => if front { shapes.len() - 1 } else { 0 },
+                    Some(J::Bool(true)) if front => (source + 1).min(shapes.len() - 1),
+                    Some(J::Bool(true)) => source.saturating_sub(1),
+                    _ => return Err("Invalid layer step".into()),
+                };
                 if source != target {
                     let shape = shapes.remove(source);
                     shapes.insert(target, shape);
@@ -350,6 +381,26 @@ mod tests {
             load(data).unwrap().slides[0].shapes.iter().map(|shape| shape.id.0).collect::<Vec<_>>()
         };
         let mut expected = shape_ids(&original);
+        let text_id = expected[expected.len() - 2];
+        let copied = edit(&original, json!({"action":"duplicate_shape","slide":0,"shape":text_id}));
+        let copied_id = *shape_ids(&copied).last().unwrap();
+        assert!(!expected.contains(&copied_id));
+        let changed = edit(&copied, json!({"action":"edit_text","slide":0,"shape":copied_id,"text":"Copy"}));
+        let saved = load(&changed).unwrap();
+        let shapes = &saved.slides[0].shapes;
+        let source = shapes.iter().find(|s| s.id.0 == text_id).unwrap();
+        assert_eq!(source.text.as_ref().unwrap().text(), "Text");
+        assert_eq!(shapes.last().unwrap().text.as_ref().unwrap().text(), "Copy");
+        assert_ne!(source.xfrm.unwrap().x, shapes.last().unwrap().xfrm.unwrap().x);
+        let last = expected.len() - 1;
+        let top = expected[last];
+        let step = |data: &[u8], front: bool| edit(data,
+            json!({"action":"reorder_shape","slide":0,"shape":top,"front":front,"step":true}));
+        let lower = step(&original, false);
+        let mut one_layer = expected.clone();
+        one_layer.swap(last, last - 1);
+        assert_eq!(shape_ids(&lower), one_layer);
+        assert_eq!(shape_ids(&step(&lower, true)), expected);
         let id = expected.pop().unwrap();
         let behind = edit(&original, json!({"action":"reorder_shape","slide":0,"shape":id,"front":false}));
         expected.insert(0, id);

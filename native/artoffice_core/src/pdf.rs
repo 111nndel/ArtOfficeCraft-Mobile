@@ -532,7 +532,15 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                 if doc.permissions().is_some_and(|p| !p.extract_pages()) {
                     return Err("This PDF restricts page extraction".into());
                 }
-                let range = page_range(&j, index, all.len())?.collect::<Vec<_>>();
+                let mut range = page_range(&j, index, all.len())?.collect::<Vec<_>>();
+                match j.get("subset") {
+                    None => (),
+                    Some(J::String(s)) if s == "odd" => range.retain(|i| i % 2 == 0),
+                    Some(J::String(s)) if s == "even" => range.retain(|i| i % 2 == 1),
+                    Some(J::String(s)) if s == "reverse" => range.reverse(),
+                    _ => return Err("Unknown PDF page selection".into()),
+                }
+                if range.is_empty() { return Err("No matching PDF pages".into()); }
                 let output = pdfcraft_organize::extract_pages(&doc, &range)
                     .map_err(|error| error.to_string())?;
                 return save(&output);
@@ -735,6 +743,19 @@ mod tests{
         assert_eq!(result_pages.len(), 2);
         assert_eq!(result_pages[0].rotation(&extracted), 90);
         assert_eq!(result_pages[1].rotation(&extracted), 0);
+        let subset = |mode, first, last| {
+            let request = json!({"action":"extract_pages","page":first,"through":last,"subset":mode}).to_string();
+            result(ac_pdf_edit(source.as_ptr(), source.len(), request.as_ptr(), request.len()))
+        };
+        for (mode, first, rotations) in [
+            ("even", 1, vec![90]), ("odd", 1, vec![0]), ("odd", 0, vec![0,0]),
+            ("reverse", 1, vec![0,90]),
+        ] {
+            let out = parse(&subset(mode, first, 2).unwrap()).unwrap();
+            assert_eq!(pages(&out).iter().map(|p| p.rotation(&out)).collect::<Vec<_>>(), rotations);
+        }
+        assert!(subset("odd", 1, 1).is_err());
+        assert!(subset("unknown", 0, 2).is_err());
         assert_eq!(pages(&parse(&source).unwrap()).len(), 3);
     }
 

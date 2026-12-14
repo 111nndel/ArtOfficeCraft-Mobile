@@ -315,15 +315,15 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
   void insertText() =>
       beginText('Новый текстовый блок', {'action': 'add_text', 'slide': index});
 
-  Future<void> insertShape(String preset) => action(() async {
+  Future<void> insertShape({String? preset, int? source}) => action(() async {
     if (data == null) return;
     await applyPendingText();
     if (!mounted) return;
     final previous = data!, slide = index;
     final update = await engine!.editAndInspect(previous, {
-      'action': 'add_shape',
+      'action': source == null ? 'add_shape' : 'duplicate_shape',
       'slide': slide,
-      'preset': preset,
+      if (source == null) 'preset': preset else 'shape': source,
     });
     final shapes = (update.preview['slides'] as List)[slide]['shapes'] as List;
     final id = shapes.last['id'] as int;
@@ -492,24 +492,28 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
         slides[index]['truncated'] != true &&
         position >= 0 &&
         shapes.length > 1;
-    return PopupMenuButton<bool>(
+    return PopupMenuButton<({bool front, bool step})>(
       key: const Key('deck-object-order'),
       icon: const Icon(Icons.layers_outlined),
       tooltip: tr(context, 'Порядок объектов'),
       enabled: canOrder,
-      onSelected: (front) =>
-          editObject({'action': 'reorder_shape', 'front': front}),
+      onSelected: (move) => editObject({
+        'action': 'reorder_shape',
+        'front': move.front,
+        if (move.step) 'step': true,
+      }),
       itemBuilder: (_) => [
-        PopupMenuItem(
-          value: true,
-          enabled: position < shapes.length - 1,
-          child: const UiText('На передний план'),
-        ),
-        PopupMenuItem(
-          value: false,
-          enabled: position > 0,
-          child: const UiText('На задний план'),
-        ),
+        for (final (label, front, step) in const [
+          ('На передний план', true, false),
+          ('На слой вперёд', true, true),
+          ('На слой назад', false, true),
+          ('На задний план', false, false),
+        ])
+          PopupMenuItem(
+            value: (front: front, step: step),
+            enabled: front ? position < shapes.length - 1 : position > 0,
+            child: UiText(label),
+          ),
       ],
     );
   }
@@ -1124,6 +1128,14 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       exclude: {'Текст'},
       overrides: {
         'Формат объекта': fillTool(),
+        'Дублировать объект': EditorTool(
+          'Дублировать объект',
+          Icons.copy_all,
+          onPressed: !busy && objectEditing && selectedShape?['canDuplicate'] == true &&
+                  slides[index]['canAddShape'] != false
+              ? () => insertShape(source: selectedObject)
+              : null,
+        ),
         'Дублировать': EditorTool(
           'Дублировать слайд',
           Icons.copy_outlined,
@@ -1209,7 +1221,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                 icon,
                 onPressed: busy || slides[index]['canAddShape'] == false
                     ? null
-                    : () => insertShape(preset),
+                    : () => insertShape(preset: preset),
               ),
           ],
         ),

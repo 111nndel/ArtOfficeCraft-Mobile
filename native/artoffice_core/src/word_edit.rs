@@ -41,8 +41,56 @@ fn bool_field(j:&J,key:&str)->Result<Option<bool>,String>{
 fn units(j:&J,key:&str,default:u64)->Result<u64,String>{
     match j.get(key) {None=>Ok(default),Some(v)=>v.as_u64().ok_or_else(||format!("Invalid {key} selection offset"))}
 }
+fn selection(p: &Paragraph, j: &J) -> Result<std::ops::Range<usize>, String> {
+    let a = offset(&p.text, units(j, "start", 0)?)?;
+    let b = offset(&p.text, units(j, "end", p.text.encode_utf16().count() as u64)?)?;
+    if a > b { return Err("Reversed selection".into()); }
+    Ok(a..b)
+}
+
+// Rebuild text once, keeping each original run and its link and style.
+// A single input character can expand into several output characters.
+fn change_case(p: &mut Paragraph, j: &J) -> Result<(), String> {
+    let mode = j["case"].as_str().filter(|s| matches!(*s, "upper" | "lower" | "toggle" | "title"))
+        .ok_or("Unknown text case")?;
+    let range = selection(p, j)?;
+    let mut output = String::with_capacity(p.text.len());
+    let mut start = 0;
+    let mut word_start = true;
+    for run in &mut p.runs {
+        let end = start + run.len;
+        let before = output.len();
+        let text = p.text.get(start..end).ok_or("Invalid text run")?;
+        for (i, ch) in text.char_indices() {
+            if !range.contains(&(start + i)) {
+                output.push(ch);
+                continue;
+            }
+            let upper = match mode {
+                "title" => word_start,
+                "toggle" => ch.is_lowercase(),
+                _ => mode == "upper",
+            };
+            if upper { output.extend(ch.to_uppercase()); }
+            else { output.extend(ch.to_lowercase()); }
+            if ch.is_alphanumeric() { word_start = false; }
+            else if ch.is_whitespace() || ch.is_ascii_punctuation() || "«»—–".contains(ch) {
+                word_start = true;
+            }
+        }
+        run.len = output.len() - before;
+        start = end;
+    }
+    if start != p.text.len() { return Err("Incomplete paragraph runs".into()); }
+    if output.len() > 65536 { return Err("Paragraph exceeds 64 KiB".into()); }
+    p.text = output;
+    p.touch();
+    Ok(())
+}
+
 fn patch(p:&mut Paragraph,j:&J)->Result<(),String>{
     if let Some(text)=j.get("text") {replace_text(p,text.as_str().ok_or("Text must be a string")?)?;}
+    if j.get("case").is_some() { change_case(p, j)?; }
     if let Some(c)=j.get("char") {
         let object=c.as_object().ok_or("Invalid character properties")?;
         for key in object.keys() {if !["bold","italic","underline","strike","highlight","size","color","clear"].contains(&key.as_str()){return Err("Unsupported character property".into())}}
@@ -55,9 +103,8 @@ fn patch(p:&mut Paragraph,j:&J)->Result<(),String>{
         }).transpose()?;
         let size=number(c,"size",4.0,96.0)?;
         let color=c.get("color").map(|v|if v.is_null() {Ok(TextColor::Auto)} else {v.as_str().and_then(TextColor::parse).ok_or("Invalid color")}).transpose()?;
-        let a=offset(&p.text,units(j,"start",0)?)?;
-        let b=offset(&p.text,units(j,"end",p.text.encode_utf16().count() as u64)?)?;
-        if a>b {return Err("Reversed selection".into())}
+        let range = selection(p, j)?;
+        let (a, b) = (range.start, range.end);
         let change=|r:&mut CharProps|{
             if clear { *r = r.cleared(); }
             if let Some(v)=bold {r.bold=Some(v)}; if let Some(v)=italic {r.italic=Some(v)};
@@ -442,6 +489,24 @@ mod tests{
   let mut p=Paragraph::with_text("До ",CharProps{bold:Some(true),..Default::default()});
   p.insert_text(p.len(),"после",&CharProps{italic:Some(true),..Default::default()}).unwrap();
   replace_text(&mut p,"До слова после").unwrap();assert_eq!(p.props_at(1).bold,Some(true));assert_eq!(p.props_of_char(p.len()-1).italic,Some(true));
+ }
+ #[test]
+ fn case_preserves_styles_unicode_and_surrounding_text() {
+     let text = "😀Straße ёЖ!";
+     let input = bytes(super::super::ac_docx_create(text.as_ptr(),text.len())).unwrap();
+     let styled = edit(&input, json!({"action":"paragraph","block":0,"start":9,"end":11,"char":{"italic":true}})).unwrap();
+     let upper = edit(&styled, json!({"action":"paragraph","block":0,"case":"upper","start":2,"end":10})).unwrap();
+     let doc = wordcraft_docx::read(&upper).unwrap();
+     let p = doc.body[0].as_para().unwrap();
+     assert_eq!(p.text, "😀STRASSE ЁЖ!");
+     assert_eq!(p.props_of_char("😀STRASSE ".len()).italic, Some(true));
+     assert_ne!(p.props_of_char("😀STRAS".len()).italic, Some(true));
+     for (mode, expected) in [("lower","😀straße ёж!"), ("toggle","😀sTRASSE Ёж!"), ("title","😀Straße Ёж!")] {
+         let data = edit(&styled, json!({"action":"paragraph","block":0,"case":mode})).unwrap();
+         assert_eq!(wordcraft_docx::read(&data).unwrap().body[0].as_para().unwrap().text, expected);
+     }
+     assert!(edit(&input,json!({"action":"paragraph","block":0,"case":"upper","start":1})).is_err());
+     assert!(edit(&input,json!({"action":"paragraph","block":0,"case":"unknown"})).is_err());
  }
  #[test]fn invalid_selection_and_protected_file_fail(){
   let t="A😀B";let input=bytes(super::super::ac_docx_create(t.as_ptr(),t.len())).unwrap();
