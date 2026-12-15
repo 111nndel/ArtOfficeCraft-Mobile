@@ -36,9 +36,9 @@ are serialized under one mutex. Rendering continues on its separate worker.
 The Android workspace bridge streams bundled OCR and speech models to private
 storage, checks their hashes and installs each file atomically. Desktop OCR uses
 the models in the portable bundle directly. All three platforms use the same
-Rust/Dart image recognition code and pinned model manifest. CI uses Android 16
-and an Android 17 AOSP test image. The ARM64 APK is also checked for 16 KB
-native library alignment.
+Rust/Dart image recognition code and pinned model manifest. The Android app targets API 37. CI uses one Android 16
+emulator. Both APK checks inspect the target SDK and the final Android permission
+list. The ARM64 APK is also checked for 16 KB native library alignment.
 
 `GridClipboard` owns an immutable, bounded workbook snapshot in Dart and orders
 reads/writes through an injectable `SystemClipboard`. Android exports selected

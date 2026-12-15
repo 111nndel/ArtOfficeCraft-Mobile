@@ -14,11 +14,16 @@ def verify_update_permissions(permissions):
     names = set(re.findall(r"uses-permission(?:-sdk-23)?: name='(android\.permission\.[^']+)'", permissions))
     if names != {'android.permission.CAMERA', 'android.permission.INTERNET', 'android.permission.RECORD_AUDIO', 'android.permission.REQUEST_INSTALL_PACKAGES'}:
         raise ValueError('Expected scanner camera, network, dictation microphone and installer permissions')
+    return sorted(names)
 
 
 def verify_release_manifest(badging):
     if any(line.strip() == 'application-debuggable' for line in badging.splitlines()):
         raise ValueError('The public APK allows Android debugging')
+    target = re.search(r"^targetSdkVersion:'(\d+)'", badging, re.MULTILINE)
+    if not target or int(target.group(1)) < 37:
+        raise ValueError('Android 17 requires target SDK 37 or newer to avoid implicit local network access')
+    return int(target.group(1))
 
 
 def verify(path):

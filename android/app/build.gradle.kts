@@ -10,7 +10,7 @@ val appNamespace = "ai.artofficecraft.artofficecraft_mobile"
 
 android {
     namespace = appNamespace
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
@@ -22,7 +22,8 @@ android {
         applicationId = if (deviceQa) "$appNamespace.qa7" else appNamespace
         manifestPlaceholders["omniAppLabel"] = if (deviceQa) "Omnialldoc QA 7" else "Omnialldoc"
         minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        // On Android 17, older targets inherit local network access from INTERNET.
+        targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }

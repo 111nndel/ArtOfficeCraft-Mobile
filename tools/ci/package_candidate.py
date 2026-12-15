@@ -50,10 +50,10 @@ def main():
     report['pdfOcrAssetsVerified'] = True
     sdk = Path(os.environ['ANDROID_HOME']) / 'build-tools' / '36.0.0'
     permissions = subprocess.check_output([str(sdk / 'aapt'), 'dump', 'permissions', str(apk)], text=True)
-    verify_update_permissions(permissions)
+    report['androidPermissions'] = verify_update_permissions(permissions)
     subprocess.run([str(sdk / 'zipalign'), '-c', '-P', '16', '4', str(apk)], check=True)
     identity = subprocess.check_output([str(sdk / 'aapt'), 'dump', 'badging', str(apk)], text=True)
-    verify_release_manifest(identity)
+    report['targetSdk'] = verify_release_manifest(identity)
     report['nonDebuggable'] = True
     version = re.search(r'^version: ([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)$', Path('pubspec.yaml').read_text(), re.M)
     if version is None:
