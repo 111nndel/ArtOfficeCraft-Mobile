@@ -2,7 +2,7 @@
 
 An independent offline office preview for Android ARM64, Windows x64 and Linux x64. Flutter provides the interface and Rust engines handle DOCX, XLSX, PPTX and PDF.
 
-**Current source version — 0.82.0.**
+**Current source version — 0.83.0.**
 
 [Download previews](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases)
 · [Portable desktop instructions](docs/desktop-portable.txt)
@@ -32,7 +32,12 @@ PowerPoint can move and resize supported objects and edit speaker notes. PDF can
 supported paragraphs, insert text at a touched location and recognize
 Russian and English on a scanned page. The recognized words can be copied or
 added as invisible, searchable text in the exported PDF copy.
-Word builds only the paragraphs near the viewport. View / Navigation filters imported
+Word displays tables inline. Insert / Insert table creates a grid after the current
+paragraph. Tap a cell to edit its text or change the rows and columns.
+Excel / Formulas / Range totals writes formulas below columns or beside rows.
+PowerPoint / Design supports solid slide backgrounds and a reset to the layout.
+PDF / Pages / Page order moves a page or a continuous block to a new position.
+Word builds only the document blocks near the viewport. View / Navigation filters imported
 outline headings and jumps directly to a body-text paragraph, the beginning or end.
 Pending paragraph text is committed before a jump; a failed commit retains the draft.
 Repeated exact-search queries reuse the current paragraph snapshot results.
@@ -75,7 +80,7 @@ PDF text notes support editing and deletion from the comment list.
 Word changes case on selected text or the current paragraph while retaining individual run styles.
 Excel also fills up and left. Data / Remove duplicates compares displayed values across the selected columns and can skip a header row.
 PowerPoint duplicates selected objects and moves them one layer at a time. PDF exports odd pages, even pages or a reversed range to a new document.
-See the [0.82.0 release notes and limits](docs/release-0.82.0-alpha.1.md).
+See the [0.83.0 release notes and limits](docs/release-0.83.0-alpha.1.md).
 See [capture and recognition](docs/capture.md) for photo, dictation and export.
 The workflow also runs the editors on an Android 16 emulator hosted by GitHub;
 future tagged publication requires that job to pass. See

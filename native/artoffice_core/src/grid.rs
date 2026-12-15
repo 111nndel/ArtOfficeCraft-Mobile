@@ -65,16 +65,21 @@ pub(super) fn put(w: &mut Workbook, sheet_index: usize, a1: &str, value: &str) -
     Ok(())
 }
 
+pub(super) fn aggregate_name(value: Option<&Json>) -> Result<&str, String> {
+    match value {
+        None => Ok("SUM"),
+        Some(v) => v.as_str().filter(|name| matches!(*name,
+            "SUM" | "AVERAGE" | "COUNT" | "MIN" | "MAX" | "MEDIAN" | "PRODUCT" | "COUNTA"))
+            .ok_or_else(|| "Unknown aggregate function".into()),
+    }
+}
+
 /// Insert an aggregate only into a vacant, unmerged cell. Prefer the contiguous
 /// numeric range above, then the one to the left; never replace user content.
 fn insert_aggregate(w: &mut Workbook, idx: usize, address: &str, function: Option<&Json>) -> Result<(),String> {
-    let function = match function {
-        None => "SUM",
-        Some(value) => value.as_str().filter(|name| matches!(*name, "SUM" | "AVERAGE" | "COUNT" | "MIN" | "MAX"))
-            .ok_or("Unknown aggregate function")?,
-    };
-    if w.protected_structure {return Err("Workbook is protected".into())}
+    let function = aggregate_name(function)?;
     let loc=CellRef::parse(address).ok_or("Invalid A1 reference")?;
+    if w.protected_structure {return Err("Workbook is protected".into())}
     let sh=w.sheet(idx).ok_or("Sheet index out of bounds")?;
     if sh.protection.is_some() {return Err("Protected sheet cannot be edited".into())}
     if sh.merge_at(loc).is_some() {return Err("AutoSum requires an unmerged cell".into())}
@@ -236,7 +241,7 @@ pub extern "C" fn ac_xlsx_set_cell(data:*const u8,n:usize, request:*const u8,req
         let address=req.get("address").and_then(Json::as_str).ok_or("Missing A1 address")?;
         let mut wb=workbook(bytes)?;
         let action=req.get("action").and_then(Json::as_str).unwrap_or("value");
-        if matches!(action, "fill_range" | "remove_duplicates") {
+        if matches!(action, "fill_range" | "remove_duplicates" | "range_totals") {
             return super::grid_fill::edit(wb, idx, address, &req);
         }
         if action == "merge_range" {

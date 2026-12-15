@@ -34,16 +34,16 @@ class _WordNavigationPanelState extends State<WordNavigationPanel> {
 
   void go() {
     final target = int.tryParse(number.text.trim());
-    if (target == null || target < 1 || target > widget.index.blocks.length) {
+    if (target == null || target < 1 || target > widget.index.paragraphPositions.length) {
       setState(() => invalidNumber = true);
       return;
     }
-    if (widget.enabled) widget.onJump(target - 1);
+    if (widget.enabled) widget.onJump(widget.index.paragraphPositions[target - 1]);
   }
 
   @override
   Widget build(BuildContext context) {
-    final count = widget.index.blocks.length;
+    final count = widget.index.paragraphPositions.length;
     final enabled = widget.enabled && count > 0;
     final query = headingQuery.text.toLowerCase();
     final headings = widget.index.headings
@@ -62,13 +62,13 @@ class _WordNavigationPanelState extends State<WordNavigationPanel> {
           children: [
             OutlinedButton.icon(
               key: const Key('word-jump-start'),
-              onPressed: enabled ? () => widget.onJump(0) : null,
+              onPressed: enabled ? () => widget.onJump(widget.index.paragraphPositions.first) : null,
               icon: const Icon(Icons.vertical_align_top),
               label: const UiText('В начало документа'),
             ),
             OutlinedButton.icon(
               key: const Key('word-jump-end'),
-              onPressed: enabled ? () => widget.onJump(count - 1) : null,
+              onPressed: enabled ? () => widget.onJump(widget.index.paragraphPositions.last) : null,
               icon: const Icon(Icons.vertical_align_bottom),
               label: const UiText('В конец документа'),
             ),

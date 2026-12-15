@@ -7,6 +7,53 @@ use super::grid::{checked_edit_range, command_session, put, write};
 pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, request: &Json) -> Result<Vec<u8>, String> {
     let range = checked_edit_range(&wb, sheet, request)?;
     let active = CellRef::parse(address).ok_or("Invalid A1 reference")?;
+    let totals = request["action"] == "range_totals";
+    let targets = if totals {
+        Some(match request["axis"].as_str() {
+            Some("columns") if range.end.row + 1 < gridcraft_core::MAX_ROWS => RangeRef::new(
+                CellRef::new(range.end.row + 1, range.start.col),
+                CellRef::new(range.end.row + 1, range.end.col)),
+            Some("rows") if range.end.col + 1 < gridcraft_core::MAX_COLS => RangeRef::new(
+                CellRef::new(range.start.row, range.end.col + 1),
+                CellRef::new(range.end.row, range.end.col + 1)),
+            _ => return Err("Invalid totals destination".into()),
+        })
+    } else { None };
+    check_area(&wb, sheet, targets.map_or(range, |dest| range.union(&dest)))?;
+    let pending = request.get("value");
+    if let Some(value) = pending {
+        if !range.contains_range(&RangeRef::cell(active)) {
+            return Err("Pending input must be inside the selected range".into());
+        }
+        put(&mut wb, sheet, address, value.as_str().ok_or("Cell input must be text")?)?;
+    }
+    if let Some(dest) = targets {
+        let function = super::grid::aggregate_name(request.get("function"))?;
+        let sh = wb.sheet(sheet).unwrap();
+        let area = range.union(&dest);
+        if (area.start.row..=area.end.row).any(|i| sh.is_row_hidden(i)) ||
+            (area.start.col..=area.end.col).any(|i| sh.is_col_hidden(i)) {
+            return Err("Totals require visible cells".into());
+        }
+        if dest.iter().any(|at| sh.cell_pictures.contains_key(&at) ||
+            sh.cell(at).is_some_and(|c| c.formula.is_some() || c.py.is_some() ||
+                c.value != gridcraft_core::Value::Empty)) {
+            return Err("Totals destination is occupied".into());
+        }
+        let sh = wb.sheet_mut(sheet).unwrap();
+        for at in dest.iter() {
+            let source = if at.row > range.end.row {
+                RangeRef::new(CellRef::new(range.start.row, at.col), CellRef::new(range.end.row, at.col))
+            } else {
+                RangeRef::new(CellRef::new(at.row, range.start.col), CellRef::new(at.row, range.end.col))
+            };
+            let formula = gridcraft_model::Formula::new(&format!("={function}({})",source.a1()));
+            let style = sh.style_id(at);
+            sh.set_cell(at, gridcraft_model::Cell { style, ..gridcraft_model::Cell::formula(formula) });
+        }
+        gridcraft_calc::Calc::new().recalc_all(&mut wb);
+        return write(&wb);
+    }
     let mut params = json!({"sheet": sheet, "range": range.a1()});
     let deduplicate = request["action"] == "remove_duplicates";
     let command = if deduplicate {
@@ -25,24 +72,6 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, request: &Json
             _ => return Err("Select the source and at least one destination row or column".into()),
         }
     };
-    let sh = wb.sheet(sheet).unwrap();
-    if sh.merges.iter().any(|r| r.intersects(&range)) ||
-        sh.tables.iter().any(|t| t.range.intersects(&range)) {
-        return Err("Fill requires an unmerged range outside Excel tables".into());
-    }
-    if sh.spill_ranges.values().any(|r| r.intersects(&range)) ||
-        sh.cells.iter().any(|(at, c)| c.formula.as_ref().is_some_and(|f|
-            f.array.is_some_and(|r| r.intersects(&range)) ||
-            f.dynamic && range.contains_range(&RangeRef::cell(at)))) {
-        return Err("Array and spilled formula ranges cannot be filled in this preview".into());
-    }
-    let pending = request.get("value");
-    if let Some(value) = pending {
-        if !range.contains_range(&RangeRef::cell(active)) {
-            return Err("Pending input must be inside the selected range".into());
-        }
-        put(&mut wb, sheet, address, value.as_str().ok_or("Cell input must be text")?)?;
-    }
     if deduplicate {
         let sh = wb.sheet(sheet).unwrap();
         // The engine compacts cells verbatim. Moving formulas would leave stale relative references.
@@ -62,6 +91,21 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, request: &Json
         gridcraft_calc::Calc::new().recalc_all(std::sync::Arc::make_mut(&mut doc.wb));
     }
     write(&doc.wb)
+}
+
+fn check_area(wb: &Workbook, sheet: usize, range: RangeRef) -> Result<(), String> {
+    let sh = wb.sheet(sheet).unwrap();
+    if sh.merges.iter().any(|r| r.intersects(&range)) ||
+        sh.tables.iter().any(|t| t.range.intersects(&range)) {
+        return Err("Fill requires an unmerged range outside Excel tables".into());
+    }
+    if sh.spill_ranges.values().any(|r| r.intersects(&range)) ||
+        sh.cells.iter().any(|(at, c)| c.formula.as_ref().is_some_and(|f|
+            f.array.is_some_and(|r| r.intersects(&range)) ||
+            f.dynamic && range.contains_range(&RangeRef::cell(at)))) {
+        return Err("Array and spilled formula ranges cannot be filled in this preview".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -94,6 +138,33 @@ mod tests {
         sh.set_cell(at("B1"), Cell::styled(Value::text("original"), id));
         wb
     }
+    #[test]
+    fn range_totals_save_formulas_and_never_overwrite() {
+        let original = write(&source()).unwrap();
+        let mut request = json!({"action":"range_totals","range":"A1:B3","axis":"columns","value":"15"});
+        let out = invoke(&original, request.clone()).unwrap();
+        let saved = workbook(&out).unwrap();
+        let sh = saved.sheet(0).unwrap();
+        assert_eq!(sh.input_text(at("A4")), "=SUM(A1:A3)");
+        assert_eq!(sh.input_text(at("B4")), "=SUM(B1:B3)");
+        assert_eq!(sh.value(at("A4")), Value::number(60.));
+        assert_eq!(sh.value(at("B4")), Value::number(15.));
+        request["axis"]=json!("rows");
+        assert_eq!(invoke(&original,request.clone()).unwrap_err(),"Totals destination is occupied");
+        request["range"]=json!("A1:B1");
+        for (func,expected) in [("MEDIAN",12.5),("PRODUCT",150.),("COUNTA",2.)] {
+            request["function"]=json!(func);
+            let out = invoke(&original,request.clone()).unwrap();
+            let saved=workbook(&out).unwrap();
+            assert_eq!(saved.sheet(0).unwrap().value(at("C1")), Value::number(expected));
+        }
+        request["function"]=json!("FOO");
+        assert!(invoke(&original,request).is_err());
+        for (range,axis) in [("XFD1:XFD2","rows"),("A1048576:B1048576","columns")] {
+            assert!(invoke(&original,json!({"action":"range_totals","range":range,"axis":axis})).is_err());
+        }
+    }
+
     #[test]
     fn down_and_right_rebase_mixed_references_and_keep_format_on_saved_xlsx() {
         let mut wb = source();

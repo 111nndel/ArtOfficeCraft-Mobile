@@ -57,6 +57,31 @@ Future<void> historyAction(WidgetTester tester, bool undo) async {
 }
 
 void main() {
+  testWidgets('Word inserts after the active paragraph and edits a table cell', (tester) async {
+    final backend = FeaturesBackend({
+      'paragraphs':['Title'], 'tables':1, 'blocks':[
+        {'block':0,'editable':true,'text':'Title'},
+        {'block':1,'editable':false,'text':'','tableEditable':true,
+         'rows':1,'columns':2,'cells':[['Имя','Контакт']]},
+      ],
+    });
+    await setup(tester, const Size(393,873), 1, NativeWordScreen(
+      backend:backend, launch:EditorLaunch(bytes:await backend.create()),
+    ));
+    await press(tester,'Контакт');
+    await tester.enterText(find.byType(TextFormField),'Телефон');
+    await tester.pumpAndSettle();
+    await press(tester,'Готово');
+    expect(backend.requests.single,{'action':'table','operation':'text','block':1,
+      'row':0,'column':1,'text':'Телефон'});
+    await tool(tester,'Вставка','Вставить таблицу');
+    await press(tester,'Вставить таблицу');
+    expect(backend.requests.last,{'action':'table','operation':'insert','block':0,
+      'rows':3,'columns':3});
+    await historyAction(tester,true);
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('Word case targets a backward UTF-16 selection', (tester) async {
     const text = '😀До После';
     final backend = FeaturesBackend({
@@ -401,7 +426,20 @@ void main() {
     await tester.pumpAndSettle();
     await press(tester, 'Дублировать объект');
     expect(backend.requests.last, {'action': 'duplicate_shape', 'slide': 0, 'shape': 42});
-    expect(find.byKey(const ValueKey('deck-object-0-43')), findsOneWidget);
+    final duplicate = find.byKey(const ValueKey('deck-object-0-43'));
+    expect(duplicate, findsOneWidget);
+    tester.state<EditorToolPanelState>(find.byType(EditorToolPanel)).openTool(0, []);
+    await tester.pumpAndSettle();
+    await press(tester, 'Удалить объект');
+    await press(tester, 'Удалить');
+    expect(duplicate, findsNothing);
+    expect(oval, findsOneWidget);
+    await historyAction(tester, true);
+    expect(duplicate, findsOneWidget);
+    await tool(tester,'Дизайн','Фон слайда');
+    await press(tester,'Синий');
+    expect(backend.requests.last,{'action':'slide_background','slide':0,'color':'#3565CA'});
+    await historyAction(tester, true);
     await historyAction(tester, true);
     expect(find.byKey(const ValueKey('deck-object-0-43')), findsNothing);
     await historyAction(tester, true);
@@ -640,7 +678,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('pdf-target-page')), '3');
-      await press(tester, 'Переместить страницу');
+      await tester.enterText(find.byKey(const Key('pdf-range-last')), '2');
+      await press(tester, 'Переместить страницы');
+      expect(backend.requests.last['action'], isNot('move_to'));
+      await tester.enterText(find.byKey(const Key('pdf-range-last')), '1');
+      await press(tester, 'Переместить страницы');
       expect(backend.viewed!['pages'][2]['rotation'], 90);
       expect(tester.takeException(), isNull);
     },

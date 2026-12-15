@@ -1,4 +1,5 @@
 //! Bounded paragraph editing through the pinned WordCraft document model.
+mod tables;
 use std::{borrow::Cow, collections::HashMap, sync::Arc};
 use serde_json::{json, Value as J};
 use wordcraft_doc::{Block, CharProps, Document, ListKind, Paragraph};
@@ -216,6 +217,10 @@ pub extern "C" fn ac_docx_edit(data:*const u8,len:usize,req:*const u8,req_len:us
         let mut doc=wordcraft_docx::read(decode(data,len,MAX_INPUT_BYTES)?).map_err(|e|e.to_string())?;
         if doc.settings.protection.is_some() || doc.settings.protect_formatting {return Err("Protected DOCX cannot be edited".into())}
         if doc.settings.track_changes {return Err("Track changes must be resolved in a full editor first".into())}
+        if action == "table" {
+            tables::edit(&mut doc, &j)?;
+            return wordcraft_docx::write(&doc).map_err(|e| e.to_string());
+        }
         if matches!(action, "replace_one" | "replace_all") {
             replace_matches(&mut doc, &j, action == "replace_all")?;
             return wordcraft_docx::write(&doc).map_err(|e|e.to_string())
@@ -287,6 +292,8 @@ fn char_preview(props: &CharProps) -> J {
 pub fn preview(doc:&Document)->Vec<J>{
     let mut styles = HashMap::new();
     let mut counters = Counters::default();
+    let writable = !doc.settings.track_changes && doc.settings.protection.is_none() && !doc.settings.protect_formatting;
+    let mut remaining = 4096;
     doc.body.iter().enumerate().filter_map(|(index,b)|{
         let p = match b.as_ref() {
             Block::Para(p) => p,
@@ -294,7 +301,7 @@ pub fn preview(doc:&Document)->Vec<J>{
                 if !doc.numbering.nums.is_empty() {
                     count_table_lists(doc, table, &mut counters, 0);
                 }
-                return None;
+                return Some(tables::preview(table, index, writable, &mut remaining));
             }
         };
         let mut off=0usize;
@@ -303,7 +310,7 @@ pub fn preview(doc:&Document)->Vec<J>{
             run["text"] = json!(p.text.get(start..off).unwrap_or(""));
             run
         }).collect();
-        let editable=editable(p) && !doc.settings.track_changes && doc.settings.protection.is_none() && !doc.settings.protect_formatting;
+        let editable = writable && editable(p);
         // Direct outline level 9 suppresses an inherited heading. Resolve each
         // style chain once, including localized/custom styles and defaults.
         let (inherited_outline, inherited_number, inherited_break, inherited_before, inherited_after) = if p.props.outline_level.is_none()

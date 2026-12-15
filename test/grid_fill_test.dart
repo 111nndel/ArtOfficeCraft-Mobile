@@ -6,6 +6,23 @@ import 'grid_merge_test.dart' show MergeBackend, open, select, formula;
 import 'office_features_test.dart' show tool, press;
 
 void main() {
+  testWidgets('Range totals submit the entire selection and pending input once', (tester) async {
+    final backend = MergeBackend();
+    await open(tester, backend);
+    await select(tester, 'A1:B4');
+    await tester.enterText(formula, '15');
+    await tool(tester, 'Формулы', 'Итоги диапазона');
+    await press(tester, 'Под каждым столбцом');
+    await press(tester, 'Сумма');
+    final request = backend.requests.single;
+    expect(request['action'], 'range_totals');
+    expect(request['axis'], 'columns');
+    expect(request['function'], 'SUM');
+    expect(request['range'], 'A1:B4');
+    expect(request['value'], '15');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Reverse fills use the selected range and correct axis', (tester) async {
     final backend = MergeBackend();
     await open(tester, backend);

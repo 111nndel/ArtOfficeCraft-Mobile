@@ -16,6 +16,7 @@ import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import 'word_inline_controller.dart';
 import 'word_document_index.dart';
+import 'word_table.dart';
 import 'word_navigation_panel.dart';
 import 'document_history.dart';
 import 'document_backend.dart';
@@ -599,6 +600,21 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     toolPanel.currentState?.setExpanded(false);
   });
 
+  Future<void> editTable(int id, Map<String,dynamic> command) => guarded(() async {
+    final previous = document!;
+    final result = await engine!.editAndInspect(previous, {
+      'action': 'table', 'block': id, ...command,
+    });
+    await updatePreview(result.bytes, preview: result.preview);
+    if (!mounted) return;
+    history.push(previous);
+    setState(() => changed = true);
+    if (command['operation'] == 'insert') {
+      toolPanel.currentState?.setExpanded(false);
+      revealBlock(id + 1);
+    }
+  });
+
   Future<void> editParagraph(Map<String, dynamic> block) async {
     if (busy ||
         operationPending ||
@@ -818,6 +834,12 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
           ],
         },
         overrides: {
+          'Таблица': EditorTool(
+            'Вставить таблицу', Icons.table_chart_outlined,
+            builder: (_) => WordTableSize(
+              insert: canEditAnchor ? (cmd) => editTable(anchor!, cmd) : null,
+            ),
+          ),
           'Разрыв страницы': EditorTool(
             hasPageBreak
                 ? 'Убрать разрыв страницы'
@@ -1095,6 +1117,12 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
   Widget paragraph(int position) {
     final block = blocks[position];
     final colors = DocumentColors.of(context);
+    if (block.containsKey('cells')) {
+      return WordTable(
+        block: block,
+        edit: busy ? null : (cmd) => editTable(block['block'] as int, cmd),
+      );
+    }
     final highlighted = navigationTarget == block['block'];
     final alignment = switch (block['align']) {
       'left' => TextAlign.left,

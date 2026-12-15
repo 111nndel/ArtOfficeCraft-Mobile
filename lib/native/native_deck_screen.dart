@@ -392,7 +392,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
 
   Future<void> editObject(Map<String, dynamic> patch) => action(() async {
     final id = selectedObject;
-    if (id == null || data == null) return;
+    final background = patch['action'] == 'slide_background';
+    if ((!background && id == null) || data == null) return;
     final slide = index;
     try {
       await applyPendingText();
@@ -401,7 +402,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       final update = await engine!.editAndInspect(previous, {
         ...patch,
         'slide': slide,
-        'shape': id,
+        if (!background) 'shape': id,
       });
       await load(
         update.bytes,
@@ -415,11 +416,13 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     }
   });
 
-  EditorTool fillTool() {
+  EditorTool fillTool({bool background = false}) {
     final shape = selectedShape;
-    final enabled = objectEditing && shape?['canFill'] == true;
+    final slide = slides.isEmpty ? const {} : slides[index];
+    final current = background ? slide['backgroundRgb'] : shape?['fillRgb'];
+    final enabled = background ? slides.isNotEmpty : objectEditing && shape?['canFill'] == true;
     return EditorTool(
-      'Заливка фигуры',
+      background ? 'Фон слайда' : 'Заливка фигуры',
       Icons.format_color_fill,
       children: [
         if (!enabled)
@@ -432,14 +435,21 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
               child: UiText('Включите «Правка объектов» и выберите фигуру на слайде.'),
             ),
           ),
+        if (background)
+          EditorTool(
+            'Фон из макета', Icons.restore,
+            onPressed: busy || slide['customBackground'] != true
+                ? null
+                : () => editObject({'action': 'slide_background', 'color': null}),
+          ),
         for (final (label, color) in officeColors)
           EditorTool(
             label,
-            shape?['fillRgb'] == color ? Icons.check_circle : Icons.circle,
+            current == color ? Icons.check_circle : Icons.circle,
             iconColor: DocumentColors.explicitRgb(color),
-            onPressed: !enabled || busy || shape?['fillRgb'] == color
+            onPressed: !enabled || busy || current == color
                 ? null
-                : () => editObject({'action': 'fill_shape', 'color': color}),
+                : () => editObject({'action': background ? 'slide_background' : 'fill_shape', 'color': color}),
           ),
       ],
     );
@@ -621,17 +631,11 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     if (mounted) history.push(previous, position: source);
   });
 
-  Future<void> removeSlide() => action(() async {
-    await applyPendingText();
-    if (!mounted) return;
-    if (slides.length <= 1) {
-      message('Нельзя удалить последний слайд');
-      return;
-    }
-    final yes = await showDialog<bool>(
+  Future<bool> confirmRemoval(String title) async =>
+    await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const UiText('Удалить слайд?'),
+        title: UiText(title),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
@@ -643,8 +647,24 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
           ),
         ],
       ),
-    );
-    if (yes != true) return;
+    ) ?? false;
+
+  Future<void> deleteObject() async {
+    final id = selectedObject;
+    if (await confirmRemoval('Удалить объект?') && mounted && selectedObject == id) {
+      await editObject({'action':'delete_shape'});
+    }
+  }
+
+
+  Future<void> removeSlide() => action(() async {
+    await applyPendingText();
+    if (!mounted) return;
+    if (slides.length <= 1) {
+      message('Нельзя удалить последний слайд');
+      return;
+    }
+    if (!await confirmRemoval('Удалить слайд?') || !mounted) return;
     final previous = data!, previousIndex = index;
     final update = await engine!.editAndInspect(previous, {
       'action': 'delete_slide',
@@ -736,7 +756,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
         builder: (ctx, size) {
           final w = size.maxWidth, h = size.maxHeight;
           Widget surface(Rect? preview) => Container(
-            color: colors.paper,
+            color: DocumentColors.explicitRgb(current['backgroundRgb']) ?? colors.paper,
             child: Stack(
               clipBehavior: Clip.hardEdge,
               children: [
@@ -878,13 +898,14 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
               : Colors.transparent),
       width: picked ? 2 : (stroke == null ? 0.7 : 1.5),
     );
-    final ink = fill == null
+    final surface = fill ?? DocumentColors.explicitRgb(slides[slide]['backgroundRgb']);
+    final ink = surface == null
         ? (colors.dark ? colors.ink : const Color(0xff273341))
         : colors.readableInk(
-            fill.computeLuminance() < 0.23
+            surface.computeLuminance() < 0.23
                 ? Colors.white
                 : const Color(0xff273341),
-            fill,
+            surface,
           );
     return Positioned(
       left: x,
@@ -1128,6 +1149,12 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       exclude: {'Текст'},
       overrides: {
         'Формат объекта': fillTool(),
+        'Фон слайда': fillTool(background: true),
+        'Удалить объект': EditorTool(
+          'Удалить объект', Icons.delete_outline,
+          onPressed: !busy && objectEditing && selectedShape?['canDelete'] == true
+              ? deleteObject : null,
+        ),
         'Дублировать объект': EditorTool(
           'Дублировать объект',
           Icons.copy_all,

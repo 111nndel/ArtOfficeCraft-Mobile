@@ -55,6 +55,27 @@ pub extern "C" fn ac_pptx_create(_: *const u8, _:usize)->AcResult {
     protect(||save(&Presentation::default()))
 }
 
+fn solid_rgb(fill: &Fill) -> Option<String> {
+    use deckcraft_model::style::ColorBase;
+    let Fill::Solid { color } = fill else { return None; };
+    match &color.base {
+        ColorBase::Rgb { rgb } | ColorBase::System { last: rgb, .. } => Some(format!("#{}", rgb.hex())),
+        _ => None,
+    }
+}
+
+fn read_fill(value: &J) -> Result<Fill, String> {
+    let color = value.as_str().filter(|v| v.len() == 7 && v.starts_with('#'))
+        .and_then(Rgba::from_hex).ok_or("Invalid shape color")?;
+    Ok(Fill::solid(ColorRef::rgb(color)))
+}
+
+fn allow_delete(slide: &deckcraft_model::Slide) -> bool {
+    slide.shapes.len() <= MAX_PREVIEW_SHAPES && slide.animations.is_empty()
+        && slide.comments.is_empty() && !slide.shapes.iter().any(|s| matches!(s.kind,
+            ShapeKind::Connector { .. } | ShapeKind::Group { .. } | ShapeKind::Opaque { .. }))
+}
+
 fn can_fill(shape: &Shape) -> bool {
     movable(shape) && matches!(shape.kind, ShapeKind::Shape)
 }
@@ -81,26 +102,17 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
     let mut slides = Vec::with_capacity(presentation.slides.len());
     let mut note_budget = NOTES_PREVIEW_BYTES;
     for (i,slide) in presentation.slides.iter().enumerate() {
+        let deletable = allow_delete(slide);
+        let background = match &slide.background {
+            Some(deckcraft_model::Background::Fill { fill }) => solid_rgb(fill),
+            _ => None,
+        };
         let shapes:Vec<J>=slide.shapes.iter().take(MAX_PREVIEW_SHAPES).map(|shape|{
             let rect=shape.xfrm.as_ref().map(|r|json!({
                 "x":r.x,"y":r.y,"w":r.w,"h":r.h,
             }));
-            let fill_rgb=shape.fill.as_ref().and_then(|f|match f {
-                deckcraft_model::style::Fill::Solid{color}=>match &color.base {
-                    deckcraft_model::style::ColorBase::Rgb{rgb}=>Some(format!("#{}",rgb.hex())),
-                    deckcraft_model::style::ColorBase::System{last,..}=>Some(format!("#{}",last.hex())),
-                    _=>None,
-                },
-                _=>None,
-            });
-            let stroke_rgb=shape.line.as_ref().and_then(|line|line.fill.as_ref())
-                .and_then(|f|match f {
-                    deckcraft_model::style::Fill::Solid{color}=>match &color.base {
-                        deckcraft_model::style::ColorBase::Rgb{rgb}=>Some(format!("#{}",rgb.hex())),
-                        _=>None,
-                    },
-                    _=>None,
-                });
+            let fill_rgb = shape.fill.as_ref().and_then(solid_rgb);
+            let stroke_rgb = shape.line.as_ref().and_then(|l| l.fill.as_ref()).and_then(solid_rgb);
             let image_id = media::picture_id(shape)
                 .filter(|id| media.get(id).is_some_and(|item| media::previewable(item)))
                 .map(|id| id.0);
@@ -118,6 +130,7 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
                 "movable":movable(shape),
                 "canFill":can_fill(shape),
                 "canDuplicate":movable(shape) && shape.ph.is_none(),
+                "canDelete":deletable && movable(shape) && shape.ph.is_none(),
                 "editableText":shape.text.is_some() && !shape.locked,
             })
         }).collect();
@@ -130,6 +143,7 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
             "index":i, "id":slide.id.0, "title":slide.title(),
             "name":slide.name, "shapes":shapes,
             "notes":notes_editable.then_some(notes),
+            "backgroundRgb":background, "customBackground":slide.background.is_some(),
             "shapeCount":slide.shapes.len(),
             "canAddShape":slide.shapes.len()<MAX_PREVIEW_SHAPES,
             "truncated":slide.shapes.len()>MAX_PREVIEW_SHAPES,
@@ -216,10 +230,7 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                     .filter(|shape| movable(shape)).ok_or("Shape cannot be moved or resized")?;
                 if action == "fill_shape" {
                     if !can_fill(shape) { return Err("This object does not support a fill".into()); }
-                    let color = value["color"].as_str()
-                        .filter(|v| v.len() == 7 && v.starts_with('#'))
-                        .and_then(Rgba::from_hex).ok_or("Invalid shape color")?;
-                    shape.fill = Some(Fill::solid(ColorRef::rgb(color)));
+                    shape.fill = Some(read_fill(&value["color"])?);
                 } else {
                     let coordinate = |key| value[key].as_f64()
                         .filter(|n| n.is_finite() && n.abs() <= 1_000_000.0)
@@ -231,6 +242,24 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                     rect.y = y;
                     rect.w = w;
                     rect.h = h;
+                }
+            },
+            "slide_background" | "delete_shape" => {
+                let slide = value["slide"].as_u64().and_then(|i| usize::try_from(i).ok())
+                    .and_then(|i| p.slides.get_mut(i)).ok_or("Slide index out of bounds")?;
+                if action == "slide_background" {
+                    Arc::make_mut(slide).background = match value.get("color").ok_or("Missing background")? {
+                        J::Null => None,
+                        color => Some(deckcraft_model::Background::Fill { fill: read_fill(color)? }),
+                    };
+                } else {
+                    if !allow_delete(slide) {return Err("Slide may contain references to this object".into());}
+                    let id = value["shape"].as_u64().and_then(|i| u32::try_from(i).ok())
+                        .ok_or("Missing shape identifier")?;
+                    let at = slide.shapes.iter().position(|s|
+                        s.id == ShapeId(id) && s.ph.is_none() && movable(s))
+                        .ok_or("This object cannot be deleted")?;
+                    Arc::make_mut(slide).shapes.remove(at);
                 }
             },
             "duplicate_shape" => {
@@ -385,6 +414,15 @@ mod tests {
         let copied = edit(&original, json!({"action":"duplicate_shape","slide":0,"shape":text_id}));
         let copied_id = *shape_ids(&copied).last().unwrap();
         assert!(!expected.contains(&copied_id));
+        let removed = edit(&copied, json!({"action":"delete_shape","slide":0,"shape":copied_id}));
+        assert_eq!(shape_ids(&removed),expected);
+        let change_bg = |data: &[u8], color: J| edit(data,
+            json!({"action":"slide_background","slide":0,"color":color}));
+        let colored = change_bg(&removed, json!("#3565CA"));
+        let shown = load(&colored).unwrap();
+        assert_eq!(preview(&shown, &media::index(&shown))["slides"][0]["backgroundRgb"],"#3565CA");
+        let cleared = load(&change_bg(&colored,J::Null)).unwrap();
+        assert!(cleared.slides[0].background.is_none());
         let changed = edit(&copied, json!({"action":"edit_text","slide":0,"shape":copied_id,"text":"Copy"}));
         let saved = load(&changed).unwrap();
         let shapes = &saved.slides[0].shapes;
