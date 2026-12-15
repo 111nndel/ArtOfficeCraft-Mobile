@@ -417,6 +417,12 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       await task();
     } catch (e) {
       tip(switch (e) {
+        FormatException(message: 'Totals destination is occupied') =>
+          'Освободите ячейки для итогов. Данные не изменены.',
+        FormatException(message: 'Totals require visible cells') =>
+          'Для итогов нужны видимые строки и столбцы.',
+        FormatException(message: 'Invalid totals destination') =>
+          'На листе нет места для итогов.',
         FormatException(message: 'No duplicate rows found') => 'Повторов не найдено',
         FormatException(message: 'Duplicate removal requires visible values only') =>
           'Для удаления дубликатов выберите видимые ячейки без формул и изображений.',
@@ -732,6 +738,32 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     await flushInput();
     inputFocus.unfocus();
   });
+  static const aggregates = [
+    ('Среднее', 'AVERAGE'),
+    ('Количество чисел', 'COUNT'),
+    ('Минимум', 'MIN'),
+    ('Максимум', 'MAX'),
+    ('Медиана', 'MEDIAN'),
+    ('Произведение', 'PRODUCT'),
+  ];
+
+  Future<void> rangeTotals(String axis, String function) => run(() async {
+    if (book == null) return;
+    final range = selectedRange;
+    final blocked = rangeBlockReason(range);
+    if (blocked != null) {
+      tip(blocked);
+      return;
+    }
+    if (await applyUndoableEdit({
+      'action': 'range_totals', 'axis': axis, 'function': function,
+      'range': range.address, if (inputDirty) 'value': input.text,
+    }, flushPending: false)) {
+      inputFocus.unfocus();
+      tip('Формулы итогов добавлены');
+    }
+  });
+
   Future<void> insertAggregate([String function = 'SUM']) => run(() async {
     if (book == null) return;
     if (input.text.isNotEmpty || currentInput.isNotEmpty) {
@@ -2420,16 +2452,30 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
             ),
           ),
 
+          'Итоги диапазона': EditorTool(
+            'Итоги диапазона',
+            Icons.calculate_outlined,
+            children: [
+              for (final (title,axis,icon) in const [
+                ('Под каждым столбцом', 'columns', Icons.vertical_align_bottom),
+                ('Справа от каждой строки', 'rows', Icons.align_horizontal_right),
+              ])
+                EditorTool(title, icon, children: [
+                  EditorTool(selectedRange.address, Icons.grid_on, inline:true,
+                    builder: (_) => Text(selectedRange.address)),
+                  for (final (label, function) in const [
+                    ('Сумма', 'SUM'), ...aggregates, ('Количество непустых', 'COUNTA'),
+                  ])
+                    EditorTool(label, Icons.functions, onPressed: busy || book == null
+                        ? null : () => rangeTotals(axis, function)),
+                ]),
+            ],
+          ),
           'ƒx Функции': EditorTool(
             'ƒx Функции',
             Icons.functions,
             children: [
-              for (final (label, function) in const [
-                ('Среднее', 'AVERAGE'),
-                ('Количество чисел', 'COUNT'),
-                ('Минимум', 'MIN'),
-                ('Максимум', 'MAX'),
-              ])
+              for (final (label, function) in aggregates)
                 EditorTool(label, Icons.functions, onPressed: busy || book == null
                     ? null : () => insertAggregate(function)),
             ],

@@ -14,12 +14,14 @@ class PdfPageRangePanel extends StatefulWidget {
     super.key,
     required this.current,
     this.initialLast,
+    this.destination,
     required this.count,
     required this.actions,
   });
 
   final int current;
   final int? initialLast;
+  final TextEditingController? destination;
   final int count;
   final List<PdfPageRangeAction> actions;
 
@@ -74,6 +76,13 @@ class _PdfPageRangePanelState extends State<PdfPageRangePanel> {
               'Последняя страница должна быть не раньше первой',
             );
           }
+          if (identical(controller, widget.destination)) {
+            final limit = widget.count - (int.tryParse(last.text) ?? 1) +
+                (int.tryParse(first.text) ?? 1);
+            if (limit > 0 && page > limit) {
+              return tr(context, 'Введите число от 1 до $limit');
+            }
+          }
           return null;
         },
       );
@@ -105,6 +114,11 @@ class _PdfPageRangePanelState extends State<PdfPageRangePanel> {
           'Последняя страница диапазона',
           const Key('pdf-range-last'),
         ),
+        if (widget.destination case final destination?) ...[
+          const SizedBox(height: 8),
+          pageField(destination, 'Новая позиция первой страницы',
+              const Key('pdf-target-page')),
+        ],
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,

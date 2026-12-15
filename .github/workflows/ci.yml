@@ -102,7 +102,7 @@ jobs:
   emulator:
     name: Android 16 emulator and editor scenarios
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 90
     env:
       EXPECTED_ANDROID_API: '36'
     steps:

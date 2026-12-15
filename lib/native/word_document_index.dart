@@ -8,9 +8,12 @@ class WordDocumentIndex {
         source.map(Map<String, dynamic>.unmodifiable),
       ) {
     final headings = <WordHeading>[];
+    final paragraphs = <int>[];
     for (var i = 0; i < blocks.length; i++) {
       final block = blocks[i];
       _positions[block['block'] as int] = i;
+      if (block.containsKey('cells')) continue;
+      paragraphs.add(i);
       final level = block['outlineLevel'];
       final text = block['text']?.toString() ?? '';
       if (level is int && level >= 0 && level < 9 && text.trim().isNotEmpty) {
@@ -18,11 +21,13 @@ class WordDocumentIndex {
       }
     }
     this.headings = List.unmodifiable(headings);
+    paragraphPositions = List.unmodifiable(paragraphs);
   }
 
   final List<Map<String, dynamic>> blocks;
   final _positions = <int, int>{};
   late final List<WordHeading> headings;
+  late final List<int> paragraphPositions;
   static final _word = RegExp(
     r"[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’‐‑-][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*",
     unicode: true,

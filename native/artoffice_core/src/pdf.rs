@@ -600,8 +600,15 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
             },
             "move_to"=>{
                 let target=j.get("to").and_then(J::as_u64).and_then(|n|usize::try_from(n).ok()).ok_or("Missing target page")?;
-                if target>=all.len() {return Err("Target page out of range".into())}
-                let page=all.remove(index);all.insert(target,page);set_order(&mut doc,&all)?;
+                if doc.permissions().is_some_and(|p| !p.modify() && !p.assemble()) {
+                    return Err("This PDF restricts page organization".into());
+                }
+                let range = page_range(&j, index, all.len())?;
+                let count = range.end() - range.start() + 1;
+                if target > all.len() - count {return Err("Target page out of range".into())}
+                let moved = all.drain(range).collect::<Vec<_>>();
+                all.splice(target..target, moved);
+                set_order(&mut doc,&all)?;
             },
             "move_up"=>{
                 if index==0{return Err("Page already first".into());}
@@ -839,6 +846,16 @@ mod tests{
         assert!(reverse(0, 3).is_err());
         assert!(reverse(1, 1).is_err());
         assert!(reverse(2, 1).is_err());
+        let relocate = |first: usize, through: usize, to: usize| {
+            let request = json!({"action":"move_to","page":first,"through":through,"to":to}).to_string();
+            result(ac_pdf_edit(source.as_ptr(), source.len(), request.as_ptr(), request.len()))
+        };
+        for (first,to,expected) in [(1,0,[270,0,90]),(0,1,[0,90,270])] {
+            let doc = parse(&relocate(first,first+1,to).unwrap()).unwrap();
+            assert_eq!(pages(&doc).iter().map(|page|page.rotation(&doc)).collect::<Vec<_>>(),expected);
+        }
+        assert!(relocate(0,1,2).is_err());
+        assert!(relocate(2,1,0).is_err());
     }
 
     #[test]

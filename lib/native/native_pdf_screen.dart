@@ -863,15 +863,6 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     }
   });
 
-  void moveToPage() {
-    final page = int.tryParse(targetPage.text.trim());
-    if (page == null || page < 1 || page > pages.length) {
-      tip('Введите существующий номер страницы');
-      return;
-    }
-    edit('move_to', to: page - 1);
-  }
-
   Widget addNotePanel() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -1308,27 +1299,23 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                   : null,
             ),
             EditorTool(
-              'Переместить к номеру',
+              'Переместить страницу или диапазон',
               Icons.my_location,
-              builder: (_) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextField(
-                    key: const Key('pdf-target-page'),
-                    controller: targetPage,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: tr(context, 'Номер страницы'),
-                    ),
-                    onSubmitted: (_) {
-                      if (!busy) moveToPage();
+              builder: (_) => PdfPageRangePanel(
+                key: ObjectKey(contents),
+                current: selected,
+                count: pages.length,
+                destination: targetPage,
+                actions: [
+                  (
+                    label: 'Переместить страницы',
+                    icon: Icons.swap_vert,
+                    onPressed: busy || pages.length < 2 ? null : (first, last) {
+                      final to = int.parse(targetPage.text) - 1;
+                      if (first == to) return;
+                      edit('move_to', to: to,
+                        range: (first: first, last: last));
                     },
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: busy ? null : moveToPage,
-                    icon: const Icon(Icons.swap_vert),
-                    label: const UiText('Переместить страницу'),
                   ),
                 ],
               ),

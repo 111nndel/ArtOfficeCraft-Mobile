@@ -123,10 +123,17 @@ class FeaturesBackend implements DocumentBackend {
           'id': 42,
           'geometry': {'name': request['preset']},
           'fillRgb': '#CC6243',
-          'canFill': true, 'canDuplicate': true,
+          'canFill': true, 'canDuplicate': true, 'canDelete': true,
           'movable': true,
           'rect': {'x': 320, 'y': 160, 'w': 320, 'h': 220},
         });
+      case 'delete_shape':
+        final shapes = data['slides'][request['slide']]['shapes'] as List;
+        shapes.removeWhere((s) => s['id'] == request['shape']);
+      case 'slide_background':
+        final slide = data['slides'][request['slide']] as Map;
+        slide['backgroundRgb'] = request['color'];
+        slide['customBackground'] = request['color'] != null;
       case 'duplicate_shape':
         final shapes = data['slides'][request['slide']]['shapes'] as List;
         final source = shapes.firstWhere((s) => s['id'] == request['shape']) as Map;
@@ -146,10 +153,11 @@ class FeaturesBackend implements DocumentBackend {
         page['height'] = w;
       case 'move_to':
         final pages = data['pages'] as List;
-        pages.insert(
-          request['to'] as int,
-          pages.removeAt(request['page'] as int),
-        );
+        final start = request['page'] as int;
+        final end = (request['through'] as int? ?? start) + 1;
+        final moving = pages.sublist(start, end);
+        pages.removeRange(start, end);
+        pages.insertAll(request['to'] as int, moving);
       case 'delete':
         final pages = data['pages'] as List;
         final first = request['page'] as int;
