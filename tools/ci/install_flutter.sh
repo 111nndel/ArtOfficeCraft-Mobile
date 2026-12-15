@@ -13,8 +13,8 @@ flutter --version
 python tools/offline_models.py
 flutter pub get --enforce-lockfile
 
-# The included Flutter Gradle build resolves Kotlin before app repositories
-# apply. Use Google's Maven Central cache for that group on hosted runners.
+# The included Flutter Gradle build resolves its classpath before app repositories
+# apply. The plugin portal also redirects annotations requests to Maven Central.
 if [[ "${GITHUB_ACTIONS:-}" == true && -n "${ANDROID_HOME:-}" ]]; then
   init="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
   mkdir -p "$init"
@@ -22,15 +22,18 @@ if [[ "${GITHUB_ACTIONS:-}" == true && -n "${ANDROID_HOME:-}" ]]; then
 beforeSettings { settings ->
     def sdkBuild = new File(System.getenv('RUNNER_TEMP'), 'flutter/packages/flutter_tools/gradle')
     if (settings.settingsDir != sdkBuild) return
-    def kotlinCache = { repositories ->
+    def classpathCache = { repositories ->
         repositories.maven {
             url = 'https://maven-central.storage-download.googleapis.com/maven2/'
-            content { includeGroup 'org.jetbrains.kotlin' }
+            content {
+                includeGroup 'org.jetbrains.kotlin'
+                includeModule 'org.jetbrains', 'annotations'
+            }
         }
     }
-    kotlinCache(settings.pluginManagement.repositories)
+    classpathCache(settings.pluginManagement.repositories)
     settings.pluginManagement.repositories.gradlePluginPortal()
-    kotlinCache(settings.dependencyResolutionManagement.repositories)
+    classpathCache(settings.dependencyResolutionManagement.repositories)
 }
 GRADLE
 fi
