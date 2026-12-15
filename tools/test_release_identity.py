@@ -18,8 +18,14 @@ class ReleaseIdentityTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 candidate.release_tag('refs/tags/' + suffix, '0.24.0')
 
+    def test_release_cannot_inherit_nearby_devices_from_internet(self):
+        for badging in ["", "targetSdkVersion:'36'", "targetSdkVersion:'REL'"]:
+            with self.assertRaisesRegex(ValueError, 'implicit local network'):
+                candidate.verify_release_manifest(badging)
+        self.assertEqual(candidate.verify_release_manifest("targetSdkVersion:'37'\n"), 37)
+
     def test_manifest_verification_rejects_the_android_debuggable_marker(self):
-        badging = "application: label='Omnialldoc'\n"
+        badging = "targetSdkVersion:'37'\napplication: label='Omnialldoc'\n"
         candidate.verify_release_manifest(badging)
         with self.assertRaisesRegex(ValueError, 'allows Android debugging'):
             candidate.verify_release_manifest(badging + 'application-debuggable\n')

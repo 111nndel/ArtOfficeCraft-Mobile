@@ -2,6 +2,7 @@
 
 ## What's New
 
+- Android now targets Android 17 (API 37). The app keeps internet access for updates and requests no local network or Bluetooth permissions.
 - Word displays tables in the document. Insert a table after a paragraph, tap a cell to edit its text, add or delete rows and columns, or delete the table. Undo and redo work for table edits.
 - Excel can place a formula below each selected column or to the right of each selected row in one step. Choose Sum, Average, Count, Count non-empty cells, Min, Max, Median or Product. Occupied destinations stop the entire operation.
 - PowerPoint supports solid slide backgrounds, a reset to the layout background and confirmed deletion of supported shapes, pictures and text boxes.

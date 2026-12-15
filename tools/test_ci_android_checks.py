@@ -68,7 +68,9 @@ class AndroidChecksTests(unittest.TestCase):
 
     def test_bad_permissions_and_fake_images_cannot_be_reported_as_verified(self):
         allowed = "uses-permission: name='android.permission.CAMERA'\nuses-permission: name='android.permission.INTERNET'\nuses-permission: name='android.permission.RECORD_AUDIO'\nuses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'\n"
-        for name in ['ACCESS_WIFI_STATE', 'ACCESS_NETWORK_STATE', 'MANAGE_EXTERNAL_STORAGE']:
+        for name in ['ACCESS_WIFI_STATE', 'ACCESS_NETWORK_STATE', 'MANAGE_EXTERNAL_STORAGE',
+                     'ACCESS_LOCAL_NETWORK', 'NEARBY_WIFI_DEVICES', 'BLUETOOTH_CONNECT',
+                     'BLUETOOTH_SCAN', 'BLUETOOTH_ADVERTISE', 'UWB_RANGING']:
             with self.assertRaises(ValueError):
                 qa.verify_update_permissions(allowed + f"uses-permission: name='android.permission.{name}'")
         for missing in ['CAMERA', 'INTERNET', 'RECORD_AUDIO', 'REQUEST_INSTALL_PACKAGES']:

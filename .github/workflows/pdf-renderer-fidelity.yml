@@ -66,7 +66,7 @@ jobs:
         run: |
           bash tools/ci/install_flutter.sh
           python -m pip install -r tools/pdf_fidelity/requirements.txt
-          bash tools/ci/install_android.sh 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          bash tools/ci/install_android.sh 'platforms;android-36' 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: pdf-renderer-fidelity
