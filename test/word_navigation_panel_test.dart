@@ -13,14 +13,18 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final jumps = <int>[];
       final index = WordDocumentIndex(
-        List.generate(
+        List<Map<String, dynamic>>.generate(
           2000,
           (i) => {
             'block': i * 2,
             'text': 'Раздел $i — ${'длинный заголовок ' * 6}',
             'outlineLevel': i % 9,
           },
-        ),
+        )..insert(11, {
+          'block': 21,
+          'text': '',
+          'cells': [['Table content is outside body navigation']],
+        }),
       );
       await tester.pumpWidget(
         MaterialApp(
@@ -51,17 +55,17 @@ void main() {
       await tester.enterText(find.byKey(const Key('word-jump-number')), '2000');
       await tester.ensureVisible(find.byTooltip('Перейти к абзацу'));
       await tester.tap(find.byTooltip('Перейти к абзацу'));
-      expect(jumps, [1999]);
+      expect(jumps, [2000]);
       await tester.enterText(
         find.byKey(const Key('word-heading-filter')),
         'РАЗДЕЛ 1999',
       );
       await tester.pump();
       await tester.ensureVisible(
-        find.byKey(const ValueKey(('word-heading', 1999))),
+        find.byKey(const ValueKey(('word-heading', 2000))),
       );
-      await tester.tap(find.byKey(const ValueKey(('word-heading', 1999))));
-      expect(jumps, [1999, 1999]);
+      await tester.tap(find.byKey(const ValueKey(('word-heading', 2000))));
+      expect(jumps, [2000, 2000]);
       expect(
         tester.getSize(find.byKey(const Key('word-heading-list'))).height,
         lessThan(140),

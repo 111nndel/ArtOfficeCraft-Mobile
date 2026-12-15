@@ -173,6 +173,21 @@ void main() {
     throw StateError('Timed out: $label');
   }
 
+  // Native inference is independent of frames. Stop on completion and verify
+  // the actual result separately so an empty or incorrect scan fails immediately.
+  Future<void> waitForOcr(WidgetTester tester, String status, String source) async {
+    final elapsed = Stopwatch()..start();
+    await tester.pump();
+    final progress = find.text(status);
+    while (progress.evaluate().isNotEmpty) {
+      if (elapsed.elapsed >= const Duration(minutes: 1)) {
+        fail('$source OCR still running after ${elapsed.elapsed}');
+      }
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    debugPrint('$source OCR: ${elapsed.elapsedMilliseconds} ms');
+  }
+
   EditorToolPanel panel(WidgetTester tester) =>
       tester.widget<EditorToolPanel>(find.byType(EditorToolPanel));
   Future<void> present(WidgetTester tester, Widget screen) async {
@@ -610,7 +625,13 @@ void main() {
       final original = wordNavigationFixture();
       final imported = await backend.inspect(original);
       final blocks = imported['blocks'] as List;
-      expect(blocks.length, 2000);
+      expect(imported['paragraphs'], hasLength(2000));
+      expect(blocks, hasLength(2001));
+      expect(imported['tables'], 1);
+      expect(blocks[11]['cells'], [
+        ['Table content is outside body navigation'],
+      ]);
+      expect(blocks[11]['tableEditable'], isTrue);
       expect(
         blocks
             .where((b) => b['outlineLevel'] != null)
@@ -672,6 +693,7 @@ void main() {
       final reopened = await backend.inspect(exported);
       expect((reopened['paragraphs'] as List).first, 'Первый раздел изменён');
       expect((reopened['paragraphs'] as List).last, 'Последний раздел 😀');
+      expect(reopened['blocks'][11]['cells'], blocks[11]['cells']);
       await tool(tester, 'Вид', 'Навигация');
       await tester.enterText(find.byKey(const Key('word-jump-number')), '1000');
       await tester.ensureVisible(find.byTooltip('Перейти к абзацу'));
@@ -1095,13 +1117,11 @@ void main() {
       ),
     );
     final text = find.byKey(const Key('capture-reviewed-text'));
-    await until(
-      tester,
-      () => text.evaluate().isNotEmpty &&
-          tester.widget<TextField>(text).controller!.text.contains('OFFLINE TEST'),
-      'local photo OCR',
-    );
-    expect(tester.widget<TextField>(text).controller!.text, contains('ПРОВЕРКА ТЕКСТА'));
+    await waitForOcr(tester, 'Распознаём фото…', 'Photo');
+    expect(text, findsOneWidget, reason: 'Local photo OCR has no editable result');
+    final recognized = tester.widget<TextField>(text).controller!.text;
+    expect(recognized, contains('OFFLINE TEST'));
+    expect(recognized, contains('ПРОВЕРКА ТЕКСТА'));
     await tester.enterText(text, '001234\n=1+2');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
@@ -1493,17 +1513,8 @@ void main() {
       final originalImage =
           (tester.widget<Image>(raster).image as MemoryImage).bytes;
       await tool(tester, 'Изменить', 'Скан и OCR');
-      final elapsed = Stopwatch()..start();
       await press(tester, 'Распознать страницу');
-      // Native OCR runs independently of Flutter frames on the emulator.
-      final progress = find.text('Распознаём текст…');
-      while (progress.evaluate().isNotEmpty) {
-        if (elapsed.elapsed >= const Duration(minutes: 1)) {
-          fail('PDF OCR still running after ${elapsed.elapsed}');
-        }
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      debugPrint('PDF OCR: ${elapsed.elapsedMilliseconds} ms');
+      await waitForOcr(tester, 'Распознаём текст…', 'PDF');
       expect(find.text('Не удалось распознать страницу'), findsNothing,
           reason: 'PDF OCR failed');
       expect(find.text('На странице не распознан текст'), findsNothing,
@@ -1607,9 +1618,12 @@ void main() {
       );
       var viewport = tester.widget<PdfViewport>(find.byType(PdfViewport));
       expect(viewport.pageWidth, greaterThan(viewport.pageHeight));
-      await tool(tester, 'Страницы', 'Порядок страниц', child: 'Переместить к номеру');
+      await tool(tester, 'Страницы', 'Порядок страниц',
+          child: 'Переместить страницу или диапазон');
       await tester.enterText(find.byKey(const Key('pdf-target-page')), '3');
-      await press(tester, 'Переместить страницу');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await press(tester, 'Переместить страницы');
       await until(tester, () => panel(tester).undo != null, 'native page move');
       final moved = await save(tester, 'Сохранить PDF');
       final pages = (await backend.inspect(moved))['pages'] as List;

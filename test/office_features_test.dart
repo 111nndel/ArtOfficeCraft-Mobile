@@ -665,18 +665,7 @@ void main() {
         842,
       );
       await tool(tester, 'Страницы', 'Порядок страниц');
-      final panel = tester.widget<EditorToolPanel>(
-        find.byType(EditorToolPanel),
-      );
-      final sec = panel.sections.indexWhere((s) => s.label == 'Страницы');
-      final order = panel.sections[sec].tools.indexWhere(
-        (t) => t.label == 'Порядок страниц',
-      );
-      tester.state<EditorToolPanelState>(find.byType(EditorToolPanel)).openTool(
-        sec,
-        [order, 2],
-      );
-      await tester.pumpAndSettle();
+      await press(tester, 'Переместить страницу или диапазон');
       await tester.enterText(find.byKey(const Key('pdf-target-page')), '3');
       await tester.enterText(find.byKey(const Key('pdf-range-last')), '2');
       await press(tester, 'Переместить страницы');
