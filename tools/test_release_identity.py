@@ -15,11 +15,13 @@ class ReleaseIdentityTests(unittest.TestCase):
         tag = 'v0.83.0-alpha.2'
         old = 'ArtOfficeCraft-Mobile-0.83.0-arm64-preview.apk'
         apk = 'Omnialldoc-0.83.0-arm64-preview.apk'
-        repo = 'owner/app'
+        repo = '111nndel/Omnialldoc'
+        base = f'https://github.com/{repo}/releases/download/{tag}/'
         assets = [old, apk, 'SHA256SUMS.txt', 'Omnialldoc-Windows-x64.zip']
         release = dict(id=1, tag_name=tag, draft=False,
                        body='Source commit: `' + 'a' * 40 + '` /actions/runs/123',
-                       assets=[dict(name=name, state='uploaded') for name in assets])
+                       assets=[dict(name=name, state='uploaded', browser_download_url=base + name)
+                               for name in assets])
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             [(name, rid, body)] = prepare(repo, [release], output)
@@ -32,6 +34,8 @@ class ReleaseIdentityTests(unittest.TestCase):
             self.assertIn('/commit/' + 'a' * 40, body)
             self.assertIn('/actions/runs/123', body)
             self.assertEqual(prepare(repo, [dict(release, body=body)], output), [])
+            with self.assertRaisesRegex(ValueError, 'asset URL'):
+                prepare('owner/other', [release], output)
         self.assertIn(old, render(repo, tag, [old, 'SHA256SUMS.txt']))
         for invalid in ([apk], ['other.apk', 'SHA256SUMS.txt'], ['SHA256SUMS.txt']):
             with self.assertRaises(ValueError):

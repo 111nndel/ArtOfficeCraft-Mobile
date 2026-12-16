@@ -151,6 +151,7 @@ void main() {
 
   test('Catalog survives renaming and rejects mixed release URLs', () async {
     const path = '111nndel/Omnialldoc';
+    const retired = '111nndel/ArtOfficeCraft-Mobile';
     const name = 'Omnialldoc-$version-arm64-preview.apk';
     const base = 'https://github.com/$path/releases/download/$tag';
     Future<UpdateRelease?> check(String meta, String apk) async {
@@ -179,7 +180,11 @@ void main() {
       throwsFormatException,
     );
     await expectLater(
-      check(meta, apk.replaceFirst(path, updateRepository)),
+      check(meta, apk.replaceFirst(path, retired)),
+      throwsFormatException,
+    );
+    await expectLater(
+      check(meta.replaceFirst(path, retired), apk.replaceFirst(path, retired)),
       throwsFormatException,
     );
   });

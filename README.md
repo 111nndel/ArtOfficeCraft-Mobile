@@ -3,7 +3,7 @@
 Edit DOCX, XLSX, PPTX and PDF files offline on Android, Windows and Linux.
 The interface supports English and Russian.
 
-**[Download Omnialldoc](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases)** · [Portable desktop setup](docs/desktop-portable.txt) · [Build and contribute](CONTRIBUTING.md)
+**[Download Omnialldoc](https://github.com/111nndel/Omnialldoc/releases)** · [Portable desktop setup](docs/desktop-portable.txt) · [Build and contribute](CONTRIBUTING.md)
 
 | Editor | What you can do |
 | --- | --- |
@@ -11,6 +11,8 @@ The interface supports English and Russian.
 | XLSX | Edit formulas, calculate totals, sort, filter and remove duplicate rows. |
 | PPTX | Edit text and notes, arrange objects and change slide backgrounds. |
 | PDF | Search, annotate, reorder pages and add searchable text to scans. |
+
+**Android upgrade.** On 0.83.0 or earlier, install the next signed APK from Releases over the existing app once. The repository address has changed.
 
 **Preview software.** Save a copy and check complex layouts before sharing.
 Documents and recognition stay on your device. Android uses the internet for optional updates.

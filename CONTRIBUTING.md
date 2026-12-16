@@ -7,7 +7,7 @@ upstream engine revisions visible so another developer can reproduce the port.
 ## Start here
 
 - Read [README](README.md) for the actual supported editing operations and limits.
-- Download a tagged preview from [Releases](https://github.com/111nndel/ArtOfficeCraft-Mobile/releases).
+- Download a tagged preview from [Releases](https://github.com/111nndel/Omnialldoc/releases).
   A development branch may contain changes that have not passed Android tests.
 - Keep [the approved interaction contract](design/INTERACTION_SPEC.md): one
   expandable tool slab, caption-driven sections, nested forms in the same slab,
