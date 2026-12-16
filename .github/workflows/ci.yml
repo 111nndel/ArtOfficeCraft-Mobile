@@ -230,11 +230,13 @@ jobs:
               raise ValueError('Tag does not match app version')
           if j['sourceCommit'] != os.environ['SOURCE_COMMIT']:
               raise ValueError('Source commit mismatch')
-          if j['sha256BeforeSigning'] != hashlib.sha256(Path('candidate/app-arm64-v8a-release.apk').read_bytes()).hexdigest():
-              raise ValueError('Candidate hash mismatch')
+          with Path('candidate/app-arm64-v8a-release.apk').open('rb') as stream:
+              if j['sha256BeforeSigning'] != hashlib.file_digest(stream, 'sha256').hexdigest():
+                  raise ValueError('Candidate hash mismatch')
           PY
           mkdir -p deliver
-          apk="deliver/ArtOfficeCraft-Mobile-$version-arm64-preview.apk"
+          # Publish one APK. The original repository name also matches legacy clients.
+          apk="deliver/${GITHUB_REPOSITORY#*/}-$version-arm64-preview.apk"
           bt="$ANDROID_HOME/build-tools/36.0.0"
           "$bt/apksigner" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$apk" candidate/app-arm64-v8a-release.apk
           "$bt/apksigner" verify --verbose --print-certs "$apk" > deliver/signature.txt
@@ -259,20 +261,19 @@ jobs:
           assert names == {'android.permission.CAMERA', 'android.permission.INTERNET', 'android.permission.RECORD_AUDIO', 'android.permission.REQUEST_INSTALL_PACKAGES'}
           PY
           python - <<'PY'
-          import hashlib, json, os, shutil, zipfile
+          import hashlib, json, os, zipfile
           from pathlib import Path
           j = json.load(open('candidate/build-info.json'))
           apk = next(Path('deliver').glob('*.apk'))
           with zipfile.ZipFile(apk) as z:
               assert z.testzip() is None
-          j.update(sha256=hashlib.sha256(apk.read_bytes()).hexdigest(), apk=apk.name,
+          with apk.open('rb') as stream:
+              digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+          j.update(sha256=digest, apk=apk.name,
                    signing='existing development certificate', tag=os.environ['RELEASE_TAG'],
                    signingCertificateSha256='4e16cc21d19cdcde840361cd34fbdcfbf901b48c6f8ff66ef473e7ddf4a05005')
           Path('deliver/build-info.json').write_text(json.dumps(j, indent=2) + '\n')
-          # The legacy asset name remains readable by installed pre-rename updaters.
-          branded = apk.with_name(f'Omnialldoc-{j["version"]}-arm64-preview.apk')
-          shutil.copyfile(apk, branded)
-          checksums = [f'{j["sha256"]}  {name}\n' for name in (branded.name, apk.name)]
+          checksums = [f'{j["sha256"]}  {apk.name}\n']
           for pack in sorted(Path('deliver').glob('Omnialldoc-*-model.zip')):
               with pack.open('rb') as stream:
                   checksums.append(f'{hashlib.file_digest(stream, "sha256").hexdigest()}  {pack.name}\n')

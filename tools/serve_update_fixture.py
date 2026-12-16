@@ -32,7 +32,7 @@ def serve(root, evidence, certificate, key):
                 stream.write(json.dumps({'path': self.path, 'mode': mode}) + '\n')
             selected = {'wrong-key': 'wrong-key.apk', 'old-code': 'old.apk'}.get(mode, 'valid.apk')
             size, digest = identities[selected], digests[selected]
-            if self.path.startswith('/repos/111nndel/ArtOfficeCraft-Mobile/releases?'):
+            if self.path.startswith('/repositories/1443223281/releases?'):
                 assets = [{'name': 'build-info.json', 'browser_download_url': f'{prefix}{tag}/build-info.json'},
                           {'name': name, 'browser_download_url': f'{prefix}{tag}/{name}', 'size': size, 'digest': 'sha256:' + digest}]
                 self.send_json([{'draft': False, 'prerelease': True, 'tag_name': tag, 'assets': assets}])

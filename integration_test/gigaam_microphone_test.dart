@@ -191,8 +191,7 @@ void main() {
         'STSBACK_2019',
       ];
       for (final type in types) {
-        final extension = type == 'MIGRATIONCARD_ALL' ? 'png' : 'jpg';
-        final photo = await File('${workspace.path}/synth_01_$type.$extension')
+        final photo = await File('${workspace.path}/synth_01_$type.jpg')
             .readAsBytes();
         final document = await readStructuredDocument(photo);
         expect(document?.type, type, reason: type);
