@@ -15,7 +15,7 @@ concurrency:
 jobs:
   resolve:
     name: Resolve and test approved engine sources
-    if: github.repository == '111nndel/ArtOfficeCraft-Mobile'
+    if: github.repository_id == '1443223281'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

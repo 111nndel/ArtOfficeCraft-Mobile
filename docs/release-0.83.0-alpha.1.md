@@ -1,5 +1,7 @@
 # Omnialldoc 0.83.0
 
+Edit Word tables, calculate Excel totals, change slide backgrounds and move PDF page ranges. Android now targets Android 17 without requesting local network access.
+
 ## What's New
 
 - Android now targets Android 17 (API 37). The app keeps internet access for updates and requests no local network or Bluetooth permissions.

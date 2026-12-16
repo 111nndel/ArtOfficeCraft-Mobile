@@ -10,7 +10,7 @@ permissions:
 jobs:
   request:
     name: Create release tag and dispatch its checks
-    if: github.repository == '111nndel/ArtOfficeCraft-Mobile'
+    if: github.repository_id == '1443223281'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

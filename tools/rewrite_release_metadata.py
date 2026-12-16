@@ -1,114 +1,118 @@
-"""Prepare English GitHub Release descriptions without changing APK assets.
-
-Default: dry-run. Use --apply only when intentionally editing public release metadata.
-Requires GitHub CLI authenticated with permission to edit this repository's Releases.
-"""
+"""Preview or apply concise release descriptions. Never modify tags or assets."""
 import argparse
 import json
+import os
 import re
 import subprocess
+import time
 from pathlib import Path
+from urllib.parse import quote
 
-REPO = "111nndel/ArtOfficeCraft-Mobile"
 ROOT = Path(__file__).resolve().parents[1]
-TAG_RE = re.compile(r"^v(\d+\.\d+\.\d+)-alpha\.(\d+)$")
-CYRILLIC = re.compile("[\u0400-\u052f]")
+TAG_RE = re.compile(r"v(\d+\.\d+\.\d+)-alpha\.\d+")
+DESKTOP = (("Windows x64", "Omnialldoc-Windows-x64.zip"),
+           ("Linux x64", "Omnialldoc-Linux-x64.tar.gz"))
 
 
 def gh(*args):
-    run = subprocess.run(["gh", *args], check=True, capture_output=True, text=True)
-    return run.stdout
+    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
 
 
 def notes_for(tag):
     match = TAG_RE.fullmatch(tag)
     if not match:
-        raise ValueError(f"Unexpected release tag: {tag}")
-    version = match.group(1)
-    candidates = [
-        ROOT / "docs" / f"release-{tag[1:]}.md",
-        ROOT / "docs" / f"release-{version}-alpha.1.md",
-    ]
-    source = next((path for path in candidates if path.is_file()), None)
-    if source is None:
-        raise FileNotFoundError(f"Missing English release notes for {tag}")
-    notes = source.read_text(encoding="utf-8").strip()
-    if CYRILLIC.search(notes):
-        raise ValueError(f"Non-English release notes: {source}")
-    for heading in ("## What's New", "## Known Limitations"):
-        if heading not in notes:
-            raise ValueError(f"Required section {heading!r} missing in {source}")
-    return notes
+        raise ValueError(f"Invalid preview tag {tag}")
+    path = ROOT / "docs" / f"release-{tag[1:]}.md"
+    if not path.is_file():
+        path = path.with_name(f"release-{match[1]}-alpha.1.md")
+    notes = path.read_text(encoding="utf-8").strip()
+    if re.search("[\u0400-\u052f]", notes) or any(
+            h not in notes for h in ("## What's New", "## Known Limitations")):
+        raise ValueError(f"Check English release notes for {tag}")
+    return path.name, notes
 
 
-def render(tag, old_body, assets):
-    notes = notes_for(tag)
-    apk_assets = [a["name"] for a in assets if a["name"].lower().endswith(".apk")]
-    version = tag.removeprefix("v").split("-alpha.")[0]
+def render(repo, tag, assets, source=None, run=None):
+    """Build links from the assets of that release, including Android-only previews."""
+    filename, notes = notes_for(tag)
+    names = set(assets)
+    version = TAG_RE.fullmatch(tag)[1]
     branded = f"Omnialldoc-{version}-arm64-preview.apk"
-    compatibility = f"ArtOfficeCraft-Mobile-{version}-arm64-preview.apk"
-    if sorted(apk_assets) == sorted([compatibility, branded]):
-        apk = branded
-    elif len(apk_assets) == 1:
-        apk = apk_assets[0]
-    else:
-        raise ValueError(f"Expected exactly one APK asset for {tag}, got {apk_assets}")
-    download = (
-        "## Download\n\n"
-        f"- [Android ARM64 preview APK](https://github.com/{REPO}/releases/download/{tag}/{apk})\n"
-        "- Requires an ARM64 Android device. This is a development preview, not a production release.\n"
-        "- SHA-256 checksum: see `SHA256SUMS.txt` in the release assets.\n\n"
-    )
-    notes = notes.replace("## Known Limitations", download + "## Known Limitations", 1)
-    source = re.search(r"(?m)^Source: ([0-9a-f]{40})\s*$", old_body)
-    build = re.search(r"(?m)^Build: (https://github\.com/111nndel/ArtOfficeCraft-Mobile/actions/runs/\d+)\s*$", old_body)
-    verification = (
-        "\n\n## Build & Verification\n\n"
-        "- Signed using the existing development preview certificate.\n"
-        "- See the release assets for build metadata and checksums.\n"
-    )
-    if source:
-        commit = source.group(1)
-        verification += f"- Source commit: [`{commit[:12]}`](https://github.com/{REPO}/commit/{commit}).\n"
-    if build:
-        verification += f"- [GitHub Actions build and test logs]({build.group(1)}).\n"
-    if not build:
-        verification += "- Historical preview: validation coverage varies by version.\n"
-    return notes + verification
+    legacy = f"ArtOfficeCraft-Mobile-{version}-arm64-preview.apk"
+    apks = {n for n in names if n.lower().endswith(".apk")}
+    if not apks or not apks <= {branded, legacy} or "SHA256SUMS.txt" not in names:
+        raise ValueError(f"Unexpected downloads for {tag}")
+    base = f"https://github.com/{repo}"
+    def asset(label, name):
+        return f"[{label}]({base}/releases/download/{tag}/{quote(name)})"
+
+    downloads = [asset("Android ARM64", branded if branded in names else legacy)]
+    downloads.extend(asset(label, name) for label, name in DESKTOP if name in names)
+    # Some older tags predate the English notes. Link to their canonical history.
+    refs = [f"[Release notes]({base}/blob/main/docs/{filename})", asset("SHA-256", "SHA256SUMS.txt")]
+    if source and re.fullmatch("[0-9a-f]{40}", source):
+        refs.append(f"[Source]({base}/commit/{source})")
+    if run and str(run).isdigit():
+        refs.append(f"[Checks]({base}/actions/runs/{run})")
+    intro, changes = notes.split("## What's New", 1)
+    first = changes.strip().splitlines()[0].removeprefix("- ")
+    summary = re.split(r"(?<=\.)\s+", first, maxsplit=1)[0]
+    if len(paragraphs := intro.strip().split("\n\n")) == 2:
+        line = paragraphs[1]
+        if line[:1].isalpha() and "\n" not in line and len(line) <= 200:
+            summary = line
+    lines = ["**" + " · ".join(downloads) + "**"]
+    if summary and len(summary) <= 200 and summary.endswith((".", "!", "?")):
+        lines.append(summary)
+    lines.append(" · ".join(refs))
+    return "\n\n".join(lines)
+
+
+def prepare(repo, releases, output):
+    changes = []
+    for release in releases:
+        tag = release["tag_name"]
+        if release["draft"] or not TAG_RE.fullmatch(tag):
+            continue
+        old = release["body"] or ""
+        source = re.search(r"(?:Source(?: commit)?:\s*`?|/commit/)([0-9a-f]{40})", old)
+        run = re.search(r"/actions/runs/(\d+)", old)
+        body = render(repo, tag, [a["name"] for a in release["assets"] if a["state"] == "uploaded"],
+                      source[1] if source else None, run[1] if run else None)
+        if old.strip() == body:
+            continue
+        (output / f"{tag}.original.md").write_text(old, encoding="utf-8")
+        (output / f"{tag}.md").write_text(body + "\n", encoding="utf-8")
+        changes.append((tag, release["id"], body))
+    return changes
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--apply", action="store_true", help="Actually update published GitHub release descriptions")
-    parser.add_argument("--tag", help="Update a single release instead of all project alpha releases")
-    parser.add_argument("--output", type=Path, default=ROOT / "build" / "release-notes-review")
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--tag")
+    parser.add_argument("--output", type=Path, default=ROOT / "build/release-notes-review")
     args = parser.parse_args()
-
-    tags = [args.tag] if args.tag else [
-        row["tagName"] for row in json.loads(
-            gh("release", "list", "--repo", REPO, "--limit", "200", "--json", "tagName")
-        ) if TAG_RE.fullmatch(row["tagName"])
-    ]
+    repo = os.getenv("GITHUB_REPOSITORY") or gh("repo", "view", "--json", "nameWithOwner",
+                                               "--jq", ".nameWithOwner").strip()
+    api = f"repos/{repo}/releases"
+    if args.tag:
+        if not TAG_RE.fullmatch(args.tag):
+            parser.error("Use a preview tag")
+        releases = [json.loads(gh("api", f"{api}/tags/{args.tag}"))]
+    else:
+        pages = json.loads(gh("api", "--paginate", "--slurp", f"{api}?per_page=100"))
+        releases = [entry for page in pages for entry in page]
     args.output.mkdir(parents=True, exist_ok=True)
-    for tag in tags:
-        details = json.loads(
-            gh("release", "view", tag, "--repo", REPO, "--json", "body,assets,tagName")
-        )
-        if details["tagName"] != tag:
-            raise ValueError("GitHub release tag mismatch")
-        body = render(tag, details.get("body", ""), details["assets"])
-        destination = args.output / f"{tag}.md"
-        destination.write_text(body + "\n", encoding="utf-8")
-        # Keep a local copy of the original public description for rollback.
-        (args.output / f"{tag}.original.md").write_text(details.get("body", ""), encoding="utf-8")
-        if args.apply:
-            brand = "Omnialldoc" if body.startswith("# Omnialldoc ") else "ArtOfficeCraft Mobile"
-            gh("release", "edit", tag, "--repo", REPO, "--title",
-               f"{brand} {tag}", "--notes-file", str(destination))
-            print(f"Updated: {tag}")
-        else:
-            print(f"Preview only: {tag} => {destination}")
-    print(f"{len(tags)} release descriptions {'updated' if args.apply else 'prepared; no GitHub metadata changed'}.")
+    changes = prepare(repo, releases, args.output)
+    print(f"Validated {len(releases)} releases, {len(changes)} descriptions to change", flush=True)
+    if args.apply:
+        for tag, rid, body in changes:
+            updated = json.loads(gh("api", "--method", "PATCH", f"{api}/{rid}", "-f", f"body={body}"))
+            if updated["tag_name"] != tag or updated["body"].strip() != body:
+                raise RuntimeError(f"Failed to verify {tag}")
+            print(f"Updated {tag}", flush=True)
+            time.sleep(1.2)
 
 
 if __name__ == "__main__":

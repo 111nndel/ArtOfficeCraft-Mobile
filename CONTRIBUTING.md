@@ -1,6 +1,6 @@
-# Contributing to ArtOfficeCraft Mobile
+# Contributing to Omnialldoc
 
-You can fork **this repository**, improve the mobile app and open a pull request.
+You can fork **this repository**, improve the app and open a pull request.
 Forks of forks are welcome too. We keep our Flutter UI, Rust adapters and the exact
 upstream engine revisions visible so another developer can reproduce the port.
 
@@ -20,7 +20,20 @@ upstream engine revisions visible so another developer can reproduce the port.
 ## Verify a change
 
 Use Flutter with the Dart SDK constraint from `pubspec.yaml`, Android SDK/NDK,
-Rust and Python. Windows build scripts are provided; see README for engine setup.
+Rust and Python. Android builds use JDK 21, API 37, NDK 28.2.13676358 and Rust 1.99.1.
+The release workflow pins Flutter 3.47.9. Set `ANDROID_HOME` to the SDK folder.
+On Windows, prepare the sources and build a local debug APK from PowerShell.
+
+```powershell
+rustup target add aarch64-linux-android
+.\stage-rust-engines.ps1
+.\build_native_preview.ps1
+```
+
+For the same model inputs on all platforms, run `python tools/offline_models.py`
+before Flutter tests. For a manual Android build, also run
+`python tools/structured_ocr.py --abi arm64-v8a`. See [model updates](docs/capture.md)
+and the [engine update guide](UPSTREAM_UPDATES.md).
 
 ```powershell
 flutter pub get
@@ -47,12 +60,12 @@ physical-phone or complex Office-document fidelity.
 
 ## Relationship to ArtCraft
 
-This is an independent Flutter Android app using WordCraft, GridCraft, DeckCraft
+This is an independent Flutter app using WordCraft, GridCraft, DeckCraft
 and PDFCraft from the ArtCraft organization. It is not the `storytold/artcraft`
 AI image/video application and has no single upstream Git history. The four
-engine sources and exact pins are listed in README and `upstream/engines.lock.json`.
+engine sources and exact pins are listed in `upstream/engines.lock.json`.
 Do not claim affiliation or endorsement. Keep LICENSE, THIRD_PARTY_NOTICES.md and
 all upstream/dependency notices when distributing your work.
 
 An engine fix can be proposed to its original repository separately. Do not
-replace engine pins merely to make the mobile repository appear in a fork network.
+replace engine pins merely to make this repository appear in a fork network.

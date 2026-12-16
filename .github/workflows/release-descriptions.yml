@@ -1,6 +1,9 @@
 name: Normalize public GitHub Release descriptions
 
 on:
+  push:
+    branches: [main]
+    paths: ['tools/rewrite_release_metadata.py', '.github/workflows/release-descriptions.yml']
   workflow_dispatch:
     inputs:
       apply:
@@ -14,7 +17,9 @@ permissions:
 
 jobs:
   release-descriptions:
-    if: github.repository == '111nndel/ArtOfficeCraft-Mobile'
+    if: >-
+      github.repository_id == '1443223281' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[refresh release notes]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -23,15 +28,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Validate and preview all release descriptions
+      - name: Validate all public descriptions and apply approved changes
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python tools/rewrite_release_metadata.py --output build/release-notes-review
-      - name: Update public release descriptions (manual opt-in only)
-        if: ${{ inputs.apply }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python tools/rewrite_release_metadata.py --apply --output build/release-notes-review
+          APPLY: ${{ inputs.apply || github.event_name == 'push' }}
+        run: |
+          args=()
+          if [[ "$APPLY" == true ]]; then args+=(--apply); fi
+          python tools/rewrite_release_metadata.py "${args[@]}" --output build/release-notes-review
       - name: Retain reviewed descriptions and original public text
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
