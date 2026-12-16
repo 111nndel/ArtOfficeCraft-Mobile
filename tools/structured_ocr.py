@@ -26,9 +26,9 @@ ORT_ARCHIVE = {
     'sha256': '01518867f78241138b6aa25925802e843a4fa9085af8d303d49e35bbb52aff4d',
 }
 RDOCS_PORT = 'https://github.com/protei300/RussianDocsOCR-ports.git'
-RDOCS_PORT_COMMIT = '3ce4cf22b53e261a617d03ce0aeed932eedc75b3'
+RDOCS_PORT_COMMIT = '5b6dbc3d9cdd247ceeb4452c78e9a22792bc344f'
 RDOCS_REFERENCE = 'https://github.com/protei300/RussianDocsOCR.git'
-RDOCS_REFERENCE_COMMIT = 'e13c5d5606868c3ce6fd1835741a2237aed05ab6'
+RDOCS_REFERENCE_COMMIT = '3defe0046159e856daac90c667fcd949d14334d0'
 DESUGAR_SOURCE = 'https://raw.githubusercontent.com/google/desugar_jdk_libs/73170c345e6a762fc6a1f0301bb15218850023ef'
 LICENSES = {
     'Desugar-JDK-LICENSE.txt': {
@@ -63,7 +63,7 @@ TEST_FIXTURES = (
     Path('samples/BIRTHCERT_1998/2_SYN_BIRTHCERT_2010.jpg'),
     Path('samples/BIRTHCERT_2018/1_SYN_BIRTHCERT_2020.jpg'),
     Path('conformance/material/INTPASSPORTADDR_ALL/synth_01_INTPASSPORTADDR_ALL.jpg'),
-    Path('conformance/material/MIGRATIONCARD_ALL/synth_01_MIGRATIONCARD_ALL.jpg'),
+    Path('conformance/material/MIGRATIONCARD_ALL/synth_01_MIGRATIONCARD_ALL.png'),
     Path('conformance/material/SNILS_1996/synth_01_SNILS_1996.jpg'),
     Path('conformance/material/STS_1996/synth_01_STS_1996.jpg'),
     Path('conformance/material/STS_2019/synth_01_STS_2019.jpg'),

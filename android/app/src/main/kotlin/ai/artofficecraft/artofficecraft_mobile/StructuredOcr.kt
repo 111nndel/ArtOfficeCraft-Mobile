@@ -3,6 +3,8 @@ package ai.artofficecraft.artofficecraft_mobile
 import android.content.Context
 import org.json.JSONArray
 import java.io.File
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import net.russiandocs.docproc.imaging.Io
 import net.russiandocs.docproc.pipeline.Device
 import net.russiandocs.docproc.pipeline.Recognizer
@@ -15,7 +17,7 @@ internal object StructuredOcr {
 
     @Synchronized
     fun read(context: Context, photo: ByteArray): Map<String, Any>? {
-        require(photo.size in 1..MAX_CAPTURE_BYTES)
+        require(photo.size in 1..24 * 1024 * 1024)
         try {
             val engine = recognizer ?: create(context).also { recognizer = it }
             val frame = Io.decodeRgbWiping(photo) ?: return null
@@ -70,7 +72,7 @@ internal object StructuredOcr {
 
     private fun extractModels(context: Context): File {
         val index = context.assets.open("$ASSET_ROOT/index.json").use { it.readBytes() }
-        val version = sha256(index)
+        val version = MessageDigest.getInstance("SHA-256").digest(index).hex()
         val storage = File(context.filesDir, "structured-ocr")
         check(storage.isDirectory || storage.mkdirs())
         val target = File(storage, version)
@@ -87,9 +89,14 @@ internal object StructuredOcr {
                 val destination = File(pending, name)
                 val parent = requireNotNull(destination.parentFile)
                 check(parent.isDirectory || parent.mkdirs())
-                val size = file.getLong("size")
-                val expected = file.getString("sha256")
-                context.assets.open("$ASSET_ROOT/$name").copyVerified(destination, size, expected)
+                val hash = MessageDigest.getInstance("SHA-256")
+                DigestInputStream(context.assets.open("$ASSET_ROOT/$name"), hash).use { input ->
+                    destination.outputStream().use { output ->
+                        check(input.copyTo(output) == file.getLong("size"))
+                        output.fd.sync()
+                    }
+                }
+                check(hash.digest().hex() == file.getString("sha256"))
             }
             check(pending.renameTo(target))
             storage.listFiles()?.filter { it != target }?.forEach { it.deleteRecursively() }
@@ -98,4 +105,6 @@ internal object StructuredOcr {
             pending.deleteRecursively()
         }
     }
+
+    private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 }

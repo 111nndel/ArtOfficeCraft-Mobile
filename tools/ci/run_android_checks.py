@@ -5,6 +5,7 @@ the original debug manifest is restored before building the ordinary app.
 Never upload or distribute the integration APK as a preview.
 """
 import argparse
+import hashlib
 from contextlib import contextmanager
 from copy import copy
 import json
@@ -319,9 +320,52 @@ def update_checks(device, adb, apks, private, key, build_tools, output):
                 server.wait()
 
 
+def arm64_upgrade(adb, private, key, build_tools, output, token):
+    """Use the existing disposable device and QA key for both full ARM64 APKs."""
+    package = 'ai.artofficecraft.artofficecraft_mobile'
+    abis = capture([*adb, 'shell', 'getprop', 'ro.product.cpu.abilist']).split(',')
+    if 'arm64-v8a' not in abis:
+        raise RuntimeError(f'ARM64 installation needs a native bridge, available ABIs: {abis}')
+    stage = private / 'arm64'
+    stage.mkdir()
+    run(['gh', 'run', 'download', os.environ['GITHUB_RUN_ID'], '--repo', os.environ['GITHUB_REPOSITORY'],
+         '--name', 'apk-candidate', '--dir', stage], output / 'arm64-download.log',
+        env={**os.environ, 'GH_TOKEN': token}, timeout=360)
+    info = json.loads((stage / 'build-info.json').read_text())
+    if info['sourceCommit'] != os.environ['GITHUB_SHA'] or info['versionCode'] <= 2092:
+        raise ValueError('Unexpected ARM64 candidate')
+    baseline = stage / 'previous.apk'
+    url = ('https://github.com/111nndel/Omnialldoc/releases/download/'
+           'v0.83.0-alpha.2/Omnialldoc-0.83.0-arm64-preview.apk')
+    run(['curl', '--fail', '--location', '--retry', '3', '--output', baseline, url],
+        output / 'arm64-baseline.log', timeout=300)
+    if package in capture([*adb, 'shell', 'pm', 'list', 'packages', package]):
+        run([*adb, 'uninstall', package], output / 'remove-x64-qa.log')
+    installed = []
+    for source, digest, code in [
+        (baseline, '6eba8368450e81205a5da7fd0e4ab00c9d4a07e830bac9d83215488a94f8ee0e', 2092),
+        (stage / 'app-arm64-v8a-release.apk', info['sha256BeforeSigning'], info['versionCode']),
+    ]:
+        with source.open('rb') as stream:
+            if hashlib.file_digest(stream, 'sha256').hexdigest() != digest:
+                raise ValueError(f'ARM64 input checksum mismatch: {source.name}')
+        target = stage / 'install.apk'
+        run([build_tools / 'apksigner', 'sign', '--ks', key, '--ks-key-alias', 'qa',
+             '--ks-pass', 'pass:android', '--out', target, source], output / f'sign-arm64-{code}.log')
+        run([*adb, 'install', '-r', target], output / f'install-arm64-{code}.log', timeout=240)
+        target.unlink()
+        state = capture([*adb, 'shell', 'dumpsys', 'package', package])
+        if f'versionCode={code} ' not in state or 'primaryCpuAbi=arm64-v8a' not in state:
+            raise RuntimeError(f'Android did not confirm ARM64 version code {code}')
+        installed.append(code)
+        print(f'Android confirmed ARM64 versionCode={code}', flush=True)
+    return installed
+
+
 def checks(device, output, *, recognition_only=False, release_ocr_only=False):
     if not re.fullmatch(r'emulator-\d+', device):
         raise ValueError('Use a disposable QA emulator')
+    artifact_token = os.environ.pop('QA_ARTIFACT_TOKEN', None)
     sdk = Path(os.environ['ANDROID_HOME'])
     adb = [str(sdk / 'platform-tools/adb'), '-s', device]
     api = int(capture([*adb, 'shell', 'getprop', 'ro.build.version.sdk']))
@@ -398,7 +442,7 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False):
         verify_release_manifest(badging)
         (output / 'badging.txt').write_text(badging + '\n')
         # Recreate the previous profile build identity with the same application
-        # code. The old public ARM64 APK cannot run on this x86_64 test target.
+        # code. The full ARM64 upgrade is checked separately on this device.
         run(['flutter', 'build', 'apk', '--profile', '--target=lib/main.dart',
              '--target-platform=android-x64', '--split-per-abi',
              '--build-name=0.33.0', '--build-number=39'],
@@ -429,6 +473,10 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False):
             run(['node', 'tools/test_grid_touch_import.js', device, signed],
                 output / 'test_grid_touch_import.log', timeout=420)
             update_checks(device, adb, apks, private, key, build_tools, output)
+            if os.environ.get('GITHUB_REF', '').startswith('refs/tags/'):
+                if not artifact_token:
+                    raise RuntimeError('Missing access to the ARM64 build artifact')
+                report['arm64Upgrade'] = arm64_upgrade(adb, private, key, build_tools, output, artifact_token)
         report['ordinaryApp'] = {'documentsLocal': True, 'updatePermissionsVerified': True, 'native16KiBAligned': True,
                                  'nonDebuggable': True, 'profileToReleaseUpgrade': True,
                                  'systemPickerAndTouchResize': True, 'externalViewAndShare': True,
