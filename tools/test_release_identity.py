@@ -1,12 +1,42 @@
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 
 spec = importlib.util.spec_from_file_location('candidate', Path(__file__).parent / 'ci/package_candidate.py')
 candidate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(candidate)
 
+from rewrite_release_metadata import prepare, render
+
+
 class ReleaseIdentityTests(unittest.TestCase):
+    def test_compact_notes_use_uploaded_assets_and_preserve_provenance(self):
+        tag = 'v0.83.0-alpha.2'
+        old = 'ArtOfficeCraft-Mobile-0.83.0-arm64-preview.apk'
+        apk = 'Omnialldoc-0.83.0-arm64-preview.apk'
+        repo = 'owner/app'
+        assets = [old, apk, 'SHA256SUMS.txt', 'Omnialldoc-Windows-x64.zip']
+        release = dict(id=1, tag_name=tag, draft=False,
+                       body='Source commit: `' + 'a' * 40 + '` /actions/runs/123',
+                       assets=[dict(name=name, state='uploaded') for name in assets])
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            [(name, rid, body)] = prepare(repo, [release], output)
+            self.assertEqual((name, rid), (tag, 1))
+            self.assertEqual((output / f'{tag}.original.md').read_text(), release['body'])
+            self.assertIn(apk, body)
+            self.assertNotIn(old, body)
+            self.assertIn('Windows x64', body)
+            self.assertNotIn('Linux x64', body)
+            self.assertIn('/commit/' + 'a' * 40, body)
+            self.assertIn('/actions/runs/123', body)
+            self.assertEqual(prepare(repo, [dict(release, body=body)], output), [])
+        self.assertIn(old, render(repo, tag, [old, 'SHA256SUMS.txt']))
+        for invalid in ([apk], ['other.apk', 'SHA256SUMS.txt'], ['SHA256SUMS.txt']):
+            with self.assertRaises(ValueError):
+                render(repo, tag, invalid)
+
     def test_only_tags_identify_a_release(self):
         self.assertEqual(candidate.release_tag('refs/tags/v0.24.0-alpha.2', '0.24.0'), 'v0.24.0-alpha.2')
         for prefix in ('refs/heads/codex/release-', 'refs/heads/release-request/'):

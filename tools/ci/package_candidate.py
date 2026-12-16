@@ -80,28 +80,12 @@ def main():
     (dest / 'build-info.json').write_text(json.dumps(metadata, indent=2) + '\n')
     (dest / 'verification.json').write_text(json.dumps(report, indent=2) + '\n')
     (dest / 'permissions.txt').write_text(permissions)
-    # Use the exact alpha tag first, then the canonical version notes.
-    # Reject non-English notes instead of publishing inconsistent release text.
-    from rewrite_release_metadata import notes_for
+    from rewrite_release_metadata import DESKTOP, render
     current_tag = tag or f'v{name}-alpha.1'
-    notes = notes_for(current_tag)
-    release_url = (f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}'
-                   f'/releases/download/{current_tag}')
-    download = ('## Download\n\n'
-                f'- [Android ARM64 preview APK]({release_url}/Omnialldoc-{name}-arm64-preview.apk)\n'
-                f'- [Windows x64 portable ZIP]({release_url}/Omnialldoc-Windows-x64.zip)\n'
-                f'- [Linux x64 portable archive]({release_url}/Omnialldoc-Linux-x64.tar.gz)\n'
-                '- See `SHA256SUMS.txt` for the download checksums.\n\n')
-    notes = notes.replace('## Known Limitations', download + '## Known Limitations', 1)
-    notes += ('\n\n## Build & Verification\n\n'
-              '- Flutter unit/widget tests, Rust tests and APK package checks passed.\n'
-              '- The published APK uses Flutter release mode with Android debugging disabled.\n'
-              '- Publication requires Android 16 emulator and ordinary-app checks in the same run; '
-              'this build alone does not prove complete editor fidelity.\n'
-              '- The existing development preview signing certificate is used.\n'
-              f'- Source commit: `{os.environ["GITHUB_SHA"]}`.\n'
-              f'- [GitHub Actions build logs](https://github.com/{os.environ["GITHUB_REPOSITORY"]}'
-              f'/actions/runs/{os.environ["GITHUB_RUN_ID"]}).\n')
+    assets = [f'Omnialldoc-{name}-arm64-preview.apk', 'SHA256SUMS.txt',
+              *(filename for _, filename in DESKTOP)]
+    notes = render(os.environ['GITHUB_REPOSITORY'], current_tag, assets,
+                   os.environ['GITHUB_SHA'], os.environ['GITHUB_RUN_ID'])
     (dest / 'release-notes.md').write_text(notes, encoding='utf-8')
     print(json.dumps(metadata, indent=2))
 

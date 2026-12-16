@@ -168,13 +168,13 @@ jobs:
 
   desktop:
     name: Build portable release archives
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v') && github.repository == '111nndel/ArtOfficeCraft-Mobile'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v') && github.repository_id == '1443223281'
     uses: ./.github/workflows/desktop.yml
 
   publish:
     name: Sign and publish verified preview
     needs: [android, emulator, desktop]
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v') && github.repository == '111nndel/ArtOfficeCraft-Mobile'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v') && github.repository_id == '1443223281'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: android-preview
