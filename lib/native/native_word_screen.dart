@@ -977,7 +977,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
               draftBlock: inlineDirty ? activeBlock : null,
               draftText: inlineDirty ? inline.text : null,
               enabled: !busy && !operationPending,
-              onJump: (position) => jumpToParagraph(position),
+              onJump: jumpToBlock,
             ),
           ),
           'Найти и заменить': EditorTool(
@@ -1037,7 +1037,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     );
   }
 
-  Future<void> jumpToParagraph(int position) => guarded(() async {
+  Future<void> jumpToBlock(int position) => guarded(() async {
     if (position < 0 || position >= blocks.length) return;
     final id = blocks[position]['block'] as int;
     setState(() {
@@ -1049,7 +1049,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     toolPanel.currentState?.setExpanded(false);
   });
 
-  // Two lazy slivers meet at the requested paragraph. A far search result can
+  // Two lazy slivers meet at the requested block. A far search result can
   // be mounted immediately, while earlier paragraphs remain scrollable.
   void revealBlock(int id) {
     final position = textIndex.positionOf(id);

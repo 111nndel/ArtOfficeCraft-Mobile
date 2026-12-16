@@ -4,6 +4,53 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Jump to tables by number, including omitted and edge tables', (
+    tester,
+  ) async {
+    final jumps = <int>[];
+    final blocks = [
+      {'block': 3, 'cells': [['First']]},
+      {'block': 7, 'text': 'Body'},
+      {'block': 8, 'cells': null},
+    ];
+    Future<void> show(Iterable<Map> source) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: WordNavigationPanel(
+              index: WordDocumentIndex(source),
+              enabled: true,
+              onJump: jumps.add,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await show(blocks);
+    await tester.tap(find.byKey(const Key('word-jump-start')));
+    await tester.tap(find.byKey(const Key('word-jump-end')));
+    expect(jumps, [0, 2]);
+    await tester.tap(find.text('Таблицы (2)'));
+    await tester.pumpAndSettle();
+    final number = find.byKey(const Key('word-jump-number'));
+    await tester.enterText(number, '3');
+    await tester.tap(find.byTooltip('Перейти к таблице'));
+    await tester.pump();
+    expect(find.text('Введите номер от 1 до 2'), findsOneWidget);
+    await tester.enterText(number, '2');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Перейти к таблице'));
+    expect(jumps, [0, 2, 2]);
+    await tester.tap(find.text('Абзац'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(number).controller!.text, isEmpty);
+    await show(blocks.take(1));
+    await tester.enterText(number, '1');
+    await tester.tap(find.byTooltip('Перейти к таблице'));
+    expect(jumps, [0, 2, 2, 0]);
+  });
+
   testWidgets(
     'Heading navigation stays lazy, filters titles and validates paragraph numbers',
     (tester) async {
