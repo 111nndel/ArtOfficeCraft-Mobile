@@ -27,6 +27,8 @@ beforeSettings { settings ->
             url = 'https://maven-central.storage-download.googleapis.com/maven2/'
             content {
                 includeGroup 'org.jetbrains.kotlin'
+                includeGroup 'com.google.code.gson'
+                includeGroup 'com.google.errorprone'
                 includeModule 'org.jetbrains', 'annotations'
             }
         }

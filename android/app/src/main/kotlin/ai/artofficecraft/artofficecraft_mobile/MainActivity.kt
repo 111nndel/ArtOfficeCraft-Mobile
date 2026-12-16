@@ -13,6 +13,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /** Android system handoffs for local files, clipboard, updates and capture. */
@@ -117,17 +119,35 @@ class MainActivity : FlutterActivity() {
             val name = asset.substringAfterLast('/')
             val target = File(directory, name)
             if (target.isFile && target.length() == size &&
-                target.sha256() == expected) continue
+                target.inputStream().buffered().use { hash(it) } == expected) continue
             if (StatFs(directory.absolutePath).availableBytes < size) throw ModelStorageFull()
             val temporary = File.createTempFile(name, ".pending", directory)
+            val digest = MessageDigest.getInstance("SHA-256")
             try {
-                assets.open("flutter_assets/$asset").copyVerified(temporary, size, expected)
+                DigestInputStream(assets.open("flutter_assets/$asset"), digest).use { input ->
+                    temporary.outputStream().buffered().use { output ->
+                        check(input.copyTo(output) == size)
+                    }
+                }
+                check(digest.digest().hex() == expected)
                 check(temporary.renameTo(target))
             } finally {
                 temporary.delete()
             }
         }
     }
+
+    private fun hash(input: java.io.InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) return digest.digest().hex()
+            digest.update(buffer, 0, count)
+        }
+    }
+
+    private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 
     private class ModelStorageFull : java.io.IOException()
 
