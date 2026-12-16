@@ -25,6 +25,12 @@ class _WordNavigationPanelState extends State<WordNavigationPanel> {
   final number = TextEditingController();
   final headingQuery = TextEditingController();
   bool invalidNumber = false;
+  bool preferTables = false;
+  bool get byTable => widget.index.tablePositions.isNotEmpty &&
+      (preferTables || widget.index.paragraphPositions.isEmpty);
+  List<int> get targets =>
+      byTable ? widget.index.tablePositions : widget.index.paragraphPositions;
+
   @override
   void dispose() {
     number.dispose();
@@ -34,16 +40,18 @@ class _WordNavigationPanelState extends State<WordNavigationPanel> {
 
   void go() {
     final target = int.tryParse(number.text.trim());
-    if (target == null || target < 1 || target > widget.index.paragraphPositions.length) {
+    if (target == null || target < 1 || target > targets.length) {
       setState(() => invalidNumber = true);
       return;
     }
-    if (widget.enabled) widget.onJump(widget.index.paragraphPositions[target - 1]);
+    if (widget.enabled) widget.onJump(targets[target - 1]);
   }
 
   @override
   Widget build(BuildContext context) {
-    final count = widget.index.paragraphPositions.length;
+    final paragraphs = widget.index.paragraphPositions.length;
+    final tables = widget.index.tablePositions.length;
+    final count = targets.length;
     final enabled = widget.enabled && count > 0;
     final query = headingQuery.text.toLowerCase();
     final headings = widget.index.headings
@@ -52,7 +60,7 @@ class _WordNavigationPanelState extends State<WordNavigationPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        UiText('Абзацев основного текста: $count'),
+        UiText('Абзацев основного текста: $paragraphs'),
         UiText('Слов в основном тексте: ${widget.index.wordCount(draftBlock: widget.draftBlock, draft: widget.draftText)}'),
         const UiText('Таблицы и колонтитулы не включены'),
         const SizedBox(height: 8),
@@ -62,19 +70,40 @@ class _WordNavigationPanelState extends State<WordNavigationPanel> {
           children: [
             OutlinedButton.icon(
               key: const Key('word-jump-start'),
-              onPressed: enabled ? () => widget.onJump(widget.index.paragraphPositions.first) : null,
+              onPressed: enabled ? () => widget.onJump(0) : null,
               icon: const Icon(Icons.vertical_align_top),
               label: const UiText('В начало документа'),
             ),
             OutlinedButton.icon(
               key: const Key('word-jump-end'),
-              onPressed: enabled ? () => widget.onJump(widget.index.paragraphPositions.last) : null,
+              onPressed: enabled ? () => widget.onJump(widget.index.blocks.length - 1) : null,
               icon: const Icon(Icons.vertical_align_bottom),
               label: const UiText('В конец документа'),
             ),
           ],
         ),
         const SizedBox(height: 8),
+        if (tables > 0 && paragraphs > 0)
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final table in [false, true])
+                ChoiceChip(
+                  label: UiText(table ? 'Таблицы ($tables)' : 'Абзац'),
+                  selected: byTable == table,
+                  onSelected: widget.enabled
+                      ? (selected) {
+                          if (!selected) return;
+                          setState(() {
+                            preferTables = table;
+                            invalidNumber = false;
+                            number.clear();
+                          });
+                        }
+                      : null,
+                ),
+            ],
+          ),
         TextField(
           key: const Key('word-jump-number'),
           controller: number,
@@ -86,13 +115,13 @@ class _WordNavigationPanelState extends State<WordNavigationPanel> {
             if (invalidNumber) setState(() => invalidNumber = false);
           },
           decoration: InputDecoration(
-            labelText: tr(context, 'Номер абзаца'),
+            labelText: tr(context, byTable ? 'Номер таблицы' : 'Номер абзаца'),
             helperText: count > 0 ? tr(context, 'От 1 до $count') : null,
             errorText: invalidNumber
                 ? tr(context, 'Введите номер от 1 до $count')
                 : null,
             suffixIcon: IconButton(
-              tooltip: tr(context, 'Перейти к абзацу'),
+              tooltip: tr(context, byTable ? 'Перейти к таблице' : 'Перейти к абзацу'),
               onPressed: enabled ? go : null,
               icon: const Icon(Icons.arrow_forward),
             ),

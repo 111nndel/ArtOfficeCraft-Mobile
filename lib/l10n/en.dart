@@ -145,6 +145,9 @@ const english = <String, String>{
   "В начало документа": "Go to document start",
   "В конец документа": "Go to document end",
   "Номер абзаца": "Paragraph number",
+  "Номер таблицы": "Table number",
+  "Таблицы ({0})": "Tables ({0})",
+  "Перейти к таблице": "Go to table",
   "От 1 до {0}": "From 1 to {0}",
   "Введите номер от 1 до {0}": "Enter a number from 1 to {0}",
   "Перейти к абзацу": "Go to paragraph",
@@ -277,8 +280,6 @@ const english = <String, String>{
   "Системный язык": "System language",
   "Язык изменён только для этого сеанса: настройку не удалось сохранить.":
       "Language changed for this session only: the setting could not be saved.",
-  "Исходники:\nhttps://github.com/111nndel/ArtOfficeCraft-Mobile":
-      "Source code:\nhttps://github.com/111nndel/ArtOfficeCraft-Mobile",
   "Не удалось прочитать версии нативных движков этой сборки.":
       "Could not read this build's native engine versions.",
   "Нативное ядро этой сборки недоступно.":

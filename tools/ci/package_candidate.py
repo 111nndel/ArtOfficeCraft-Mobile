@@ -82,9 +82,10 @@ def main():
     (dest / 'permissions.txt').write_text(permissions)
     from rewrite_release_metadata import DESKTOP, render
     current_tag = tag or f'v{name}-alpha.1'
-    assets = [f'Omnialldoc-{name}-arm64-preview.apk', 'SHA256SUMS.txt',
+    repo = os.environ['GITHUB_REPOSITORY']
+    assets = [f'{repo.split("/")[-1]}-{name}-arm64-preview.apk', 'SHA256SUMS.txt',
               *(filename for _, filename in DESKTOP)]
-    notes = render(os.environ['GITHUB_REPOSITORY'], current_tag, assets,
+    notes = render(repo, current_tag, assets,
                    os.environ['GITHUB_SHA'], os.environ['GITHUB_RUN_ID'])
     (dest / 'release-notes.md').write_text(notes, encoding='utf-8')
     print(json.dumps(metadata, indent=2))

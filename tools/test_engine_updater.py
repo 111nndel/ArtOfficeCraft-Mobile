@@ -6,6 +6,44 @@ from pathlib import Path
 import engine_updater as m
 
 class UpdaterTests(unittest.TestCase):
+    def test_model_changes_follow_content_and_paired_source_pins(self):
+        import offline_models
+        import structured_ocr as ocr
+
+        port = {'sha': ocr.RDOCS_PORT_COMMIT,
+                'tree': [{'path': 'reference', 'type': 'commit', 'sha': ocr.RDOCS_REFERENCE_COMMIT}]}
+        lock = {'models_version': 'v16', 'files': []}
+        catalogs = {}
+        for item in offline_models.load_lock().values():
+            url = item.get('url', '')
+            if '/resolve/' in url and url.startswith('https://huggingface.co/'):
+                repo, asset = url.split('/resolve/')
+                repo = repo.removeprefix('https://huggingface.co/')
+                api = f'https://huggingface.co/api/models/{repo}?blobs=true'
+                catalogs.setdefault(api, {'siblings': []})['siblings'].append({
+                    'rfilename': asset.split('/', 1)[1], 'lfs': {'sha256': item['sha256']},
+                })
+            if '/releases/download/models-' in url:
+                lock['files'].append({'asset': url.rsplit('/', 1)[1], 'sha256': item['sha256']})
+
+        def fixture(url):
+            if url.endswith('/git/trees/HEAD'):
+                return port
+            if url.endswith('/models.lock.json'):
+                return lock
+            return catalogs[url]
+
+        with patch.object(m, '_metadata', side_effect=fixture):
+            states = m.model_updates()
+            self.assertEqual(len(states), 9)
+            self.assertTrue(all(item['state'] == 'CURRENT' for item in states.values()))
+            port['tree'][0]['sha'] = '1' * 40
+            lock['files'][0]['sha256'] = '0' * 64
+            next(iter(catalogs.values()))['siblings'].clear()
+            changed = m.model_updates()
+            self.assertEqual(changed['RussianDocsOCR']['state'], 'REVIEW')
+            self.assertGreaterEqual(sum(item['state'] == 'REVIEW' for item in changed.values()), 3)
+
     def test_versions(self):
         self.assertLess(m.version('v0.14.0'), m.version('v0.15.0'))
         for t in ('main', 'v0.14.0-rc', '../x', 'v0.01.0'):

@@ -9,6 +9,19 @@ const previewCertificate =
     '4e16cc21d19cdcde840361cd34fbdcfbf901b48c6f8ff66ef473e7ddf4a05005';
 const maxUpdateApkBytes = 768 * 1024 * 1024;
 
+// The numeric catalog stays the same when the public repository is renamed.
+const _repositories = {updateRepository, '111nndel/Omnialldoc'};
+
+bool _releaseAsset(Uri uri, String tag, String name) => _repositories.any(
+  (repo) =>
+      uri.toString() == 'https://github.com/$repo/releases/download/$tag/$name',
+);
+
+Set<String> _apkNames(String version) => {
+  'Omnialldoc-$version-arm64-preview.apk',
+  'ArtOfficeCraft-Mobile-$version-arm64-preview.apk',
+};
+
 class UpdateRelease {
   UpdateRelease.fromJson(Map<String, dynamic> data)
     : tag = data['tag'] as String,
@@ -24,14 +37,7 @@ class UpdateRelease {
         size < 1 ||
         size > maxUpdateApkBytes ||
         !RegExp(r'^[0-9a-f]{64}$').hasMatch(hash) ||
-        uri.scheme != 'https' ||
-        uri.host != 'github.com' ||
-        uri.hasPort ||
-        uri.userInfo.isNotEmpty ||
-        uri.hasQuery ||
-        uri.hasFragment ||
-        uri.path !=
-            '/$updateRepository/releases/download/$tag/ArtOfficeCraft-Mobile-$version-arm64-preview.apk') {
+        !_apkNames(version).any((name) => _releaseAsset(uri, tag, name))) {
       throw const FormatException('Invalid update release');
     }
   }
@@ -94,7 +100,7 @@ class GitHubUpdates implements UpdateSource {
       request.followRedirects = false;
       request.headers.set(
         HttpHeaders.userAgentHeader,
-        'ArtOfficeCraft-Mobile-Updater',
+        'Omnialldoc-Updater',
       );
       final response = await request.close().timeout(
         const Duration(seconds: 20),
@@ -134,7 +140,7 @@ class GitHubUpdates implements UpdateSource {
   Future<UpdateRelease?> latest(InstalledApp current) async {
     if (current.abi != 'arm64-v8a') return null;
     final catalog = await _json(
-      Uri.https('api.github.com', '/repos/$updateRepository/releases', {
+      Uri.https('api.github.com', '/repositories/1443223281/releases', {
         'per_page': '10',
       }),
     );
@@ -167,28 +173,31 @@ class GitHubUpdates implements UpdateSource {
       }
       final assets = item['assets'];
       if (assets is! List) continue;
-      final apkName = 'ArtOfficeCraft-Mobile-$version-arm64-preview.apk';
-      final apk = assets
+      final names = _apkNames(version);
+      final apks = assets
           .whereType<Map>()
-          .where((a) => a['name'] == apkName)
-          .firstOrNull;
+          .where((a) => names.contains(a['name']));
       final meta = assets
           .whereType<Map>()
           .where((a) => a['name'] == 'build-info.json')
           .firstOrNull;
-      if (apk == null || meta == null) continue;
+      if (apks.isEmpty || meta == null) continue;
       final metadataUrl = Uri.parse(meta['browser_download_url'] as String);
-      if (metadataUrl.toString() !=
-          'https://github.com/$updateRepository/releases/download/$tag/build-info.json') {
+      if (!_releaseAsset(metadataUrl, tag, 'build-info.json')) {
         throw const FormatException('Unexpected update metadata URL');
       }
       final info = await _json(metadataUrl);
       if (info is! Map ||
           info['version'] != version ||
           info['tag'] != tag ||
-          info['apk'] != apkName ||
           info['signingCertificateSha256'] != previewCertificate) {
         throw const FormatException('Release identity mismatch');
+      }
+      final apk = apks.where((a) => a['name'] == info['apk']).firstOrNull;
+      if (apk == null ||
+          apk['browser_download_url'] !=
+              metadataUrl.resolve(apk['name'] as String).toString()) {
+        throw const FormatException('Unexpected update APK');
       }
       final release = UpdateRelease.fromJson({
         'tag': tag,

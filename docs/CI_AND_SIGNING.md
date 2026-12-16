@@ -22,17 +22,14 @@ A manual branch dispatch can run the mobile checks without publishing.
 4. For version tags in the original repository only, a separate job downloads
    that run's candidate and signs it with the established preview key. It does
    not check out or run project source. Only this job receives a writable token
-   and the environment signing secret. It publishes APK/hash/provenance/notices
+   and the environment signing secret. It publishes the verified archives
    through GitHub CLI. A published release is never overwritten by a rerun.
 
-Jobs use GitHub-hosted Ubuntu 24.04, Java 21 and Android API/build-tools 36.
-The first full successful cloud run was
-[41706407847](https://github.com/111nndel/ArtOfficeCraft-Mobile/actions/runs/41706407847):
-91 Flutter tests, 17 Rust tests, four updater tests, clean analysis and an ARM64
-APK passing package/offline/16-KiB/94-licence checks. The Windows fallback
-publisher's certificate guard was separately exercised with a valid original-key
-APK (accepted) and a valid APK signed with a disposable key (rejected before
-publication). The disposable test key was then deleted.
+Android jobs use GitHub-hosted Ubuntu 24.04, Java 21, API 37 and build-tools
+36.0.0. Each release contains one signed APK, Windows and Linux archives,
+model packs, checksums and license information. Inspect an APK with
+`python tools/verify_android_apk.py path/to/app.apk` and compare the fingerprint
+from `apksigner verify --print-certs path/to/app.apk` with the value below.
 
 Actions are pinned to full upstream commit SHAs. The signing environment
 `android-preview` permits only tags matching `v*-alpha.*`; no branch or PR
@@ -57,8 +54,6 @@ an RSA-2048 key. This is the original **development** certificate, not a new
 production/Play signing identity. Keeping it preserves APK update compatibility.
 The workflow rejects an APK signed with any other certificate. Do not regenerate
 it, delete the source keystore, or silently replace it with a runner-generated key.
-The Windows fallback publisher also checks this exact certificate before it can
-create a release. Use its `-VerifyOnly` switch to check an APK without publishing.
 
 The signing key is provided to the isolated publishing job through a protected
 GitHub environment secret; it is not stored in the repository. The existing
@@ -94,7 +89,9 @@ test jobs. Ordinary branches and PRs cannot enter the signing environment.
 
 ## Preparing an engine refresh
 
-The `Prepare pinned engine refresh` workflow stages the exact source commits in
+The `Prepare pinned engine refresh` workflow includes a read-only upstream
+comparison via `python tools/engine_updater.py check --models`. The report is
+attached as `latest-check.json` when available. The build stages the exact source commits in
 `upstream/engines.lock.json`, synchronizes the Cargo paths, resolves the updated
 workspace dependencies and runs the adapter tests. Push an `engine-refresh/**`
 branch or dispatch the workflow on the reviewed source branch. The

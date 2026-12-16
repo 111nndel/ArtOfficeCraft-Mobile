@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Four fixed GitHub Rust engines: check published releases, stage, manually pin."""
+"""Check engine and model updates. Stage and pin approved Rust sources."""
 import argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, time, tomllib, urllib.request
 from pathlib import Path
 
@@ -57,7 +57,54 @@ def latest(name):
     if j.get('prerelease') or j.get('draft'):raise RuntimeError('Unstable release')
     return tag
 
-def check(engine):
+def _metadata(url):
+    with urllib.request.urlopen(url, timeout=30) as response:
+        return json.load(response)
+
+
+def model_updates():
+    """Compare remote content hashes. A newer model card alone is not an upgrade."""
+    import offline_models
+    import structured_ocr as ocr
+
+    tree = _metadata('https://api.github.com/repos/protei300/RussianDocsOCR-ports/git/trees/HEAD')
+    ref = next(item['sha'] for item in tree['tree']
+               if item['path'] == 'reference' and item['type'] == 'commit')
+    lock = _metadata(f'https://raw.githubusercontent.com/protei300/RussianDocsOCR/{ref}/{ocr.MODEL_LOCK.as_posix()}')
+    states = {'RussianDocsOCR': {
+        'port': tree['sha'], 'reference': ref, 'models': lock['models_version'],
+        'state': 'CURRENT' if (tree['sha'], ref) == (ocr.RDOCS_PORT_COMMIT, ocr.RDOCS_REFERENCE_COMMIT)
+        else 'REVIEW',
+    }}
+    weights = {f['asset']: f['sha256'] for f in lock['files']}
+    catalogs = {}
+    entries = offline_models.load_lock()
+    for path in sorted(directory + name for _, directory, names in offline_models.PACK_FILES.values()
+                       for name in names):
+        item = entries[path]
+        if 'url' not in item:
+            continue
+        match = re.fullmatch(r'https://huggingface[.]co/([^/]+/[^/]+)/resolve/[0-9a-f]{40}/(.+)', item['url'])
+        if match:
+            repo, name = match.groups()
+            if repo not in catalogs:
+                catalogs[repo] = _metadata(f'https://huggingface.co/api/models/{repo}?blobs=true')
+            catalog = catalogs[repo]
+            entry = next((f for f in catalog['siblings'] if f['rfilename'] == name), {})
+            digest = entry.get('lfs', {}).get('sha256')
+            if not digest and 0 < entry.get('size', 0) <= 1024 * 1024:
+                url = f"https://huggingface.co/{repo}/resolve/{catalog['sha']}/{name}"
+                with urllib.request.urlopen(url, timeout=30) as response:
+                    digest = item['sha256'] if offline_models.matches(response, item['size'], item['sha256']) else None
+        elif item['url'].startswith('https://github.com/protei300/RussianDocsOCR/releases/download/'):
+            digest = weights.get(item['url'].rsplit('/', 1)[1])
+        else:
+            raise ValueError(f'Unknown origin for {path}')
+        states[path] = {'state': 'CURRENT' if digest == item['sha256'] else 'REVIEW'}
+    return states
+
+
+def check(engine, models=False):
     cfg=config();result={};failed=False
     for name in ENGINES if engine=='all' else (engine,):
         item=cfg['engines'][name]
@@ -71,10 +118,20 @@ def check(engine):
         except Exception as e:
             failed=True;result[name]={'pinned':item['tag'],'error':str(e)}
             print(f'{name}: ERROR {e}',file=sys.stderr)
+    data = {'engines': result}
+    if models:
+        try:
+            data['models'] = model_updates()
+            for name, item in data['models'].items():
+                print(f"{name}: {item['state']}")
+        except Exception as error:
+            failed = True
+            data['models'] = {'error': str(error)}
+            print(f'Model check failed: {error}', file=sys.stderr)
     report=ROOT/'upstream'/'reports'/'latest-check.json'
     report.parent.mkdir(exist_ok=True,parents=True)
     report.write_text(json.dumps({'checked_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                        'engines':result},ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+                        **data},ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     print('Report:',report)
     return 1 if failed else 0
 
@@ -136,6 +193,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='cmd',required=True)
     sub.add_parser('status')
     c=sub.add_parser('check');c.add_argument('--engine',choices=(*ENGINES,'all'),default='all')
+    c.add_argument('--models', action='store_true', help='Also compare offline weights and OCR ports')
     s=sub.add_parser('stage');s.add_argument('--engine',choices=(*ENGINES,'all'),default='all')
     s.add_argument('--latest',action='store_true');s.add_argument('--tag')
     a=sub.add_parser('pin');a.add_argument('--engine',choices=ENGINES,required=True)
@@ -144,7 +202,7 @@ def main():
     try:
         if args.cmd=='status':
             for name,item in config()['engines'].items():print(name,item['tag'],item['commit'])
-        elif args.cmd=='check':return check(args.engine)
+        elif args.cmd=='check':return check(args.engine, args.models)
         elif args.cmd=='stage':
             if args.tag and args.engine=='all':raise ValueError('Specify only one engine with --tag')
             failed=False

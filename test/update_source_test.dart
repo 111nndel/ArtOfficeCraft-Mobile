@@ -149,6 +149,41 @@ void main() {
     }
   });
 
+  test('Catalog survives renaming and rejects mixed release URLs', () async {
+    const path = '111nndel/Omnialldoc';
+    const name = 'Omnialldoc-$version-arm64-preview.apk';
+    const base = 'https://github.com/$path/releases/download/$tag';
+    Future<UpdateRelease?> check(String meta, String apk) async {
+      final item = published();
+      item['assets'] = [
+        {'name': 'build-info.json', 'browser_download_url': meta},
+        {'name': name, 'browser_download_url': apk, 'size': 3},
+      ];
+      final client = Client((uri) {
+        if (uri.host == 'api.github.com') {
+          expect(uri.path, '/repositories/1443223281/releases');
+          return Response.json([item]);
+        }
+        expect(uri.toString(), '$base/build-info.json');
+        return Response.json({...metadata(), 'apk': name});
+      });
+      return GitHubUpdates(client: () => client).latest(current);
+    }
+
+    const meta = '$base/build-info.json';
+    const apk = '$base/$name';
+    expect((await check(meta, apk))?.uri.toString(), apk);
+    await expectLater(check(meta, url), throwsFormatException);
+    await expectLater(
+      check(meta.replaceFirst(path, 'attacker/Omnialldoc'), apk),
+      throwsFormatException,
+    );
+    await expectLater(
+      check(meta, apk.replaceFirst(path, updateRepository)),
+      throwsFormatException,
+    );
+  });
+
   test('Public prerelease is accepted only when metadata, APK digest and identity agree', () async {
     final client = Client(
       (uri) => uri.host == 'api.github.com'

@@ -26,6 +26,9 @@ jobs:
         run: |
           rustup toolchain install 1.99.1 --profile minimal
           rustup override set 1.99.1
+      - name: Report upstream engine and model changes without modifying pins
+        continue-on-error: true
+        run: python tools/engine_updater.py check --models
       - name: Verify sources and resolve updated path dependencies
         id: resolve
         run: |
@@ -50,5 +53,6 @@ jobs:
             native/artoffice_core/Cargo.lock
             assets/legal/rust-licenses.json
             upstream/engines.lock.json
+            upstream/reports/latest-check.json
           if-no-files-found: error
           retention-days: 7

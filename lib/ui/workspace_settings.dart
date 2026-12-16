@@ -13,6 +13,7 @@ import '../native/native_build_info.dart';
 import '../platform/application_storage.dart';
 import '../platform/offline_models.dart';
 import '../updates/app_updates.dart';
+import '../updates/update_source.dart';
 import 'document_color_settings.dart';
 import 'office_theme.dart';
 import 'offline_model_panel.dart';
@@ -254,9 +255,7 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                 expandedCrossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const SelectionArea(
-                    child: Text(
-                      'https://github.com/111nndel/ArtOfficeCraft-Mobile',
-                    ),
+                    child: Text('https://github.com/$updateRepository'),
                   ),
                   const SizedBox(height: 12),
                   const UiText(

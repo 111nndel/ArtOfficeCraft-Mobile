@@ -1,4 +1,4 @@
-/// Read-only paragraph snapshot. No document parsing or platform services.
+/// Read-only document snapshot. No document parsing or platform services.
 typedef WordFindMatch = ({int block, int start, int end, bool editable});
 typedef WordHeading = ({int position, int level, String text});
 
@@ -9,10 +9,15 @@ class WordDocumentIndex {
       ) {
     final headings = <WordHeading>[];
     final paragraphs = <int>[];
+    final tables = <int>[];
     for (var i = 0; i < blocks.length; i++) {
       final block = blocks[i];
       _positions[block['block'] as int] = i;
-      if (block.containsKey('cells')) continue;
+      if (block.containsKey('cells')) {
+        // Even a table too large to preview has a position in the document.
+        tables.add(i);
+        continue;
+      }
       paragraphs.add(i);
       final level = block['outlineLevel'];
       final text = block['text']?.toString() ?? '';
@@ -22,12 +27,14 @@ class WordDocumentIndex {
     }
     this.headings = List.unmodifiable(headings);
     paragraphPositions = List.unmodifiable(paragraphs);
+    tablePositions = List.unmodifiable(tables);
   }
 
   final List<Map<String, dynamic>> blocks;
   final _positions = <int, int>{};
   late final List<WordHeading> headings;
   late final List<int> paragraphPositions;
+  late final List<int> tablePositions;
   static final _word = RegExp(
     r"[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’‐‑-][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*",
     unicode: true,
