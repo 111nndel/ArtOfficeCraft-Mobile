@@ -4,19 +4,16 @@ import 'dart:typed_data';
 
 import '../platform/app_update_installer.dart';
 
-const updateRepository = '111nndel/ArtOfficeCraft-Mobile';
+const updateRepository = '111nndel/Omnialldoc';
 const previewCertificate =
     '4e16cc21d19cdcde840361cd34fbdcfbf901b48c6f8ff66ef473e7ddf4a05005';
 const maxUpdateApkBytes = 768 * 1024 * 1024;
 
-// The numeric catalog stays the same when the public repository is renamed.
-const _repositories = {updateRepository, '111nndel/Omnialldoc'};
+bool _releaseAsset(Uri uri, String tag, String name) =>
+    uri.toString() ==
+    'https://github.com/$updateRepository/releases/download/$tag/$name';
 
-bool _releaseAsset(Uri uri, String tag, String name) => _repositories.any(
-  (repo) =>
-      uri.toString() == 'https://github.com/$repo/releases/download/$tag/$name',
-);
-
+// Archived previews still identify their signed APK by its original filename.
 Set<String> _apkNames(String version) => {
   'Omnialldoc-$version-arm64-preview.apk',
   'ArtOfficeCraft-Mobile-$version-arm64-preview.apk',

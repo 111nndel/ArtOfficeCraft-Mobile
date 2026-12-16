@@ -106,7 +106,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(
-      find.text('https://github.com/111nndel/ArtOfficeCraft-Mobile'),
+      find.text('https://github.com/111nndel/Omnialldoc'),
       findsOneWidget,
     );
     expect(scroll, findsOneWidget);

@@ -77,7 +77,12 @@ def prepare(repo, releases, output):
         old = release["body"] or ""
         source = re.search(r"(?:Source(?: commit)?:\s*`?|/commit/)([0-9a-f]{40})", old)
         run = re.search(r"/actions/runs/(\d+)", old)
-        body = render(repo, tag, [a["name"] for a in release["assets"] if a["state"] == "uploaded"],
+        assets = [a for a in release["assets"] if a["state"] == "uploaded"]
+        base = f"https://github.com/{repo}/releases/download/{tag}/"
+        for asset in assets:
+            if asset["browser_download_url"] != base + quote(asset["name"]):
+                raise ValueError(f"Unexpected release asset URL for {tag}")
+        body = render(repo, tag, [a["name"] for a in assets],
                       source[1] if source else None, run[1] if run else None)
         if old.strip() == body:
             continue

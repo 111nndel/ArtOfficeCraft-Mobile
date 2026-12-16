@@ -24,7 +24,7 @@ was built and measured separately and had not yet been linked into the applicati
 
 ## Observed results
 
-[Reproducible workflow and full evidence](https://github.com/111nndel/ArtOfficeCraft-Mobile/actions/runs/42544214244)
+[Reproducible workflow and full evidence](https://github.com/111nndel/Omnialldoc/actions/runs/42544214244)
 using app probe source `66091691b1960855eef29fa1f74da16bc49c0bbf`:
 
 | Scenario | First round wall time | Later rounds | Peak process RSS |
@@ -47,7 +47,7 @@ Poppler 24.02.0 and the pinned PDFCraft CPU renderer. The fixture embeds DejaVu
 regular/bold/italic TTF subsets and contains only original graphics and labels.
 Its font hashes and licence notices are retained with the evidence.
 
-[First six-page run and raster pairs](https://github.com/111nndel/ArtOfficeCraft-Mobile/actions/runs/42575413644)
+[First six-page run and raster pairs](https://github.com/111nndel/Omnialldoc/actions/runs/42575413644)
 using app probe source `eaeb9c2529db4d29846b72e75117783f1b48778c`:
 
 | Case | Raster size | Mean absolute channel error, 0-255 | Pixels with a channel difference >32 |

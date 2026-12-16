@@ -1,4 +1,4 @@
-# Обновление Rust-ядер ArtOfficeCraft Mobile
+# Обновление Rust-ядер Omnialldoc
 
 ## Назначение
 
@@ -8,7 +8,8 @@
 
 ## Для использования на компьютере
 
-В папке `корне скачанного репозитория ArtOfficeCraft-Mobile` доступны:
+Запускайте команды из корня репозитория Omnialldoc.
+
 - `check-rust-engines.ps1` — проверяет новые версии всех 4 движков. Отчёт: `upstream/reports/latest-check.json`.
 - `stage-rust-engines.ps1` — скачивает из GitHub закреплённые версии (без изменений рабочей программы).
 - `stage-rust-engines.ps1 -Latest` — скачивает последние опубликованные стабильные релизы в изолированную папку `upstream/staged`.

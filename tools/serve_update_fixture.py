@@ -9,10 +9,10 @@ import ssl
 
 def serve(root, evidence, certificate, key):
     fixture = json.loads((root / 'fixture.json').read_text())
-    prefix = 'https://github.com/111nndel/ArtOfficeCraft-Mobile/releases/download/'
+    prefix = 'https://github.com/111nndel/Omnialldoc/releases/download/'
     version = fixture['nextVersion']
     tag = f'v{version}-alpha.1'
-    name = f'ArtOfficeCraft-Mobile-{version}-arm64-preview.apk'
+    name = f'Omnialldoc-{version}-arm64-preview.apk'
     identities = {name: (root / name).stat().st_size for name in ('valid.apk', 'wrong-key.apk', 'old.apk')}
     digests = {}
     for filename in identities:
