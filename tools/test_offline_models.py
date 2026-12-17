@@ -55,6 +55,21 @@ class OfflineModelTest(unittest.TestCase):
             fetch.assert_called_once()
         self.assertEqual(path.read_bytes(), self.contents[name])
 
+    def test_notice_preparation_does_not_fetch_inference_assets(self):
+        weights = self.root / 'assets/ocr/models/det.onnx'
+        notice = self.root / 'assets/legal/onnxruntime-notices.txt'
+        weights.unlink()
+        notice.unlink()
+
+        def fetch(path, _):
+            path.write_bytes(self.contents[path.relative_to(self.root).as_posix()])
+
+        with patch.object(models, 'fetch', side_effect=fetch) as download:
+            models.stage(self.root, notices_only=True)
+        self.assertEqual([call.args[0] for call in download.call_args_list], [notice])
+        self.assertFalse(weights.exists())
+        self.assertEqual(notice.read_bytes(), self.contents[notice.relative_to(self.root).as_posix()])
+
     def test_correct_apk_and_model_notice_are_verified(self):
         models.verify_apk(self.package(), self.root)
         with self.assertRaisesRegex(ValueError, 'RussianDocsOCR-NOTICE'):

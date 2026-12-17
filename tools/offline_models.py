@@ -102,13 +102,17 @@ def fetch(path, item):
                 pending.unlink(missing_ok=True)
 
 
-def stage(root=ROOT):
+def stage(root=ROOT, *, notices_only=False):
     entries = load_lock(root)
     for directory in MODEL_DIRECTORIES:
+        (root / directory).mkdir(parents=True, exist_ok=True)
         for path in (root / directory).glob('*'):
             if path.relative_to(root).as_posix() not in entries:
                 raise ValueError(f'Undeclared offline model file: {path}')
+    weights = {directory + name for _, directory, names in PACK_FILES.values() for name in names}
     for name, item in entries.items():
+        if notices_only and name in weights:
+            continue
         path = root / name
         if path.is_file():
             with path.open('rb') as stream:
@@ -118,7 +122,7 @@ def stage(root=ROOT):
             raise ValueError(f'Invalid checked-in offline model file: {name}')
         path.parent.mkdir(parents=True, exist_ok=True)
         fetch(path, item)
-    print('Pinned offline models and notices verified')
+    print('Pinned notices verified' if notices_only else 'Pinned offline models and notices verified')
 
 
 def verify_apk(apk, root=ROOT):
@@ -166,6 +170,8 @@ def export_packs(destination, root=ROOT):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--notices-only', action='store_true',
+                      help='Prepare Flutter analysis and widget tests without model weights')
     mode.add_argument('--verify-apk', type=Path)
     mode.add_argument('--export-packs', type=Path)
     args = parser.parse_args()
@@ -174,4 +180,4 @@ if __name__ == '__main__':
     elif args.export_packs:
         export_packs(args.export_packs)
     else:
-        stage()
+        stage(notices_only=args.notices_only)

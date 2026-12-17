@@ -47,21 +47,9 @@ jobs:
           sudo apt-get install -y clang cmake ninja-build libgtk-3-dev xvfb xdotool libasound2
       - name: Install pinned Flutter
         shell: pwsh
-        run: |
-          $sdk = Join-Path $env:RUNNER_TEMP flutter
-          git clone --quiet --depth 1 --branch 3.47.9 https://github.com/flutter/flutter.git $sdk
-          if ($LASTEXITCODE -ne 0 -or (git -C $sdk rev-parse HEAD) -ne 'c197ca5199e9ee5661e865596c9c07294dfab51c') {
-            throw 'Flutter revision mismatch'
-          }
-          Join-Path $sdk bin >> $env:GITHUB_PATH
-      - name: Prepare build inputs
-        shell: pwsh
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          flutter --version
-          rustup toolchain install 1.99.1 --profile minimal
-          python tools/offline_models.py
-          flutter pub get --enforce-lockfile
+        run: ./tools/ci/install_flutter.ps1
+      - name: Install pinned Rust
+        run: rustup toolchain install 1.99.1 --profile minimal
       - name: Build and check desktop bundle
         run: python tools/ci/desktop_bundle.py
       - name: Launch from an unrelated directory on Linux

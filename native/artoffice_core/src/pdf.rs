@@ -564,20 +564,31 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                 all.insert(index+1,page);
                 set_order(&mut doc,&all)?;
             },
-            "duplicate"=>{
-                if all.len()>=10000{return Err("Page limit reached".into());}
-                let page=all[index].clone();
-                // Refuse duplication when annotations, structure tagging or
-                // forms could make shared references point at wrong pages.
-                if [b"Annots".as_slice(),b"StructParents",b"Tabs",b"AA"]
-                    .iter().any(|k|page.dict.contains(k)) {
+            "duplicate" => {
+                if doc.permissions().is_some_and(|p| !p.modify() && !p.assemble()) {
+                    return Err("This PDF restricts page organization".into());
+                }
+                let range = page_range(&j, index, all.len())?;
+                if all.len() + range.clone().count() > 10000 {
+                    return Err("Page limit reached".into());
+                }
+                let insertion = range.end() + 1;
+                let selected = &all[range];
+                // Annotations and tags can refer back to the original page.
+                if selected.iter().any(|page| {
+                    [b"Annots".as_slice(), b"StructParents", b"Tabs", b"AA"]
+                        .iter().any(|key| page.dict.contains(key))
+                }) {
                     return Err("Complex page duplication unsupported (annotations or tagging)".into());
                 }
-                let mut dictionary=page.dict.clone();
-                dictionary.remove(b"Parent");
-                let ref_id=doc.add(dictionary.clone());
-                all.insert(index+1,Page{obj:ref_id,dict:dictionary});
-                set_order(&mut doc,&all)?;
+                let copies: Vec<_> = selected.iter().map(|page| {
+                    let mut dict = page.dict.clone();
+                    dict.remove(b"Parent");
+                    let obj = doc.add(dict.clone());
+                    Page { obj, dict }
+                }).collect();
+                all.splice(insertion..insertion, copies);
+                set_order(&mut doc, &all)?;
             },
             "delete"=>{
                 if doc.permissions().is_some_and(|p| !p.modify() && !p.assemble()) {
@@ -822,6 +833,26 @@ mod tests{
         let value:J=serde_json::from_slice(&info).unwrap();
         assert_eq!(value["pageCount"],2);
     }
+    #[test]
+    fn duplicate_page_range_preserves_order_and_rejects_complex_pages() {
+        let one = result(ac_pdf_create(std::ptr::null(), 0)).unwrap();
+        let two = edit(&edit(&one, "insert_blank", 0), "rotate_cw", 0);
+        let original = edit(&two, "insert_blank", 1);
+        let duplicate = |bytes: &[u8], through| {
+            let request = json!({"action": "duplicate", "page": 0, "through": through}).to_string();
+            result(ac_pdf_edit(bytes.as_ptr(), bytes.len(), request.as_ptr(), request.len()))
+        };
+        let doc = parse(&duplicate(&original, 1).unwrap()).unwrap();
+        let copies = pages(&doc);
+        assert_eq!(copies.iter().map(|p| p.rotation(&doc)).collect::<Vec<_>>(),
+                   [90, 0, 90, 0, 0]);
+        assert_ne!(copies[0].obj, copies[2].obj);
+        assert_ne!(copies[1].obj, copies[3].obj);
+        assert!(duplicate(&original, 3).is_err());
+        let noted = apply(&original, json!({"action":"add_note","page":1,"text":"Keep this note"})).unwrap();
+        assert!(duplicate(&noted, 1).unwrap_err().contains("Complex page duplication"));
+    }
+
     #[test]
     fn reject_invalid_and_last_page_removal(){
         assert!(result(ac_pdf_inspect(b"garbage".as_ptr(),7)).is_err());

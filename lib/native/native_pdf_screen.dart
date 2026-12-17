@@ -746,11 +746,8 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           : previousPage;
     }
     if (action == 'move_up') next--;
-    if (action == 'move_down' ||
-        action == 'duplicate' ||
-        action == 'insert_blank') {
-      next++;
-    }
+    if (action == 'duplicate') next = (range?.last ?? operationPage) + 1;
+    if (action == 'move_down' || action == 'insert_blank') next++;
     await load(
       bytes,
       preview: preview,
@@ -1431,6 +1428,27 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           'Дублировать',
           Icons.copy,
           onPressed: busy ? null : () => edit('duplicate'),
+        ),
+        'Дублировать диапазон страниц': EditorTool(
+          'Дублировать диапазон страниц',
+          Icons.copy_all_outlined,
+          builder: (_) => PdfPageRangePanel(
+            key: ObjectKey(contents),
+            current: selected,
+            count: pages.length,
+            actions: [
+              (
+                label: 'Дублировать выбранные страницы',
+                icon: Icons.copy_outlined,
+                onPressed: busy
+                    ? null
+                    : (first, last) => edit(
+                        'duplicate',
+                        range: (first: first, last: last),
+                      ),
+              ),
+            ],
+          ),
         ),
         'Удалить': EditorTool(
           'Удалить',

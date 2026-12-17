@@ -67,17 +67,20 @@ def model_updates():
     import offline_models
     import structured_ocr as ocr
 
-    tree = _metadata('https://api.github.com/repos/protei300/RussianDocsOCR-ports/git/trees/HEAD')
+    ports = 'https://api.github.com/repos/protei300/RussianDocsOCR-ports'
+    commit = _metadata(f'{ports}/git/ref/heads/main')['object']['sha']
+    tree = _metadata(f'{ports}/git/trees/{commit}')
     ref = next(item['sha'] for item in tree['tree']
                if item['path'] == 'reference' and item['type'] == 'commit')
     lock = _metadata(f'https://raw.githubusercontent.com/protei300/RussianDocsOCR/{ref}/{ocr.MODEL_LOCK.as_posix()}')
     states = {'RussianDocsOCR': {
-        'port': tree['sha'], 'reference': ref, 'models': lock['models_version'],
-        'state': 'CURRENT' if (tree['sha'], ref) == (ocr.RDOCS_PORT_COMMIT, ocr.RDOCS_REFERENCE_COMMIT)
+        'port': commit, 'reference': ref, 'models': lock['models_version'],
+        'state': 'CURRENT' if (commit, ref) == (ocr.RDOCS_PORT_COMMIT, ocr.RDOCS_REFERENCE_COMMIT)
         else 'REVIEW',
     }}
     weights = {f['asset']: f['sha256'] for f in lock['files']}
     catalogs = {}
+    releases = {}
     entries = offline_models.load_lock()
     for path in sorted(directory + name for _, directory, names in offline_models.PACK_FILES.values()
                        for name in names):
@@ -97,7 +100,16 @@ def model_updates():
                 with urllib.request.urlopen(url, timeout=30) as response:
                     digest = item['sha256'] if offline_models.matches(response, item['size'], item['sha256']) else None
         elif item['url'].startswith('https://github.com/protei300/RussianDocsOCR/releases/download/'):
-            digest = weights.get(item['url'].rsplit('/', 1)[1])
+            tag, name = item['url'].rsplit('/', 2)[-2:]
+            digest = weights.get(name)
+            if digest is None:
+                # Standalone weights can outlive their entries in the document pipeline.
+                if tag not in releases:
+                    url = f'https://api.github.com/repos/protei300/RussianDocsOCR/releases/tags/{tag}'
+                    releases[tag] = {asset['name']: asset for asset in _metadata(url)['assets']}
+                asset = releases[tag].get(name, {})
+                if asset.get('size') == item['size']:
+                    digest = (asset.get('digest') or '').removeprefix('sha256:')
         else:
             raise ValueError(f'Unknown origin for {path}')
         states[path] = {'state': 'CURRENT' if digest == item['sha256'] else 'REVIEW'}
