@@ -530,7 +530,7 @@ void main() {
               isFalse,
             );
           }
-          resumed = DraftSession(reopened, kind, id: saved.info.id);
+          resumed = DraftSession(reopened, kind, recovered: saved);
           await mount(
             EditorLaunch(
               bytes: saved.bytes,
