@@ -15,6 +15,7 @@ import '../ui/page_reading.dart';
 import 'document_backend.dart';
 import 'deck_search_panel.dart';
 import 'document_history.dart';
+import 'document_range_panel.dart';
 import '../ui/editor_file_title.dart';
 import '../workspace/editor_launch.dart';
 
@@ -679,7 +680,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     if (mounted) history.push(previous, position: previousIndex);
     message('Слайд удалён');
   });
-  Future<void> moveSlide(int target, {bool toEnd = false}) => action(() async {
+  Future<void> moveSlide(int target, {bool toEnd = false, int? first, int? last}) => action(() async {
     if (data == null || target < 0 || target >= slides.length) return;
     await applyPendingText();
     if (!mounted) return;
@@ -687,7 +688,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     final previous = data!, previousIndex = index;
     final update = await engine!.editAndInspect(previous, {
       'action': 'move_slide',
-      'slide': index,
+      'slide': first ?? index,
+      'through': ?last,
       'to': target,
     });
     await load(
@@ -1204,6 +1206,18 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
               onPressed: !busy && index + 1 < slides.length
                   ? () => moveSlide(index + 1)
                   : null,
+            ),
+            EditorTool(
+              'Переместить слайд или диапазон',
+              Icons.my_location,
+              builder: (_) => DocumentRangePanel(
+                key: ObjectKey(data),
+                slides: true,
+                current: index,
+                count: slides.length,
+                disabled: busy || slides.length < 2,
+                move: (first, last, to) => moveSlide(to, first: first, last: last),
+              ),
             ),
             EditorTool(
               'В начало',

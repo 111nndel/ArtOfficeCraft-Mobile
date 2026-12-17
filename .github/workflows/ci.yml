@@ -97,6 +97,7 @@ jobs:
         run: python tools/ci/package_candidate.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
+          compression-level: 0
           name: apk-candidate
           path: build/apk-candidate/
           if-no-files-found: error

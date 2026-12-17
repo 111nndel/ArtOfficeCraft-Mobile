@@ -332,18 +332,18 @@ def arm64_upgrade(adb, private, key, build_tools, output, token):
          '--name', 'apk-candidate', '--dir', stage], output / 'arm64-download.log',
         env={**os.environ, 'GH_TOKEN': token}, timeout=360)
     info = json.loads((stage / 'build-info.json').read_text())
-    if info['sourceCommit'] != os.environ['GITHUB_SHA'] or info['versionCode'] <= 2092:
+    if info['sourceCommit'] != os.environ['GITHUB_SHA'] or info['versionCode'] <= 2095:
         raise ValueError('Unexpected ARM64 candidate')
     baseline = stage / 'previous.apk'
     url = ('https://github.com/111nndel/Omnialldoc/releases/download/'
-           'v0.83.0-alpha.2/Omnialldoc-0.83.0-arm64-preview.apk')
+           'v0.85.0-alpha.1/Omnialldoc-0.85.0-arm64-preview.apk')
     run(['curl', '--fail', '--location', '--retry', '3', '--output', baseline, url],
         output / 'arm64-baseline.log', timeout=300)
     if package in capture([*adb, 'shell', 'pm', 'list', 'packages', package]):
         run([*adb, 'uninstall', package], output / 'remove-x64-qa.log')
     installed = []
     for source, digest, code in [
-        (baseline, '6eba8368450e81205a5da7fd0e4ab00c9d4a07e830bac9d83215488a94f8ee0e', 2092),
+        (baseline, 'a853c46e0c1e0ba06429a9fc3aef70b3e0117429d66ad7fad42a6f38df935ce0', 2095),
         (stage / 'app-arm64-v8a-release.apk', info['sha256BeforeSigning'], info['versionCode']),
     ]:
         with source.open('rb') as stream:
@@ -403,19 +403,24 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False):
                 report['structuredOcrReleaseOffline'] = True
                 report['passed'] = True
                 return
+            start = time.monotonic()
+            directory = output / 'screenshots'
+            if directory.exists():
+                shutil.rmtree(directory)
+            run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds',
+                 '--driver=test_driver/ci_integration.dart',
+                 '--target=integration_test/office_suite.dart', '-d', device],
+                output / 'editors.log', env={**os.environ, 'AOC_SCREENSHOTS': str(directory)},
+                timeout=1800)
+            report['editorSeconds'] = round(time.monotonic() - start, 1)
+            screenshots = screenshot_names(directory)
             for suite in SUITES:
-                start = time.monotonic()
-                directory = output / 'screenshots' / suite
-                if directory.exists():
-                    shutil.rmtree(directory)
-                env = {**os.environ, 'AOC_SCREENSHOTS': str(directory)}
-                run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds',
-                     '--driver=test_driver/ci_integration.dart',
-                     f'--target=integration_test/{suite}_test.dart', '-d', device],
-                    output / f'{suite}.log', env=env)
-                report['suites'].append({'name': suite, 'passed': True,
-                                        'seconds': round(time.monotonic() - start, 1),
-                                        'screenshots': screenshot_names(directory)})
+                captures = [name for name in screenshots if name.startswith(suite + '-')]
+                if not captures:
+                    raise RuntimeError(f'Missing editor screenshots for {suite}')
+                report['suites'].append({'name': suite, 'passed': True, 'screenshots': captures})
+            print(f"Editor checks: {len(SUITES)} groups, {len(screenshots)} screenshots, "
+                  f"{report['editorSeconds']} seconds", flush=True)
         # Rebuild from the real application after manifest restoration. This
         # ordinary APK is used only for QA, not for signed release publication.
         # Flutter drive may retain test app data, unlike flutter test. Start the

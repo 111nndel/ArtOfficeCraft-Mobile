@@ -48,7 +48,10 @@ Flutter setup on Android, Windows and Linux.
 A `checks/**` branch runs the fast checks while work is in progress.
 Use a `checks/full/**` branch to build Android, Windows and Linux and check the
 ARM64 upgrade on the existing Android emulator. GitHub publishes releases only
-from release tags.
+from release tags. For planned releases, set the version and release notes in the
+feature PR before tagging. Avoid running a full branch build followed by an
+identical tag build. The four editor groups share one integration APK via
+`integration_test/office_suite.dart`. Individual test files remain runnable.
 
 For native changes also run the Rust tests, verify all four pins with
 `tools/sync_native_pins.py`, and review updated dependency notices. Exercise real

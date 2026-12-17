@@ -34,10 +34,7 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   Future<void> capture(WidgetTester tester, String name) async {
     await tester.pumpAndSettle();
-    final bytes = await binding.takeScreenshot(name);
-    final path = '${Directory.systemTemp.path}/aoc-$name.png';
-    await File(path).writeAsBytes(bytes, flush: true);
-    debugPrint('DESIGN_SCREENSHOT $path');
+    await binding.takeScreenshot('native_editors-$name');
   }
 
   testWidgets(

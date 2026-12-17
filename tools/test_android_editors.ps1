@@ -1,5 +1,5 @@
 param([Parameter(Mandatory=$true)][string]$Device,
-      [string]$Target = 'integration_test/native_editors_test.dart',
+      [string]$Target = 'integration_test/office_suite.dart',
       [string]$TestName = '')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -20,7 +20,7 @@ try {
     Copy-Item $manifest $backup
     [System.IO.File]::WriteAllText($manifest,
         '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><uses-permission android:name="android.permission.INTERNET"/></manifest>')
-    if ($Target -notmatch '^integration_test/[A-Za-z0-9_]+_test\.dart$') {throw 'Use a local integration_test target'}
+    if ($Target -notmatch '^integration_test/(?:office_suite|[A-Za-z0-9_]+_test)\.dart$') {throw 'Use a local integration_test target'}
     $testArgs = @('test', $Target, '-d', $Device, '--disable-dds', '--reporter', 'expanded')
     if ($TestName) {$testArgs += @('--plain-name', $TestName)}
     & flutter @testArgs
