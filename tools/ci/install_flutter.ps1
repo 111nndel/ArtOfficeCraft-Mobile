@@ -37,20 +37,14 @@ if ($Android) {
 beforeSettings { settings ->
     def sdkBuild = new File(System.getenv('RUNNER_TEMP'), 'flutter/packages/flutter_tools/gradle')
     if (settings.settingsDir != sdkBuild) return
-    def classpathCache = { repositories ->
+    def centralMirror = { repositories ->
         repositories.maven {
             url = 'https://maven-central.storage-download.googleapis.com/maven2/'
-            content {
-                includeGroup 'org.jetbrains.kotlin'
-                includeGroup 'com.google.code.gson'
-                includeGroup 'com.google.errorprone'
-                includeModule 'org.jetbrains', 'annotations'
-            }
         }
     }
-    classpathCache(settings.pluginManagement.repositories)
+    centralMirror(settings.pluginManagement.repositories)
     settings.pluginManagement.repositories.gradlePluginPortal()
-    classpathCache(settings.dependencyResolutionManagement.repositories)
+    centralMirror(settings.dependencyResolutionManagement.repositories)
 }
 '@ | Set-Content -LiteralPath (Join-Path $init flutter-kotlin.gradle) -Encoding utf8
 }
