@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -28,10 +29,22 @@ class PlainTextActions extends StatefulWidget {
 
 class _PlainTextActionsState extends State<PlainTextActions> {
   bool _working = false;
+  String? _message;
+  Timer? _clearMessage;
+
+  @override
+  void dispose() {
+    _clearMessage?.cancel();
+    super.dispose();
+  }
 
   Future<void> _export(bool copy) async {
     if (_working) return;
-    setState(() => _working = true);
+    _clearMessage?.cancel();
+    setState(() {
+      _working = true;
+      _message = null;
+    });
     String? message;
     try {
       final text = widget.text();
@@ -52,11 +65,18 @@ class _PlainTextActionsState extends State<PlainTextActions> {
           ? 'Не удалось скопировать текст. Его можно сохранить в TXT.'
           : 'Не удалось сохранить TXT.';
     } finally {
-      if (mounted) setState(() => _working = false);
+      if (mounted) {
+        setState(() {
+          _working = false;
+          _message = message;
+        });
+        if (message != null) {
+          _clearMessage = Timer(const Duration(seconds: 4), () {
+            setState(() => _message = null);
+          });
+        }
+      }
     }
-    if (!mounted || message == null) return;
-    ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(SnackBar(content: UiText(message)));
   }
 
   @override
@@ -76,6 +96,8 @@ class _PlainTextActionsState extends State<PlainTextActions> {
           icon: const Icon(Icons.save_outlined),
           label: const UiText('Сохранить TXT'),
         ),
+        if (_message case final String message)
+          Semantics(liveRegion: true, child: UiText(message)),
       ],
     );
   }

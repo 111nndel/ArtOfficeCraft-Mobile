@@ -14,6 +14,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'editor_actions.dart';
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   var surfaceConverted = false;
@@ -37,8 +39,6 @@ void main() {
     throw StateError('Timed out: $label\nLabels: $labels\nFields: $fields');
   }
 
-  EditorToolPanel panel(WidgetTester tester) =>
-      tester.widget<EditorToolPanel>(find.byType(EditorToolPanel));
   Future<void> present(WidgetTester tester, Widget screen) async {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(
@@ -52,34 +52,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> tool(
-    WidgetTester tester,
-    String section,
-    String name, {
-    int? child,
-  }) async {
-    final p = panel(tester),
-        state = tester.state<EditorToolPanelState>(
-          find.byType(EditorToolPanel),
-        );
-    final i = p.sections.indexWhere((s) => s.label == section);
-    final j = p.sections[i].tools.indexWhere((t) => t.label == name);
-    state.openTool(i, [j, ?child]);
-    await tester.pumpAndSettle();
-  }
-
   Future<void> press(WidgetTester tester, String label) async {
     await tester.ensureVisible(find.text(label).last);
     await tester.pumpAndSettle();
     await tester.tap(find.text(label).last);
     await tester.pump();
-  }
-
-  Future<void> collapse(WidgetTester tester) async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    final f = find.byTooltip('Свернуть инструменты');
-    if (f.evaluate().isNotEmpty) await tester.tap(f);
-    await tester.pumpAndSettle();
   }
 
   Future<void> history(WidgetTester tester, bool undo) async {
@@ -352,21 +329,12 @@ void main() {
           remembered.add(data);
         },
       );
-      Future<void> openMerge() async {
-        await tool(tester, 'Главная', 'Формат ячейки');
-        final p = panel(tester),
-            section = p.sections.indexWhere((s) => s.label == 'Главная');
-        final format = p.sections[section].tools.indexWhere(
-          (t) => t.label == 'Формат ячейки',
-        );
-        final child = p.sections[section].tools[format].children!.indexWhere(
-          (t) => t.label == 'Объединение ячеек',
-        );
-        tester
-            .state<EditorToolPanelState>(find.byType(EditorToolPanel))
-            .openTool(section, [format, child]);
-        await tester.pumpAndSettle();
-      }
+      Future<void> openMerge() => tool(
+        tester,
+        'Главная',
+        'Формат ячейки',
+        child: 'Объединение ячеек',
+      );
 
       await present(tester, screen(bytes));
       await selectRange(tester, 'A1:B2', 'Header');
@@ -1154,14 +1122,14 @@ void main() {
       await tool(tester, 'Макет', 'Отступы');
       await press(tester, '24 pt');
       await until(tester, () => !field().readOnly, 'indent');
-      await tool(tester, 'Главная', 'Абзац', child: 4);
+      await tool(tester, 'Главная', 'Абзац', child: 'Межстрочный интервал');
       await press(tester, '2.0');
       await until(tester, () => !field().readOnly, 'line spacing');
       expect(field().style!.height, 2.0);
-      await tool(tester, 'Главная', 'Абзац', child: 5);
+      await tool(tester, 'Главная', 'Абзац', child: 'Интервал до абзаца');
       await press(tester, '18 pt');
       await until(tester, () => !field().readOnly, 'spacing before');
-      await tool(tester, 'Главная', 'Абзац', child: 6);
+      await tool(tester, 'Главная', 'Абзац', child: 'Интервал после абзаца');
       await press(tester, '6 pt');
       await until(tester, () => !field().readOnly, 'spacing after');
       final saved = await save(tester, 'Сохранить как DOCX');

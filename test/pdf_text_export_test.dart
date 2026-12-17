@@ -55,6 +55,10 @@ void main() {
     expect(ocrCalls, [1]);
     await tester.tap(find.text('Сохранить TXT'));
     await tester.pumpAndSettle();
+    expect(find.text('TXT сохранён'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.text('TXT сохранён'), findsNothing);
     expect(saved, (
       text: 'Слой PDF\nEnglish\n\nТекст со скана\n\nКонец',
       name: 'Report.txt',

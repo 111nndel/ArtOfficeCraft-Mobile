@@ -26,6 +26,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'editor_actions.dart';
+
 import 'grid_layout_fixture.dart';
 import 'worker_media_fixture.dart';
 import 'word_navigation_fixture.dart';
@@ -188,8 +190,6 @@ void main() {
     debugPrint('$source OCR: ${elapsed.elapsedMilliseconds} ms');
   }
 
-  EditorToolPanel panel(WidgetTester tester) =>
-      tester.widget<EditorToolPanel>(find.byType(EditorToolPanel));
   Future<void> present(WidgetTester tester, Widget screen) async {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(
@@ -203,37 +203,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> tool(
-    WidgetTester tester,
-    String section,
-    String name, {
-    String? child,
-  }) async {
-    final p = panel(tester),
-        state = tester.state<EditorToolPanelState>(
-          find.byType(EditorToolPanel),
-        );
-    final i = p.sections.indexWhere((s) => s.label == section);
-    final j = p.sections[i].tools.indexWhere((t) => t.label == name);
-    final sub = child == null
-        ? null
-        : p.sections[i].tools[j].children!.indexWhere((t) => t.label == child);
-    if (sub != null) expect(sub, greaterThanOrEqualTo(0), reason: child);
-    state.openTool(i, [j, ?sub]);
-    await tester.pumpAndSettle();
-  }
-
   Future<void> press(WidgetTester tester, String label) async {
     await tester.ensureVisible(find.text(label).last);
     await tester.tap(find.text(label).last);
     await tester.pump();
-  }
-
-  Future<void> collapse(WidgetTester tester) async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    final f = find.byTooltip('Свернуть инструменты');
-    if (f.evaluate().isNotEmpty) await tester.tap(f);
-    await tester.pumpAndSettle();
   }
 
   Future<void> history(WidgetTester tester, bool undo) async {
@@ -1136,6 +1109,8 @@ void main() {
     await press(tester, 'Сохранить TXT');
     await until(tester, () => exportedText != null, 'photo TXT export');
     expect(exportedText, '001234\n=1+2');
+    await tester.pumpAndSettle();
+    expect(find.text('TXT сохранён'), findsOneWidget);
     for (final (kind, label) in [
       (EditorKind.excel, 'В Excel'),
       (EditorKind.word, 'В Word'),
@@ -1145,6 +1120,8 @@ void main() {
         180,
         scrollable: scanScroll,
       );
+      await tester.pumpAndSettle();
+      expect(find.text(label).hitTestable(), findsOneWidget);
       await press(tester, label);
       await until(tester, () => output.containsKey(kind), 'export $label');
       await tester.pumpAndSettle();
