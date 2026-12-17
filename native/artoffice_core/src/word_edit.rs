@@ -225,26 +225,47 @@ pub extern "C" fn ac_docx_edit(data:*const u8,len:usize,req:*const u8,req_len:us
             replace_matches(&mut doc, &j, action == "replace_all")?;
             return wordcraft_docx::write(&doc).map_err(|e|e.to_string())
         }
-        if action=="insert_paragraph" {
-            let index=j.get("block").and_then(J::as_u64).and_then(|n|usize::try_from(n).ok()).ok_or("Invalid block index")?;
-            let before=j.get("before").and_then(J::as_bool).ok_or("Missing insertion side")?;
-            if j.as_object().ok_or("Invalid edit request")?.keys().any(|key|!matches!(key.as_str(),"action"|"block"|"before")) {return Err("Insertion accepts only an anchor and side".into())}
-            let Block::Para(anchor)=doc.body.get(index).ok_or("Paragraph not found")?.as_ref() else {return Err("Selected block is not a paragraph".into())};
-            if !editable(anchor) {return Err("Protected inline content cannot anchor an insertion".into())}
-            // Inherit formatting without duplicating runs, objects or breaks.
-            let mut p=Paragraph::with_text("",anchor.mark.unlinked());p.props=anchor.props.formatting();
-            let style = p.props.style.as_deref().unwrap_or("Normal");
-            let inherits_break = doc.styles.para_style_props(style).0.page_break_before == Some(true);
-            p.props.page_break_before = inherits_break.then_some(false);
-            doc.body.insert(index+if before {0}else{1},Arc::new(Block::Para(p)));
-            return wordcraft_docx::write(&doc).map_err(|e|e.to_string())
-        }
-        if action!="paragraph" {return Err("Unsupported Word action".into())}
-        let index=j.get("block").and_then(J::as_u64).and_then(|n|usize::try_from(n).ok()).ok_or("Invalid block index")?;
+        let index = j.get("block").and_then(J::as_u64).and_then(|n| usize::try_from(n).ok())
+            .ok_or("Invalid block index")?;
         let p = doc.body.get(index).and_then(|block| block.as_para())
             .ok_or("Selected block is not a paragraph")?;
         if !editable(p) {
             return Err("Paragraph has inline objects or tracked revisions; editing is unavailable".into())
+        }
+        if action != "paragraph" {
+            let allowed = |key: &str| matches!(key, "action" | "block")
+                || (action == "insert_paragraph" && key == "before");
+            if j.as_object().unwrap().keys().any(|key| !allowed(key)) {
+                return Err("Unexpected paragraph operation parameters".into());
+            }
+            match action {
+                "insert_paragraph" => {
+                    let before = j["before"].as_bool().ok_or("Missing insertion side")?;
+                    let mut blank = Paragraph::with_text("", p.mark.unlinked());
+                    blank.props = p.props.formatting();
+                    let style = blank.props.style.as_deref().unwrap_or("Normal");
+                    let inherits_break = doc.styles.para_style_props(style).0.page_break_before == Some(true);
+                    blank.props.page_break_before = inherits_break.then_some(false);
+                    doc.body.insert(index + usize::from(!before), Arc::new(Block::Para(blank)));
+                }
+                "duplicate_paragraph" if p.section.is_none() && p.text.len() <= 65536 => {
+                    let mut copy = p.clone();
+                    copy.touch();
+                    doc.body.insert(index + 1, Arc::new(Block::Para(copy)));
+                }
+                "paragraph_up" | "paragraph_down" if p.section.is_none() => {
+                    let other = if action == "paragraph_up" {
+                        index.checked_sub(1).ok_or("Already first")?
+                    } else { index + 1 };
+                    if !doc.body.get(other).and_then(|b| b.as_para())
+                        .is_some_and(|neighbor| editable(neighbor) && neighbor.section.is_none()) {
+                        return Err("Cannot move across a section, table or protected paragraph".into());
+                    }
+                    doc.body.swap(index, other);
+                }
+                _ => return Err("Unsupported paragraph operation".into()),
+            }
+            return wordcraft_docx::write(&doc).map_err(|e| e.to_string());
         }
         let list = j.get("list").map(|kind| list_reference(&mut doc, index, kind)).transpose()?;
         let Block::Para(p) = Arc::make_mut(&mut doc.body[index]) else {
@@ -341,7 +362,7 @@ pub fn preview(doc:&Document)->Vec<J>{
         } else {
             Cow::Borrowed(p.text.as_str())
         };
-        let mut block=json!({"block":index,"outlineLevel":outline,"text":text,"editable":editable,"runs":runs,
+        let mut block=json!({"block":index,"sectionEnd":p.section.is_some(),"outlineLevel":outline,"text":text,"editable":editable,"runs":runs,
             "align":p.props.align.unwrap_or(Align::Left),"indentLeft":p.props.indent_left.unwrap_or(0.0),
             "indentFirst":p.props.indent_first.unwrap_or(0.0),
             "spaceBefore":p.props.space_before.or(inherited_before).unwrap_or(0.0),
@@ -456,6 +477,32 @@ mod tests{
      assert!(blocks[0].get("listMarker").is_none());
      assert_eq!(blocks[1]["listMarker"], "1.");
      assert!(edit(&saved, json!({"action":"paragraph","block":0,"list":"other"})).is_err());
+ }
+ #[test]
+ fn reorganize_paragraphs_preserves_styles_and_section_boundaries() {
+     let mut doc = Document::new();
+     let mut last = Paragraph::with_text("End", CharProps::default());
+     last.section = Some(Default::default());
+     doc.body = vec![
+         Arc::new(Block::Para(Paragraph::with_text("A", CharProps::default()))),
+         Arc::new(Block::Para(Paragraph::with_text("Пример 😀", CharProps { bold: Some(true), ..Default::default() }))),
+         Arc::new(Block::Para(last)),
+         Arc::new(Block::Para(Paragraph::new())),
+     ];
+     let raw = wordcraft_docx::write(&doc).unwrap();
+     let copied = edit(&raw, json!({"action":"duplicate_paragraph","block":1})).unwrap();
+     let moved = edit(&copied, json!({"action":"paragraph_up","block":1})).unwrap();
+     let opened = wordcraft_docx::read(&moved).unwrap();
+     assert_eq!(opened.body.len(), 5);
+     assert_eq!(opened.body[0], opened.body[2]);
+     let first = opened.body[0].as_para().unwrap();
+     assert_eq!(first.text, "Пример 😀");
+     assert_eq!(first.runs[0].props.bold, Some(true));
+     let restored = edit(&moved, json!({"action":"paragraph_down","block":0})).unwrap();
+     assert_eq!(wordcraft_docx::read(&restored).unwrap().body, wordcraft_docx::read(&copied).unwrap().body);
+     for (action, block) in [("paragraph_up", 0), ("paragraph_down", 1), ("duplicate_paragraph", 2), ("paragraph_down", 3)] {
+         assert!(edit(&raw, json!({"action":action,"block":block})).is_err());
+     }
  }
  #[test]fn inserts_blank_paragraphs_without_copying_sections_or_changing_neighbors(){
   let mut doc=wordcraft_doc::Document::new();

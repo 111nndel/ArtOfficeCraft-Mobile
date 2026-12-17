@@ -320,11 +320,20 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                 deckcraft_model::edit::replace_text(&mut slide.notes, text);
                 slide.has_notes_slide |= !slide.notes.is_empty();
             },
-            "move_slide"=>{
-                let source=value.get("slide").and_then(J::as_u64).and_then(|n|usize::try_from(n).ok()).ok_or("Missing slide index")?;
-                let target=value.get("to").and_then(J::as_u64).and_then(|n|usize::try_from(n).ok()).ok_or("Missing target slide")?;
-                if source>=p.slides.len() || target>=p.slides.len() {return Err("Slide index out of bounds".into())}
-                let slide=p.slides.remove(source);p.slides.insert(target,slide);
+            "move_slide" => {
+                let source = value["slide"].as_u64().and_then(|n| usize::try_from(n).ok())
+                    .ok_or("Missing slide index")?;
+                super::move_items(&mut p.slides, &value, source)?;
+                // Preserve section boundaries by position, even for cross-section moves.
+                if !p.sections.is_empty() {
+                    let mut slides = p.slides.iter();
+                    for section in &mut p.sections {
+                        for member in &mut section.slides {
+                            *member = slides.next().ok_or("Invalid slide sections")?.id;
+                        }
+                    }
+                    if slides.next().is_some() { return Err("Incomplete slide sections".into()); }
+                }
             },
             "duplicate_slide" => {
                 if p.slides.len() >= MAX_EDITABLE_SLIDES {
@@ -584,6 +593,19 @@ mod tests {
             assert_eq!(a.notes_text(),b.notes_text());
         }
         assert!(after.validate().is_empty());
+        let grouped = edit(&three, json!({"action":"move_slide","slide":1,"through":2,"to":0}));
+        let reordered = load(&grouped).unwrap();
+        for (actual, expected) in reordered.slides.iter().zip(&after.slides) {
+            assert_eq!(actual.shapes.iter().map(|s| s.text.as_ref().map(|t| t.text())).collect::<Vec<_>>(),
+                       expected.shapes.iter().map(|s| s.text.as_ref().map(|t| t.text())).collect::<Vec<_>>());
+        }
+        let mut items = [0,1,2,3,4];
+        super::super::move_items(&mut items, &json!({"through":2,"to":3}), 1).unwrap();
+        assert_eq!(items, [0,3,4,1,2]);
+        for req in [json!({"through":5,"to":0}), json!({"through":2,"to":4}), json!({"through":0,"to":0})] {
+            assert!(super::super::move_items(&mut items, &req, 1).is_err());
+            assert_eq!(items, [0,3,4,1,2]);
+        }
         let request=json!({"action":"move_slide","slide":0,"to":999}).to_string();
         let invalid=ac_pptx_edit(three.as_ptr(),three.len(),request.as_ptr(),request.len());
         assert_ne!(invalid.status,0);super::super::ac_result_free(invalid);

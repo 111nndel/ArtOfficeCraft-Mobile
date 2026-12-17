@@ -27,6 +27,11 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, request: &Json
         }
         put(&mut wb, sheet, address, value.as_str().ok_or("Cell input must be text")?)?;
     }
+    if request["action"] == "number_series" {
+        fill_series(&mut wb, sheet, range)?;
+        gridcraft_calc::Calc::new().recalc_all(&mut wb);
+        return write(&wb);
+    }
     if let Some(dest) = targets {
         let function = super::grid::aggregate_name(request.get("function"))?;
         let sh = wb.sheet(sheet).unwrap();
@@ -93,6 +98,43 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, request: &Json
     write(&doc.wb)
 }
 
+// A single seed means +1. A second seed supplies the step, including negatives.
+fn fill_series(wb: &mut Workbook, sheet: usize, range: RangeRef) -> Result<(), String> {
+    use gridcraft_core::Value;
+    let sh = wb.sheet_mut(sheet).unwrap();
+    if (range.width() != 1 && range.height() != 1) || range.start == range.end
+        || range.iter().any(|at| sh.is_row_hidden(at.row) || sh.is_col_hidden(at.col)
+            || sh.cell_pictures.contains_key(&at)
+            || sh.cell(at).is_some_and(|c| c.formula.is_some() || c.py.is_some())) {
+        return Err("Series requires a visible line of plain cells".into());
+    }
+    let mut cells = range.iter();
+    let number = |at| match sh.cell(at).map(|c| &c.value) {
+        Some(Value::Number(n)) if n.is_finite() => Ok(Some(*n)),
+        None | Some(Value::Empty) => Ok(None),
+        _ => Err("Invalid series seed"),
+    };
+    let first = number(cells.next().unwrap())?.ok_or("Invalid series seed")?;
+    let second_at = cells.next().unwrap();
+    let second = number(second_at)?;
+    let step = second.map_or(1.0, |n| n - first);
+    let mut destinations = second.is_none().then_some(second_at).into_iter().chain(cells).peekable();
+    if destinations.peek().is_none() {
+        return Err("Series destination is occupied".into());
+    }
+    for (i, at) in destinations.enumerate() {
+        if sh.cell(at).is_some_and(|c| c.value != Value::Empty) {
+            return Err("Series destination is occupied".into());
+        }
+        let offset = i + 1 + usize::from(second.is_some());
+        let next = step.mul_add(offset as f64, first);
+        if !next.is_finite() { return Err("Invalid series seed".into()); }
+        let style = sh.style_id(at);
+        sh.set_cell(at, gridcraft_model::Cell::styled(Value::number(next), style));
+    }
+    Ok(())
+}
+
 fn check_area(wb: &Workbook, sheet: usize, range: RangeRef) -> Result<(), String> {
     let sh = wb.sheet(sheet).unwrap();
     if sh.merges.iter().any(|r| r.intersects(&range)) ||
@@ -137,6 +179,30 @@ mod tests {
         }
         sh.set_cell(at("B1"), Cell::styled(Value::text("original"), id));
         wb
+    }
+    #[test]
+    fn number_series_uses_pending_input_and_keeps_style_after_reopen() {
+        let mut wb = source();
+        let sh = wb.sheet_mut(0).unwrap();
+        let style = sh.style_id(at("B1"));
+        sh.set_cell(at("B3"), Cell::styled(Value::Empty, style));
+        sh.set_value(at("B2"), Value::number(1.5));
+        let raw = write(&wb).unwrap();
+        let out = invoke(&raw, json!({"action":"number_series","range":"B1:B5","value":"2,5"})).unwrap();
+        let book = workbook(&out).unwrap();
+        let sh = book.sheet(0).unwrap();
+        assert_eq!(sh.cell(at("B5")).unwrap().value, Value::number(-1.5));
+        assert!(book.styles.get(sh.style_id(at("B3"))).font.bold);
+        let row = invoke(&raw, json!({"action":"number_series","range":"D1:G1","address":"D1","value":"7"})).unwrap();
+        assert_eq!(workbook(&row).unwrap().sheet(0).unwrap().cell(at("G1")).unwrap().value, Value::number(10.0));
+    }
+    #[test]
+    fn number_series_rejects_occupied_and_non_linear_ranges() {
+        let raw = write(&source()).unwrap();
+        for range in ["A1:A4", "A1:B2", "A1:A2", "A1", "B1:B4", "D1:D3"] {
+            assert!(invoke(&raw, json!({"action":"number_series","range":range})).is_err());
+        }
+        assert!(invoke(&raw, json!({"action":"number_series","range":"B1:B4","value":"=1+1"})).is_err());
     }
     #[test]
     fn range_totals_save_formulas_and_never_overwrite() {
