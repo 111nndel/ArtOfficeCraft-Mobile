@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:artofficecraft_mobile/native/document_backend.dart';
 import 'package:artofficecraft_mobile/native/grid_layout.dart';
@@ -124,10 +123,7 @@ void main() {
       surfaceConverted = true;
     }
     await tester.pumpAndSettle();
-    final bytes = await binding.takeScreenshot(name);
-    final path = '${Directory.systemTemp.path}/aoc-$name.png';
-    await File(path).writeAsBytes(bytes, flush: true);
-    debugPrint('DESIGN_SCREENSHOT $path');
+    await binding.takeScreenshot('range_features-$name');
   }
 
   String cellInput(WidgetTester tester) => tester

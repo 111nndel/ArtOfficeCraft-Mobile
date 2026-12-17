@@ -417,6 +417,12 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       await task();
     } catch (e) {
       tip(switch (e) {
+        FormatException(message: 'Invalid series seed') =>
+          'Введите одно или два числа в начале диапазона.',
+        FormatException(message: 'Series destination is occupied') =>
+          'Освободите ячейки после начальных чисел.',
+        FormatException(message: 'Series requires a visible line of plain cells') =>
+          'Выберите одну видимую строку или столбец без формул и изображений.',
         FormatException(message: 'Totals destination is occupied') =>
           'Освободите ячейки для итогов. Данные не изменены.',
         FormatException(message: 'Totals require visible cells') =>
@@ -1008,7 +1014,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
           ? 'Выберите диапазон без объединённых ячеек и таблиц Excel'
           : null);
 
-  Future<void> fillSelected(String direction) => run(() async {
+  Future<void> fillSelected([String? direction]) => run(() async {
     if (book == null) return;
     final range = selectedRange, blocked = rangeBlockReason(selectedRange);
     if (blocked != null) {
@@ -1016,9 +1022,9 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       return;
     }
     if (!await applyUndoableEdit({
-      'action': 'fill_range',
+      'action': direction == null ? 'number_series' : 'fill_range',
       'range': range.address,
-      'direction': direction,
+      'direction': ?direction,
       if (inputDirty) 'value': input.text,
     }, flushPending: false)) {
       return;
@@ -2366,6 +2372,16 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                       icon: Icon(icon),
                       label: UiText(label),
                     ),
+                    const SizedBox(height: 8),
+                  ],
+                  if (range.cellCount > 1 &&
+                      (range.row == range.endRow || range.column == range.endColumn)) ...[
+                    FilledButton.tonalIcon(
+                      onPressed: busy || book == null || blocked != null ? null : () => fillSelected(),
+                      icon: const Icon(Icons.numbers),
+                      label: const UiText('Продолжить числовой ряд'),
+                    ),
+                    const UiText('Первое число задаёт начало ряда. Второе задаёт шаг, по умолчанию +1. Остальные ячейки должны быть пустыми.'),
                     const SizedBox(height: 8),
                   ],
                   UiText(blocked ?? 'Для заполнения вверх используется последняя строка, влево — последний столбец. Строки, скрытые фильтром, сохраняются.'),

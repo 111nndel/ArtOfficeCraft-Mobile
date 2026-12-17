@@ -34,10 +34,7 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   Future<void> capture(WidgetTester tester, String name) async {
     await tester.pumpAndSettle();
-    final bytes = await binding.takeScreenshot(name);
-    final path = '${Directory.systemTemp.path}/aoc-$name.png';
-    await File(path).writeAsBytes(bytes, flush: true);
-    debugPrint('DESIGN_SCREENSHOT $path');
+    await binding.takeScreenshot('native_editors-$name');
   }
 
   testWidgets(
@@ -533,7 +530,7 @@ void main() {
               isFalse,
             );
           }
-          resumed = DraftSession(reopened, kind, id: saved.info.id);
+          resumed = DraftSession(reopened, kind, recovered: saved);
           await mount(
             EditorLaunch(
               bytes: saved.bytes,

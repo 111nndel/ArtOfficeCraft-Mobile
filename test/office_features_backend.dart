@@ -38,6 +38,13 @@ class FeaturesBackend implements DocumentBackend {
     if (failEdit) throw StateError('Edit failed');
     final data = decode(bytes);
     switch (request['action']) {
+      case 'paragraph_down':
+        final blocks = data['blocks'] as List;
+        final at = request['block'] as int;
+        blocks.insert(at + 1, blocks.removeAt(at));
+        for (var i = 0; i < blocks.length; i++) {
+          blocks[i]['block'] = i;
+        }
       case 'replace_all':
       case 'replace_one':
         for (final block in data['blocks'] as List) {
@@ -107,12 +114,6 @@ class FeaturesBackend implements DocumentBackend {
             cells[key] = cell;
           }
         }
-      case 'move_slide':
-        final slides = data['slides'] as List;
-        slides.insert(
-          request['to'] as int,
-          slides.removeAt(request['slide'] as int),
-        );
       case 'edit_text':
         final shapes = data['slides'][request['slide']]['shapes'] as List;
         shapes.firstWhere((s) => s['id'] == request['shape'])['text'] =
@@ -151,9 +152,11 @@ class FeaturesBackend implements DocumentBackend {
         final w = page['width'];
         page['width'] = page['height'];
         page['height'] = w;
+      case 'move_slide':
       case 'move_to':
-        final pages = data['pages'] as List;
-        final start = request['page'] as int;
+        final deck = request['action'] == 'move_slide';
+        final pages = data[deck ? 'slides' : 'pages'] as List;
+        final start = request[deck ? 'slide' : 'page'] as int;
         final end = (request['through'] as int? ?? start) + 1;
         final moving = pages.sublist(start, end);
         pages.removeRange(start, end);

@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../native/document_backend.dart' show immutableDocumentBytes;
 import 'editor_kind.dart';
 import '../platform/application_storage.dart';
 
@@ -56,7 +57,7 @@ class DraftInfo {
 }
 
 class RecoveredDraft {
-  const RecoveredDraft(this.info, this.bytes, this.editor);
+  const RecoveredDraft._(this.info, this.bytes, this.editor);
   final DraftInfo info;
   final Uint8List bytes;
   final Map<String, dynamic> editor;
@@ -173,9 +174,9 @@ class DraftStore extends ChangeNotifier {
     if (length == 0 || length > maxDocumentBytes) {
       throw const FormatException('Invalid recovery document');
     }
-    return RecoveredDraft(
+    return RecoveredDraft._(
       info,
-      await file.readAsBytes(),
+      immutableDocumentBytes(await file.readAsBytes()),
       Map<String, dynamic>.from(json['editor'] as Map),
     );
   });
@@ -292,12 +293,18 @@ class DraftSession extends ChangeNotifier with WidgetsBindingObserver {
   DraftSession(
     this.store,
     this.kind, {
-    String? id,
+    RecoveredDraft? recovered,
     this.workspaceId,
     this.onError,
     this.delay = const Duration(milliseconds: 350),
-  }) : id = id ?? 'r${_nonce(16)}',
-       _hasCheckpoint = id != null {
+  }) : id = recovered?.info.id ?? 'r${_nonce(16)}',
+       _base = recovered?.info.base,
+       _baseBytes = recovered?.bytes,
+       _recovered = recovered,
+       _hasCheckpoint = recovered != null {
+    if (recovered != null && recovered.info.kind != kind) {
+      throw ArgumentError('Draft editor mismatch');
+    }
     WidgetsBinding.instance.addObserver(this);
   }
   final DraftStore store;
@@ -310,6 +317,7 @@ class DraftSession extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _queue = Future.value();
   Future<void>? _closing;
   _Checkpoint? _latest;
+  RecoveredDraft? _recovered;
   Uint8List? _baseBytes;
   String? _base;
   int _epoch = 0, _revision = 0;
@@ -346,6 +354,19 @@ class DraftSession extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(clear());
       return;
     }
+    // Restoring focus and the viewport also emits editor updates. Preserve
+    // the existing journal until a value changes, including nested slide edits.
+    final saved = _recovered;
+    if (saved != null && identical(bytes, saved.bytes) &&
+        saved.info.name == name && saved.info.workspaceId == workspaceId &&
+        saved.editor.length == editor.length && editor.entries.every((entry) {
+          if (!saved.editor.containsKey(entry.key)) return false;
+          final prior = saved.editor[entry.key], next = entry.value;
+          return prior is Map && next is Map ? mapEquals(prior, next) : prior == next;
+        })) {
+      return;
+    }
+    _recovered = null;
     _latest = _Checkpoint(bytes, name, editor, ++_revision);
     _timer?.cancel();
     _status(' · Черновик…');
@@ -391,6 +412,7 @@ class DraftSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> clear() {
+    _recovered = null;
     _timer?.cancel();
     _timer = null;
     _latest = null;
@@ -411,6 +433,7 @@ class DraftSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> discard() async {
+    _recovered = null;
     _timer?.cancel();
     _timer = null;
     _latest = null;

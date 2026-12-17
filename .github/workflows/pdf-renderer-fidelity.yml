@@ -3,6 +3,12 @@ name: PDF renderer image fidelity
 on:
   push:
     branches: ['fidelity/**', 'engine-refresh/**']
+    paths:
+      - 'upstream/engines.lock.json'
+      - 'native/artoffice_core/Cargo.*'
+      - 'native/artoffice_core/src/pdf_render.rs'
+      - 'tools/pdf_fidelity/**'
+      - '.github/workflows/pdf-renderer-fidelity.yml'
   workflow_dispatch:
 
 permissions:
@@ -39,6 +45,9 @@ jobs:
 
   android-reference:
     name: Compare Rust FFI on Android with Poppler
+    # Normal engine refreshes already exercise PDF operations on the release
+    # emulator. Reserve Android pixel comparisons for explicit fidelity runs.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/fidelity/')
     needs: fidelity
     runs-on: ubuntu-24.04
     timeout-minutes: 35

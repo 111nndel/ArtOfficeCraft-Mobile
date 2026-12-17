@@ -57,6 +57,74 @@ Future<void> historyAction(WidgetTester tester, bool undo) async {
 }
 
 void main() {
+  testWidgets('Word moves a paragraph and restores it with undo', (tester) async {
+    final backend = FeaturesBackend({
+      'tables': 0,
+      'paragraphs': ['One', 'Two'],
+      'blocks': [
+        {'block': 0, 'text': 'One', 'editable': true},
+        {'block': 1, 'text': 'Two', 'editable': true},
+      ],
+    });
+    await setup(tester, const Size(393, 873), 1, NativeWordScreen(
+      backend: backend, launch: EditorLaunch(bytes: await backend.create()),
+    ));
+    await tool(tester, 'Главная', 'Абзац');
+    await press(tester, 'Переместить абзац ниже');
+    expect(backend.requests.single, {'action': 'paragraph_down', 'block': 0});
+    expect(backend.viewed!['blocks'][0]['text'], 'Two');
+    await historyAction(tester, true);
+    expect(backend.viewed!['blocks'][0]['text'], 'One');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Move a slide range to its final position as one edit', (tester) async {
+    final backend = FeaturesBackend({
+      'width': 960, 'height': 540,
+      'slides': [for (var i = 0; i < 4; i++) {'id': i, 'shapes': []}],
+    });
+    await setup(tester, const Size(393,873), 1, NativeDeckScreen(
+      backend: backend, launch: EditorLaunch(bytes: await backend.create()),
+    ));
+    await tool(tester, 'Вид', 'Порядок слайдов');
+    await press(tester, 'Переместить слайд или диапазон');
+    await tester.enterText(find.byKey(const Key('deck-range-last')), '2');
+    await tester.enterText(find.byKey(const Key('deck-target-slide')), '4');
+    await press(tester, 'Переместить слайды');
+    expect(backend.requests, isEmpty);
+    await tester.enterText(find.byKey(const Key('deck-target-slide')), '3');
+    await press(tester, 'Переместить слайды');
+    expect(backend.requests.single, {'action':'move_slide', 'slide':0, 'through':1, 'to':2});
+    expect((backend.viewed!['slides'] as List).map((s) => s['id']), [2,3,0,1]);
+    await historyAction(tester, true);
+    expect((backend.viewed!['slides'] as List).map((s) => s['id']), [0,1,2,3]);
+  });
+
+  testWidgets('Duplex PDF scans reject odd ranges and accept reversed backs', (tester) async {
+    final backend = FeaturesBackend({
+      'pages': [
+        for (var i = 0; i < 6; i++)
+          {'index': i, 'width': 595, 'height': 842, 'rotation': 0},
+      ],
+    });
+    await setup(tester, const Size(393,873), 1, NativePdfScreen(
+      backend: backend, renderer: MemoryPdfRenderer(),
+      launch: EditorLaunch(bytes: await backend.create(), name: 'Scan.pdf'),
+    ));
+    await tool(tester, 'Страницы', 'Порядок страниц');
+    await press(tester, 'Собрать двусторонний скан');
+    await tester.enterText(find.byKey(const Key('pdf-range-last')), '5');
+    await press(tester, 'Обороты по порядку (2, 4, 6)');
+    expect(backend.requests, isEmpty);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('pdf-range-last')), '6');
+    await press(tester, 'Обороты в обратном порядке (6, 4, 2)');
+    expect(backend.requests.single, {
+      'action':'collate_scans', 'page':0, 'through':5, 'reverseBacks':true,
+    });
+  });
+
   testWidgets('Word inserts after the active paragraph and edits a table cell', (tester) async {
     final backend = FeaturesBackend({
       'paragraphs':['Title'], 'tables':1, 'blocks':[

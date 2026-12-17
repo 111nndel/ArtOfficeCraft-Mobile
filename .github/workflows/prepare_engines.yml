@@ -3,7 +3,15 @@ name: Prepare pinned engine refresh
 on:
   push:
     branches: ['engine-refresh/**']
+    paths:
+      - 'native/artoffice_core/**'
+      - 'tools/*.py'
+      - 'assets/offline-models.json'
+      - 'upstream/engines.lock.json'
+      - '.github/workflows/prepare_engines.yml'
   workflow_dispatch:
+  schedule:
+    - cron: '27 5 * * 1'
 
 permissions:
   contents: read
@@ -23,19 +31,22 @@ jobs:
         with:
           persist-credentials: false
       - name: Install pinned Rust
+        if: github.event_name != 'schedule'
         run: |
           rustup toolchain install 1.99.1 --profile minimal
           rustup override set 1.99.1
       - name: Report upstream engine and model changes without modifying pins
-        continue-on-error: true
+        continue-on-error: ${{ github.event_name != 'schedule' }}
         run: python tools/engine_updater.py check --models
       - name: Verify sources and resolve updated path dependencies
         id: resolve
+        if: github.event_name != 'schedule'
         run: |
           python tools/engine_updater.py stage
           python tools/sync_native_pins.py
           cargo update --workspace --manifest-path native/artoffice_core/Cargo.toml
       - name: Run adapter and updater tests
+        if: steps.resolve.outcome == 'success'
         run: |
           python -m unittest discover -s tools -p 'test_*.py' -v
           cargo test --locked --manifest-path native/artoffice_core/Cargo.toml
@@ -55,4 +66,4 @@ jobs:
             upstream/engines.lock.json
             upstream/reports/latest-check.json
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 8

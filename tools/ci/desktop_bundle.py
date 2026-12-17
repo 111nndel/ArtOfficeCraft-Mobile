@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from offline_models import load_lock, matches
 from structured_ocr import (
     RDOCS_PORT, RDOCS_PORT_COMMIT, RDOCS_REFERENCE, RDOCS_REFERENCE_COMMIT,
-    RELEASE_OCR_FIXTURES, TEMPLATES, source_checkout,
+    RELEASE_OCR_FIXTURES, TEST_FIXTURES, TEMPLATES, source_checkout,
     stage_document_assets, patch_upstream, verified_file,
 )
 
@@ -58,10 +58,12 @@ def nuget_notices(project, fields):
 
 
 def structured_fields(bundle, work):
+    address = next(photo for photo in TEST_FIXTURES if photo.parent.name == 'INTPASSPORTADDR_ALL')
+    fixtures = (*RELEASE_OCR_FIXTURES, address)
     reference = source_checkout(
         work, 'reference', RDOCS_REFERENCE, RDOCS_REFERENCE_COMMIT,
         ['document_processing/config', TEMPLATES.as_posix(),
-         *(path.parent.as_posix() for path in RELEASE_OCR_FIXTURES)],
+         *(path.parent.as_posix() for path in fixtures)],
     )
     port = source_checkout(work, 'ports', RDOCS_PORT, RDOCS_PORT_COMMIT, ['dotnet'])
     dotnet = work / 'dotnet'
@@ -96,12 +98,18 @@ def structured_fields(bundle, work):
     for name in ('OpenCV-Core.txt', 'OpenCV-Codecs.txt', 'OpenCV-Intel-x86.txt'):
         shutil.copy(ROOT / 'licenses/third-party/opencv-4.13.0' / name, notices)
     nuget_notices(project, fields)
-    for fixture, expected in zip(RELEASE_OCR_FIXTURES, ('INTPASSPORT_2011', 'SNILS_1996'), strict=True):
+    for fixture in fixtures:
+        expected = fixture.parent.name
         photo = (reference / fixture).read_bytes()
         probe = run(fields / f'omnialldoc-fields{EXE}', len(photo), input=photo,
                     capture_output=True, timeout=180)
         result = json.loads(probe.stdout)
-        if result is None or result['type'] != expected or len(result['fields']) < 4:
+        if result is None or result['type'] != expected:
+            raise ValueError(f'Desktop classification failed for {expected}')
+        if fixture == address:
+            if not any(f['id'] == 'Address' and f['value'] and f['needsReview'] for f in result['fields']):
+                raise ValueError('Missing registration address or review flag')
+        elif len(result['fields']) < 4:
             raise ValueError(f'Desktop fields failed for {expected}')
         print(f'{expected}: {len(result["fields"])} fields over stdin', flush=True)
 

@@ -83,7 +83,7 @@ void main() {
           return (reopened, recovered);
         }))!;
         final (reopened, recovered) = checkpoint;
-        final resumed = DraftSession(reopened, kind, id: recovered.info.id);
+        final resumed = DraftSession(reopened, kind, recovered: recovered);
         await setup(
           tester,
           const Size(393, 873),
@@ -105,6 +105,8 @@ void main() {
         if (backend is MemoryGrid) expect(backend.requests, isEmpty);
         await tester.pumpWidget(const SizedBox.shrink());
         await waitDraftIO(tester, resumed.close);
+        expect(reopened.items.single.base, recovered.info.base);
+        expect(reopened.items.single.modified, recovered.info.modified);
         expect(tester.takeException(), isNull);
       },
     );

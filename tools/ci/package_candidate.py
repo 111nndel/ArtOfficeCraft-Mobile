@@ -13,7 +13,10 @@ from verify_android_apk import verify, verify_release_manifest, verify_update_pe
 from offline_models import LOCK as OFFLINE_MODELS_LOCK, export_packs, verify_apk as verify_models
 
 
-from structured_ocr import verify_apk as verify_structured_ocr
+from structured_ocr import (
+    BUILD as OCR_BUILD, MODEL_LOCK, RDOCS_PORT_COMMIT, RDOCS_REFERENCE_COMMIT,
+    verify_apk as verify_structured_ocr,
+)
 
 
 def file_sha256(path):
@@ -69,10 +72,13 @@ def main():
     shutil.copy2('assets/legal/rust-licenses.json', dest / 'rust-licenses.json')
     pins = json.loads(Path('upstream/engines.lock.json').read_text())
     models = json.loads(Path(OFFLINE_MODELS_LOCK).read_bytes())
+    structured = json.loads((OCR_BUILD / 'russian-docs-reference' / MODEL_LOCK).read_bytes())
     metadata = dict(sourceCommit=os.environ['GITHUB_SHA'], version=name,
                     versionCode=2000 + int(base), workflowRun=os.environ['GITHUB_RUN_ID'],
                     sha256BeforeSigning=file_sha256(apk),
                     engines=pins['engines'], offlineModels=models['packs'],
+                    structuredOcr={'models': structured['models_version'], 'port': RDOCS_PORT_COMMIT,
+                                   'reference': RDOCS_REFERENCE_COMMIT},
                     onnxRuntime=models['onnxRuntime'],
                     checks=report, updatePermissionsVerified=True,
                     documentProcessing='on-device image OCR and dictation; bundled models',

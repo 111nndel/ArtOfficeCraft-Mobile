@@ -224,9 +224,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (opening && !external) return;
     setState(() => _editors++);
     DraftSession? session;
+    RecoveredDraft? saved;
     try {
       if (recovered != null) {
-        final saved = await recoveryStore.read(recovered.id);
+        saved = await recoveryStore.read(recovered.id);
         launch = EditorLaunch(
           bytes: saved.bytes,
           name: saved.info.name,
@@ -243,12 +244,12 @@ class _HomeScreenState extends State<HomeScreen> {
       final documentSession = WorkspaceDocumentSession(
         store,
         kind,
-        id: recovered?.workspaceId ?? entry?.id,
+        id: saved?.info.workspaceId ?? entry?.id,
       );
       session = DraftSession(
         recoveryStore,
         kind,
-        id: recovered?.id,
+        recovered: saved,
         workspaceId: documentSession.id,
         onError: () => message(
           'Не удалось записать локальный черновик. Сохраните копию через меню файла.',

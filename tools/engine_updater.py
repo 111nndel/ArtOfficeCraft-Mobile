@@ -144,7 +144,17 @@ def check(engine, models=False):
     report.parent.mkdir(exist_ok=True,parents=True)
     report.write_text(json.dumps({'checked_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
                         **data},ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    print('Report:',report)
+    print('Report:', report)
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary:
+        with open(summary, 'a', encoding='utf-8') as stream:
+            stream.write('### Engine and offline model checks\n\n')
+            for group in data.values():
+                for name, result in group.items():
+                    state = result.get('state', 'ERROR') if isinstance(result, dict) else 'ERROR'
+                    stream.write(f'- `{name}` — {state}\n')
+                    if state in ('NEW', 'REVIEW'):
+                        print(f'::warning::Review upstream changes for {name}')
     return 1 if failed else 0
 
 def cargo_valid(folder,tag):

@@ -435,19 +435,6 @@ pub extern "C" fn ac_pdf_merge(
     })
 }
 
-fn page_range(request: &J, first: usize, count: usize) -> Result<std::ops::RangeInclusive<usize>, String> {
-    let last = match request.get("through") {
-        None => first,
-        Some(value) => value.as_u64()
-            .and_then(|n| usize::try_from(n).ok())
-            .ok_or("Invalid last page")?,
-    };
-    if last < first || last >= count {
-        return Err("PDF page range out of bounds".into());
-    }
-    Ok(first..=last)
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize)->AcResult{
     protect(||{
@@ -464,6 +451,11 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
         if index>=all.len(){return Err("PDF page out of range".into());}
         if matches!(action, "add_note" | "edit_note" | "delete_note") && !can_annotate(&doc) {
             return Err("This PDF restricts annotation editing".into());
+        }
+        if matches!(action, "rotate_cw" | "rotate_ccw" | "rotate_180" | "insert_blank" |
+            "duplicate" | "delete" | "reverse_pages" | "move_to" | "move_up" | "move_down" | "collate_scans")
+            && doc.permissions().is_some_and(|p| !p.modify() && !p.assemble()) {
+            return Err("This PDF restricts page organization".into());
         }
         match action {
             "add_ocr_layer" => add_ocr_layer(&mut doc, &all[index], index, &j)?,
@@ -532,7 +524,7 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                 if doc.permissions().is_some_and(|p| !p.extract_pages()) {
                     return Err("This PDF restricts page extraction".into());
                 }
-                let mut range = page_range(&j, index, all.len())?.collect::<Vec<_>>();
+                let mut range = super::item_range(&j, index, all.len())?.collect::<Vec<_>>();
                 match j.get("subset") {
                     None => (),
                     Some(J::String(s)) if s == "odd" => range.retain(|i| i % 2 == 0),
@@ -546,10 +538,7 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                 return save(&output);
             },
             "rotate_cw" | "rotate_ccw" | "rotate_180" => {
-                if doc.permissions().is_some_and(|p| !p.modify() && !p.assemble()) {
-                    return Err("This PDF restricts page organization".into());
-                }
-                let range = page_range(&j, index, all.len())?;
+                let range = super::item_range(&j, index, all.len())?;
                 let offset = match action { "rotate_cw" => 90, "rotate_ccw" => -90, _ => 180 };
                 for page in &all[range] {
                     let rotation = (page.rotation(&doc).rem_euclid(360) + offset).rem_euclid(360);
@@ -565,10 +554,7 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                 set_order(&mut doc,&all)?;
             },
             "duplicate" => {
-                if doc.permissions().is_some_and(|p| !p.modify() && !p.assemble()) {
-                    return Err("This PDF restricts page organization".into());
-                }
-                let range = page_range(&j, index, all.len())?;
+                let range = super::item_range(&j, index, all.len())?;
                 if all.len() + range.clone().count() > 10000 {
                     return Err("Page limit reached".into());
                 }
@@ -591,35 +577,35 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                 set_order(&mut doc, &all)?;
             },
             "delete"=>{
-                if doc.permissions().is_some_and(|p| !p.modify() && !p.assemble()) {
-                    return Err("This PDF restricts page organization".into());
-                }
-                let indices: Vec<_> = page_range(&j, index, all.len())?.collect();
+                let indices: Vec<_> = super::item_range(&j, index, all.len())?.collect();
                 if indices.len() == all.len() {
                     return Err("Cannot delete all PDF pages".into());
                 }
                 pdfcraft_organize::delete_pages(&mut doc, &indices).map_err(|error| error.to_string())?;
             },
             "reverse_pages" => {
-                if doc.permissions().is_some_and(|p| !p.modify() && !p.assemble()) {
-                    return Err("This PDF restricts page organization".into());
-                }
-                let range = page_range(&j, index, all.len())?;
+                let range = super::item_range(&j, index, all.len())?;
                 if range.start() == range.end() { return Err("Select at least two pages".into()); }
                 all[range].reverse();
                 set_order(&mut doc, &all)?;
             },
-            "move_to"=>{
-                let target=j.get("to").and_then(J::as_u64).and_then(|n|usize::try_from(n).ok()).ok_or("Missing target page")?;
-                if doc.permissions().is_some_and(|p| !p.modify() && !p.assemble()) {
-                    return Err("This PDF restricts page organization".into());
+            "move_to" => {
+                super::move_items(&mut all, &j, index)?;
+                set_order(&mut doc, &all)?;
+            },
+            "collate_scans" => {
+                let range = super::item_range(&j, index, all.len())?;
+                let count = range.end() - index + 1;
+                if count < 4 || count % 2 != 0 {
+                    return Err("Select an even number of pages, at least four".into());
                 }
-                let range = page_range(&j, index, all.len())?;
-                let count = range.end() - range.start() + 1;
-                if target > all.len() - count {return Err("Target page out of range".into())}
-                let moved = all.drain(range).collect::<Vec<_>>();
-                all.splice(target..target, moved);
-                set_order(&mut doc,&all)?;
+                let reverse = j["reverseBacks"].as_bool().ok_or("Missing back page order")?;
+                let mut fronts = all.drain(range).collect::<Vec<_>>();
+                let mut backs = fronts.split_off(count / 2);
+                if reverse { backs.reverse(); }
+                let pairs = fronts.into_iter().zip(backs).flat_map(|(front, back)| [front, back]);
+                all.splice(index..index, pairs);
+                set_order(&mut doc, &all)?;
             },
             "move_up"=>{
                 if index==0{return Err("Page already first".into());}
@@ -911,6 +897,23 @@ mod tests{
         assert!(rotate(1, json!(0)).is_err());
         assert!(rotate(0, json!(3)).is_err());
         assert!(rotate(0, json!("2")).is_err());
+    }
+
+    #[test]
+    fn collates_duplex_scans_in_both_back_orders_within_a_range() {
+        let mut raw = result(ac_pdf_create(std::ptr::null(), 0)).unwrap();
+        for i in 0..5 { raw = edit(&raw, "insert_blank", i); }
+        raw = edit(&raw, "rotate_cw", 2);
+        raw = edit(&raw, "rotate_180", 3);
+        raw = edit(&raw, "rotate_ccw", 4);
+        for (reverse, expected) in [(true, [0,0,270,90,180,0]), (false, [0,0,180,90,270,0])] {
+            let out = apply(&raw, json!({"action":"collate_scans","page":1,"through":4,"reverseBacks":reverse})).unwrap();
+            let doc = parse(&out).unwrap();
+            assert_eq!(pages(&doc).iter().map(|p| p.rotation(&doc)).collect::<Vec<_>>(), expected);
+        }
+        for last in [1, 2, 4, 6] {
+            assert!(apply(&raw, json!({"action":"collate_scans","page":0,"through":last,"reverseBacks":false})).is_err());
+        }
     }
 
     #[test]

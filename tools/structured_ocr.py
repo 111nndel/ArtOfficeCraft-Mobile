@@ -26,9 +26,9 @@ ORT_ARCHIVE = {
     'sha256': '01518867f78241138b6aa25925802e843a4fa9085af8d303d49e35bbb52aff4d',
 }
 RDOCS_PORT = 'https://github.com/protei300/RussianDocsOCR-ports.git'
-RDOCS_PORT_COMMIT = '5b6dbc3d9cdd247ceeb4452c78e9a22792bc344f'
+RDOCS_PORT_COMMIT = '95409c3f8bb9abf61afbc725626d5cb22e3df77e'
 RDOCS_REFERENCE = 'https://github.com/protei300/RussianDocsOCR.git'
-RDOCS_REFERENCE_COMMIT = '3defe0046159e856daac90c667fcd949d14334d0'
+RDOCS_REFERENCE_COMMIT = '3ca3a23082e76f7423ecae945c3898a5dab67737'
 DESUGAR_SOURCE = 'https://raw.githubusercontent.com/google/desugar_jdk_libs/73170c345e6a762fc6a1f0301bb15218850023ef'
 LICENSES = {
     'Desugar-JDK-LICENSE.txt': {
@@ -63,7 +63,7 @@ TEST_FIXTURES = (
     Path('samples/BIRTHCERT_1998/2_SYN_BIRTHCERT_2010.jpg'),
     Path('samples/BIRTHCERT_2018/1_SYN_BIRTHCERT_2020.jpg'),
     Path('conformance/material/INTPASSPORTADDR_ALL/synth_01_INTPASSPORTADDR_ALL.jpg'),
-    Path('conformance/material/MIGRATIONCARD_ALL/synth_01_MIGRATIONCARD_ALL.png'),
+    Path('conformance/material/MIGRATIONCARD_ALL/synth_01_MIGRATIONCARD_ALL.jpg'),
     Path('conformance/material/SNILS_1996/synth_01_SNILS_1996.jpg'),
     Path('conformance/material/STS_1996/synth_01_STS_1996.jpg'),
     Path('conformance/material/STS_2019/synth_01_STS_2019.jpg'),
@@ -236,13 +236,6 @@ def stage_document_models(build, reference, port, local_model_dir):
         source_root / 'inference/Session.kt',
         'val options = OrtSession.SessionOptions()',
         'val options = OrtSession.SessionOptions()\n        if (device == Device.CPU) options.setCPUArenaAllocator(false)',
-    )
-    # Android always uses Unicode regex classes and ICU rejects the JVM's inline (?U) flag.
-    patch_upstream(
-        source_root / 'pipeline/StsMarks.kt',
-        'Regex("(?U)',
-        'Regex("',
-        expected_occurrences=9,
     )
     index.write_text(json.dumps(files, separators=(',', ':')), encoding='utf-8')
     print(f'RussianDocsOCR {version}: {len(files)} verified Android model inputs')

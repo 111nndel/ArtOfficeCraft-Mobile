@@ -579,24 +579,21 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     toolPanel.currentState?.setExpanded(false);
   });
 
-  Future<void> insertParagraph(int anchor, bool before) => guarded(() async {
+  Future<void> changeParagraph(int anchor, String action, int offset) => guarded(() async {
     if (document == null) return;
     final previous = document!;
     final result = await engine!.editAndInspect(previous, {
-      'action': 'insert_paragraph',
+      'action': action,
       'block': anchor,
-      'before': before,
+      if (action == 'insert_paragraph') 'before': offset == 0,
     });
-    final id = anchor + (before ? 0 : 1);
-    final inserted = (result.preview['blocks'] as List).cast<Map>().firstWhere(
-      (b) => b['block'] == id && b['editable'] == true && b['text'] == '',
-    );
+    final id = anchor + offset;
     await updatePreview(result.bytes, preview: result.preview);
     if (!mounted) return;
     history.push(previous);
     setState(() => changed = true);
     revealBlock(id);
-    startInline(Map<String, dynamic>.from(inserted));
+    startInline(blocks[textIndex.positionOf(id)!]);
     toolPanel.currentState?.setExpanded(false);
   });
 
@@ -755,6 +752,14 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         !operationPending &&
         at != null &&
         blocks[at]['editable'] == true;
+    bool canReorder(int delta) {
+      if (!canEditAnchor || anchor == null || blocks[at]['sectionEnd'] == true) {
+        return false;
+      }
+      final neighbor = textIndex.positionOf(anchor + delta);
+      return neighbor != null && blocks[neighbor]['editable'] == true &&
+          blocks[neighbor]['sectionEnd'] != true;
+    }
     final hasPageBreak = at != null && blocks[at]['pageBreakBefore'] == true;
     EditorTool alignment(String name, String value, IconData icon) =>
         EditorTool(
@@ -814,14 +819,14 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                   'Перед текущим абзацем',
                   Icons.vertical_align_top,
                   onPressed: canEditAnchor
-                      ? () => insertParagraph(anchor!, true)
+                      ? () => changeParagraph(anchor!, 'insert_paragraph', 0)
                       : null,
                 ),
                 EditorTool(
                   'После текущего абзаца',
                   Icons.vertical_align_bottom,
                   onPressed: canEditAnchor
-                      ? () => insertParagraph(anchor!, false)
+                      ? () => changeParagraph(anchor!, 'insert_paragraph', 1)
                       : null,
                 ),
                 EditorTool(
@@ -994,6 +999,17 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
               alignment('По центру', 'center', Icons.format_align_center),
               alignment('Справа', 'right', Icons.format_align_right),
               alignment('По ширине', 'justify', Icons.format_align_justify),
+              for (final (label, icon, action, offset) in const [
+                ('Дублировать абзац', Icons.copy, 'duplicate_paragraph', 1),
+                ('Переместить абзац выше', Icons.arrow_upward, 'paragraph_up', -1),
+                ('Переместить абзац ниже', Icons.arrow_downward, 'paragraph_down', 1),
+              ])
+                EditorTool(
+                  label, icon,
+                  onPressed: canReorder(action == 'duplicate_paragraph' ? 0 : offset)
+                      ? () => changeParagraph(anchor!, action, offset)
+                      : null,
+                ),
               EditorTool(
                 'Межстрочный интервал',
                 Icons.format_line_spacing,

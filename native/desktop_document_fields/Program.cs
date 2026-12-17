@@ -33,8 +33,16 @@ try
                     check.Status != "verified",
             })
             .Where(field => field.value is { Length: > 0 and <= 4096 })
-            .ToArray();
-        Console.WriteLine(view is { Recognised: true, DocType: not null } && fields.Length > 0
+            .ToList();
+        if (view.Address is { } address)
+        {
+            var text = string.Join(" ", address.Lines.Select(l => l.Text?.Trim())
+                .Where(line => !string.IsNullOrEmpty(line)));
+            if (text.Length is > 0 and <= 4096)
+                fields.Add(new { id = "Address", label = "Адрес регистрации",
+                    value = (string?)text, needsReview = true });
+        }
+        Console.WriteLine(view is { Recognised: true, DocType: not null } && fields.Count > 0
             ? JsonSerializer.Serialize(new { type = view.DocType, fields })
             : "null");
     }

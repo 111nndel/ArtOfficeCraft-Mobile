@@ -9,7 +9,7 @@ import '../ui/pdf_viewport.dart';
 import '../ui/page_reading.dart';
 import 'pdf_ocr_panel.dart';
 import 'pdf_outline_panel.dart';
-import 'pdf_page_range_panel.dart';
+import 'document_range_panel.dart';
 import 'pdf_text_panel.dart';
 import 'pdf_text_export_dialog.dart';
 import '../workspace/draft_store.dart';
@@ -98,7 +98,6 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
   late final DocumentBackend? engine =
       widget.backend ?? NativeDocumentBackend.tryOpen(NativeDocumentKind.pdf);
   final history = DocumentHistory();
-  final targetPage = TextEditingController();
   final noteText = TextEditingController();
   final insertionText = TextEditingController();
   final _findText = TextEditingController();
@@ -502,7 +501,6 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
   void dispose() {
     widget.draft?.removeListener(draftStatusChanged);
     if (widget.draft != null) unawaited(widget.draft!.close());
-    targetPage.dispose();
     noteText.dispose();
     insertionText.dispose();
     _findText.dispose();
@@ -695,6 +693,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
   Future<void> edit(
     String action, {
     int? to,
+    bool? reverseBacks,
     ({int first, int last})? range,
     String? text,
     PdfTextBlock? block,
@@ -710,6 +709,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
       'action': action,
       'page': operationPage,
       'to': ?to,
+      'reverseBacks': ?reverseBacks,
       'through': ?range?.last,
       'text': ?text,
       if (block != null) ...{'block': block.id, 'original': block.text},
@@ -1298,21 +1298,48 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
             EditorTool(
               'Переместить страницу или диапазон',
               Icons.my_location,
-              builder: (_) => PdfPageRangePanel(
+              builder: (_) => DocumentRangePanel(
                 key: ObjectKey(contents),
                 current: selected,
                 count: pages.length,
-                destination: targetPage,
-                actions: [
-                  (
-                    label: 'Переместить страницы',
-                    icon: Icons.swap_vert,
-                    onPressed: busy || pages.length < 2 ? null : (first, last) {
-                      final to = int.parse(targetPage.text) - 1;
-                      if (first == to) return;
-                      edit('move_to', to: to,
-                        range: (first: first, last: last));
-                    },
+                disabled: busy || pages.length < 2,
+                move: (first, last, to) => edit(
+                  'move_to', to: to, range: (first: first, last: last),
+                ),
+              ),
+            ),
+            EditorTool(
+              'Собрать двусторонний скан',
+              Icons.auto_stories_outlined,
+              builder: (_) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const UiText('Выберите сначала все лицевые стороны, затем все оборотные. Укажите порядок оборотных сторон в файле.'),
+                  const SizedBox(height: 8),
+                  DocumentRangePanel(
+                    key: ObjectKey(contents),
+                    current: 0,
+                    initialLast: pages.length - 1,
+                    count: pages.length,
+                    actions: [
+                      for (final (label, reverse) in const [
+                        ('Обороты по порядку (2, 4, 6)', false),
+                        ('Обороты в обратном порядке (6, 4, 2)', true),
+                      ])
+                        (
+                          label: label,
+                          icon: Icons.layers_outlined,
+                          onPressed: busy ? null : (first, last) {
+                            final count = last - first + 1;
+                            if (count < 4 || count.isOdd) {
+                              tip('Выберите чётное число страниц, минимум четыре.');
+                              return;
+                            }
+                            edit('collate_scans', reverseBacks: reverse,
+                              range: (first: first, last: last));
+                          },
+                        ),
+                    ],
                   ),
                 ],
               ),
@@ -1320,7 +1347,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
             EditorTool(
               'Обратный порядок страниц',
               Icons.swap_vert,
-              builder: (_) => PdfPageRangePanel(
+              builder: (_) => DocumentRangePanel(
                 key: ObjectKey(contents),
                 current: 0,
                 initialLast: pages.length - 1,
@@ -1378,7 +1405,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
               EditorTool(
                 'Повернуть диапазон',
                 Icons.rotate_90_degrees_cw_outlined,
-                builder: (_) => PdfPageRangePanel(
+                builder: (_) => DocumentRangePanel(
                   key: ValueKey((pages.length, selected)),
                   current: selected,
                   count: pages.length,
@@ -1405,7 +1432,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
         'Сохранить диапазон страниц': EditorTool(
           'Сохранить диапазон страниц',
           Icons.file_copy_outlined,
-          builder: (_) => PdfPageRangePanel(
+          builder: (_) => DocumentRangePanel(
             key: ValueKey((_session, pages.length, selected)),
             current: selected,
             count: pages.length,
@@ -1432,7 +1459,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
         'Дублировать диапазон страниц': EditorTool(
           'Дублировать диапазон страниц',
           Icons.copy_all_outlined,
-          builder: (_) => PdfPageRangePanel(
+          builder: (_) => DocumentRangePanel(
             key: ObjectKey(contents),
             current: selected,
             count: pages.length,
@@ -1460,7 +1487,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           Icons.delete_sweep_outlined,
           builder: pages.length <= 2
               ? null
-              : (_) => PdfPageRangePanel(
+              : (_) => DocumentRangePanel(
                   key: ValueKey((_session, pages.length, selected)),
                   current: selected,
                   count: pages.length,

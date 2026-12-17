@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:artofficecraft_mobile/native/document_backend.dart';
 import 'package:artofficecraft_mobile/platform/clipboards.dart';
@@ -161,10 +160,7 @@ void main() {
   Future<void> capture(WidgetTester tester, String name) async {
     await binding.convertFlutterSurfaceToImage();
     await tester.pumpAndSettle();
-    final bytes = await binding.takeScreenshot(name);
-    final path = '${Directory.systemTemp.path}/aoc-$name.png';
-    await File(path).writeAsBytes(bytes, flush: true);
-    debugPrint('DESIGN_SCREENSHOT $path');
+    await binding.takeScreenshot('clipboard_features-$name');
   }
 
   setUp(defaultGridClipboard.clearLocal);

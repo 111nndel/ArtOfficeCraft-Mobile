@@ -23,6 +23,33 @@ use wordcraft_doc::{Block, CharProps, Document, Paragraph};
 const MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
 
+fn item_range(request: &serde_json::Value, first: usize, count: usize) -> Result<std::ops::RangeInclusive<usize>, String> {
+    let last = match request.get("through") {
+        None => first,
+        Some(value) => value.as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or("Invalid range endpoint")?,
+    };
+    if last < first || last >= count {
+        return Err("Range out of bounds".into());
+    }
+    Ok(first..=last)
+}
+
+/// Destination is the final zero-based position of the first moved item.
+fn move_items<T>(items: &mut [T], request: &serde_json::Value, first: usize) -> Result<(), String> {
+    let range = item_range(request, first, items.len())?;
+    let count = range.end() - first + 1;
+    let to = request["to"].as_u64().and_then(|n| usize::try_from(n).ok())
+        .filter(|&n| n <= items.len() - count).ok_or("Invalid destination")?;
+    if to < first {
+        items[to..first + count].rotate_right(count);
+    } else if to > first {
+        items[first..to + count].rotate_left(count);
+    }
+    Ok(())
+}
+
 #[repr(C)]
 pub struct AcResult {
     /// 0 = success; 1 = user/data error; 2 = internal panic
