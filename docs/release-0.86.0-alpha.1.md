@@ -9,6 +9,7 @@ Duplicate and move Word paragraphs, extend number series in Excel, move slide ra
 - PowerPoint — open View → Slide order to move a contiguous group. The destination is the final position of its first slide.
 - PDF — open Pages → Page order to interleave a batch of fronts with the matching backs. Choose forward or reverse order for the backs.
 - Drafts — reopening an unchanged draft reuses its saved document. Subsequent text edits only update the recovery journal until the document changes.
+- Export — copy and TXT save confirmations appear next to the controls so they no longer cover the Word and Excel buttons.
 - Scanning — upgraded the document field recognizer on Android, Windows and Linux to models-v17. Desktop now also returns recognized registration address lines for review.
 
 ## Upgrading

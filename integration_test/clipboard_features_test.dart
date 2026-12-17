@@ -11,6 +11,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'editor_actions.dart';
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   Future<void> until(
@@ -25,8 +27,6 @@ void main() {
     throw StateError('Timed out: $label');
   }
 
-  EditorToolPanel panel(WidgetTester tester) =>
-      tester.widget<EditorToolPanel>(find.byType(EditorToolPanel));
   Future<void> present(
     WidgetTester tester,
     DocumentBackend backend,
@@ -50,28 +50,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> tool(WidgetTester tester, String section, String name) async {
-    final p = panel(tester);
-    final i = p.sections.indexWhere((s) => s.label == section);
-    final j = p.sections[i].tools.indexWhere((t) => t.label == name);
-    tester.state<EditorToolPanelState>(find.byType(EditorToolPanel)).openTool(
-      i,
-      [j],
-    );
-    await tester.pumpAndSettle();
-  }
-
   Future<void> press(WidgetTester tester, String label) async {
     await tester.ensureVisible(find.text(label).last);
     await tester.tap(find.text(label).last);
     await tester.pump();
-  }
-
-  Future<void> collapse(WidgetTester tester) async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    final f = find.byTooltip('Свернуть инструменты');
-    if (f.evaluate().isNotEmpty) await tester.tap(f);
-    await tester.pumpAndSettle();
   }
 
   Future<void> select(WidgetTester tester, String area) async {
