@@ -10,10 +10,11 @@ class UpdaterTests(unittest.TestCase):
         import offline_models
         import structured_ocr as ocr
 
-        port = {'sha': ocr.RDOCS_PORT_COMMIT,
+        port = {'sha': '2' * 40,
                 'tree': [{'path': 'reference', 'type': 'commit', 'sha': ocr.RDOCS_REFERENCE_COMMIT}]}
-        lock = {'models_version': 'v16', 'files': []}
+        lock = {'models_version': 'v17', 'files': []}
         catalogs = {}
+        assets = []
         for item in offline_models.load_lock().values():
             url = item.get('url', '')
             if '/resolve/' in url and url.startswith('https://huggingface.co/'):
@@ -24,11 +25,16 @@ class UpdaterTests(unittest.TestCase):
                     'rfilename': asset.split('/', 1)[1], 'lfs': {'sha256': item['sha256']},
                 })
             if '/releases/download/models-' in url:
-                lock['files'].append({'asset': url.rsplit('/', 1)[1], 'sha256': item['sha256']})
+                assets.append({'name': url.rsplit('/', 1)[1], 'size': item['size'],
+                               'digest': 'sha256:' + item['sha256']})
 
         def fixture(url):
-            if url.endswith('/git/trees/HEAD'):
+            if url.endswith('/git/ref/heads/main'):
+                return {'object': {'sha': ocr.RDOCS_PORT_COMMIT}}
+            if url.endswith('/git/trees/' + ocr.RDOCS_PORT_COMMIT):
                 return port
+            if url.endswith('/releases/tags/models-v4'):
+                return {'assets': assets}
             if url.endswith('/models.lock.json'):
                 return lock
             return catalogs[url]
@@ -38,7 +44,7 @@ class UpdaterTests(unittest.TestCase):
             self.assertEqual(len(states), 9)
             self.assertTrue(all(item['state'] == 'CURRENT' for item in states.values()))
             port['tree'][0]['sha'] = '1' * 40
-            lock['files'][0]['sha256'] = '0' * 64
+            lock['files'].append({'asset': assets[0]['name'], 'sha256': '0' * 64})
             next(iter(catalogs.values()))['siblings'].clear()
             changed = m.model_updates()
             self.assertEqual(changed['RussianDocsOCR']['state'], 'REVIEW')

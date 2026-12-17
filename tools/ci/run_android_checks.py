@@ -473,7 +473,8 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False):
             run(['node', 'tools/test_grid_touch_import.js', device, signed],
                 output / 'test_grid_touch_import.log', timeout=420)
             update_checks(device, adb, apks, private, key, build_tools, output)
-            if os.environ.get('GITHUB_REF', '').startswith('refs/tags/'):
+            ref = os.environ.get('GITHUB_REF', '')
+            if ref.startswith(('refs/tags/', 'refs/heads/checks/full/')):
                 if not artifact_token:
                     raise RuntimeError('Missing access to the ARM64 build artifact')
                 report['arm64Upgrade'] = arm64_upgrade(adb, private, key, build_tools, output, artifact_token)

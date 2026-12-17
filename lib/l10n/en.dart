@@ -738,6 +738,8 @@ const english = <String, String>{
   "Вставить страницу": "Insert page",
   "Удалить страницу {0}?": "Delete page {0}?",
   "Удалить страницы {0}–{1}?": "Delete pages {0}–{1}?",
+  "Дублировать диапазон страниц": "Duplicate page range",
+  "Дублировать выбранные страницы": "Duplicate selected pages",
   "Удалить диапазон страниц": "Delete page range",
   "Удалить выбранные страницы": "Delete selected pages",
   "Страницы удалятся из рабочей копии. Действие можно отменить.": "The selected pages will be removed from the working copy. You can undo this.",

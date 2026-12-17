@@ -2,7 +2,9 @@ name: Fast Flutter checks
 
 on:
   push:
-    branches: ['checks/**']
+    branches:
+      - 'checks/**'
+      - '!checks/full/**'
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -28,7 +30,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Install pinned Flutter
-        run: bash tools/ci/install_flutter.sh
+        shell: pwsh
+        run: ./tools/ci/install_flutter.ps1 -NoticesOnly
       - run: python -m unittest discover -s tools -p 'test_*.py' -v
       - run: flutter analyze
       - run: flutter test --reporter expanded

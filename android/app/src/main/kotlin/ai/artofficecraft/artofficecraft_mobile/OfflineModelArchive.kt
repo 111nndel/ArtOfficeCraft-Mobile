@@ -1,6 +1,7 @@
 package ai.artofficecraft.artofficecraft_mobile
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import org.json.JSONArray
@@ -19,10 +20,49 @@ private val packId = Regex("[a-zA-Z][a-zA-Z0-9]{0,23}")
 private val assetName = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
 private val hashString = Regex("[0-9a-f]{64}")
 
-private fun sha256(bytes: ByteArray): String =
+internal fun sha256(bytes: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
 
 private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
+
+internal fun File.sha256(): String = inputStream().use { input ->
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(64 * 1024)
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        digest.update(buffer, 0, count)
+    }
+    digest.digest().toHex()
+}
+
+/** Consume the stream exactly once. Reject truncated or oversized model files. */
+internal fun InputStream.copyVerified(target: File, size: Long, expected: String) {
+    val digest = MessageDigest.getInstance("SHA-256")
+    DigestInputStream(this, digest).use { input ->
+        target.outputStream().use { output ->
+            val buffer = ByteArray(64 * 1024)
+            var remaining = size
+            while (remaining > 0) {
+                val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                require(count > 0)
+                output.write(buffer, 0, count)
+                remaining -= count
+            }
+            require(input.read() == -1 && digest.digest().toHex() == expected)
+            output.fd.sync()
+        }
+    }
+}
+
+@Suppress("DEPRECATION")
+internal val signatureFlags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
+    else PackageManager.GET_SIGNATURES
+
+@Suppress("DEPRECATION")
+internal fun PackageInfo.signerHashes(): Set<String> =
+    (if (Build.VERSION.SDK_INT >= 28) signingInfo?.apkContentsSigners else signatures)
+        ?.map { sha256(it.toByteArray()) }?.toSet().orEmpty()
 
 /** Installs model data signed by the publisher of the running Android app. */
 @Suppress("DEPRECATION")
@@ -38,7 +78,7 @@ internal class OfflineModelArchive(private val context: Context) {
         require(source.path.startsWith(context.cacheDir.canonicalPath + File.separator))
         require(source.isFile && source.length() in 1L..MAX_PACK_BYTES)
         try {
-            val signers = installedSigners()
+            val signers = context.packageManager.getPackageInfo(context.packageName, signatureFlags).signerHashes()
             require(signers.isNotEmpty())
             JarFile(source, true).use { archive ->
                 require(archive.size() in 4..40)
@@ -91,22 +131,7 @@ internal class OfflineModelArchive(private val context: Context) {
                         require(hashString.matches(digest))
                         val entry = requireNotNull(archive.getJarEntry("$group/$name"))
                         require(entry.size == size)
-                        val hash = MessageDigest.getInstance("SHA-256")
-                        DigestInputStream(archive.getInputStream(entry), hash).use { input ->
-                            File(folder, name).outputStream().use { output ->
-                                val buffer = ByteArray(64 * 1024)
-                                var remaining = size
-                                while (remaining > 0) {
-                                    val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-                                    require(count > 0)
-                                    output.write(buffer, 0, count)
-                                    remaining -= count
-                                }
-                                require(input.read() == -1)
-                                output.fd.sync()
-                            }
-                        }
-                        require(hash.digest().toHex() == digest)
+                        archive.getInputStream(entry).copyVerified(File(folder, name), size, digest)
                         require(entry.signers() == signers)
                     }
                     File(stage, MANIFEST).outputStream().use {
@@ -151,15 +176,6 @@ internal class OfflineModelArchive(private val context: Context) {
                     ?.forEach { it.deleteRecursively() }
             }
         }
-    }
-
-    private fun installedSigners(): Set<String> {
-        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
-            else PackageManager.GET_SIGNATURES
-        val info = context.packageManager.getPackageInfo(context.packageName, flags)
-        val signers = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners
-            else info.signatures
-        return signers?.map { sha256(it.toByteArray()) }?.toSet().orEmpty()
     }
 
     private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }

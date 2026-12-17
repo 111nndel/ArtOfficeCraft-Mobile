@@ -42,11 +42,13 @@ flutter analyze
 flutter test
 ```
 
-Pull requests run the fast Flutter analysis, widget tests and Python tests.
-Use the same checks on a work in progress with a checks/** branch. Merging
-does not rebuild the application. Run Mobile checks and APK manually for a full
-pre-release check when needed. A release tag always runs all checks, builds
-both desktop archives and requires a successful Android 16 emulator run.
+Pull requests run Flutter analysis, widget tests and Python tests with the
+pinned license notices. Full builds prepare the offline weights using the same
+Flutter setup on Android, Windows and Linux.
+A `checks/**` branch runs the fast checks while work is in progress.
+Use a `checks/full/**` branch to build Android, Windows and Linux and check the
+ARM64 upgrade on the existing Android emulator. GitHub publishes releases only
+from release tags.
 
 For native changes also run the Rust tests, verify all four pins with
 `tools/sync_native_pins.py`, and review updated dependency notices. Exercise real
