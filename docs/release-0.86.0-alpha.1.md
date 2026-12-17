@@ -8,6 +8,7 @@ Duplicate and move Word paragraphs, extend number series in Excel, move slide ra
 - Excel — select one row or column and open Home → Fill range. Enter one starting number to count up by one, or two to set a custom step. The remaining cells must be empty.
 - PowerPoint — open View → Slide order to move a contiguous group. The destination is the final position of its first slide.
 - PDF — open Pages → Page order to interleave a batch of fronts with the matching backs. Choose forward or reverse order for the backs.
+- Drafts — reopening an unchanged draft reuses its saved document. Subsequent text edits only update the recovery journal until the document changes.
 - Scanning — upgraded the document field recognizer on Android, Windows and Linux to models-v17. Desktop now also returns recognized registration address lines for review.
 
 ## Upgrading

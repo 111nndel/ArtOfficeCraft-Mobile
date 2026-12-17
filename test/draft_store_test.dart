@@ -49,6 +49,28 @@ void main() {
   });
   final base = Uint8List.fromList([80, 75, 3, 4, 1]);
   const id = 'r0123456789abcdef0123456789abcdef';
+  test('Restoring an unchanged draft skips I/O but the next edit persists', () async {
+    final store = DraftStore(directory: root);
+    final original = await store.write(
+      id: id, kind: EditorKind.excel, bytes: base, name: 'Book.xlsx',
+      editor: {'input': '1', 'sheet': 0},
+    );
+    final recovered = await store.read(id);
+    final session = DraftSession(store, EditorKind.excel, recovered: recovered);
+    void input(String value) => session.update(
+      bytes: recovered.bytes, name: 'Book.xlsx', dirty: true,
+      editor: {'sheet': 0, 'input': value},
+    );
+    input('1');
+    await session.flush();
+    expect(store.items.single, same(original));
+    input('2');
+    await session.close();
+    final saved = await store.read(id);
+    expect(saved.info.base, original.base);
+    expect(saved.editor['input'], '2');
+  });
+
   test('Raw input, selected position and base survive a fresh store; typing reuses the base', () async {
     final store = DraftStore(directory: root);
     final first = await store.write(
